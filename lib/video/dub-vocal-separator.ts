@@ -62,28 +62,42 @@ export async function ensureVocalSeparatorReady(timeoutMs = 210_000): Promise<bo
   const deadline = Date.now() + timeoutMs;
 
   // Quick check first
+  let healthResponded = false;
   try {
     const quick = await fetchJsonWithTimeout<{ status?: string; vocal_models_available?: string[] }>(
       `${baseUrl}/health`,
       { method: "GET", headers },
-      8_000,
+      15_000,
     );
-    if (quick.ok && Array.isArray(quick.data?.vocal_models_available)) {
-      return true;
+    if (quick.ok && quick.data) {
+      healthResponded = true;
+      if (Array.isArray(quick.data.vocal_models_available)) {
+        return true;
+      }
     }
   } catch {
     // Studio may be asleep or booting
   }
 
-  // Wake via ModelScope OpenAPI /deploy if needed
+  // Wake via ModelScope OpenAPI /deploy ONLY if studio is genuinely stopped/offline
   const studioSlug = (process.env.MODELSCOPE_VOCAL_SEPARATOR_STUDIO || DEFAULT_SEPARATOR_STUDIO).trim();
   const [owner, repo] = studioSlug.split("/");
-  if (owner && repo && getModelScopeToken()) {
-    await fetchJsonWithTimeout(
-      `${getOpenApiEndpoint()}/openapi/v1/studios/${owner}/${repo}/deploy`,
-      { method: "POST", headers },
-      15_000,
-    ).catch(() => null);
+  if (!healthResponded && owner && repo && getModelScopeToken()) {
+    const studioMeta = await fetchJsonWithTimeout<{
+      data?: { status?: string; runtime?: { status?: string } };
+    }>(`${getOpenApiEndpoint()}/openapi/v1/studios/${owner}/${repo}`, { method: "GET", headers }, 12_000).catch(
+      () => null,
+    );
+    const s1 = String(studioMeta?.data?.data?.status || "").toLowerCase();
+    const s2 = String(studioMeta?.data?.data?.runtime?.status || "").toLowerCase();
+    const activeStates = new Set(["running", "deploying", "building", "starting", "pending"]);
+    if (!activeStates.has(s1) && !activeStates.has(s2)) {
+      await fetchJsonWithTimeout(
+        `${getOpenApiEndpoint()}/openapi/v1/studios/${owner}/${repo}/deploy`,
+        { method: "POST", headers },
+        15_000,
+      ).catch(() => null);
+    }
   }
 
   while (Date.now() < deadline) {
