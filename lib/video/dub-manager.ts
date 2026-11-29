@@ -671,7 +671,7 @@ class VideoDubManagerCore {
 
       if (dubEngine === "s2pro" || dubEngine === "indextts") {
         const useS2Pro = dubEngine === "s2pro";
-        job.stageLabel = `Synthesizing ${activeSegments.length} expressive lines via ${useS2Pro ? "Fish Audio S2 Pro" : "IndexTTS 2.5"}...`;
+        job.stageLabel = `Synthesizing ${activeSegments.length} expressive lines via ${useS2Pro ? "Fish Audio Drama 3 FP8" : "IndexTTS 2.5"}...`;
 
         const speakersToRegister: Array<{ speakerId: string; audioBase64: string; referenceText?: string }> = [];
         const spkIdByNumber = new Map<number, string>();
@@ -833,7 +833,7 @@ class VideoDubManagerCore {
       const sourceVttText = buildVttFromSegments(assembled.alignedSegments, false);
       const dualSrtText = buildDualSrtFromSegments(assembled.alignedSegments);
       const completedAt = Date.now();
-      const stageLabel = `Ready (${getDubLanguageLabel(job.input.targetLanguage)} via ${job.assignedStudioLabel || (dubEngine === "s2pro" ? "Fish Audio S2 Pro" : dubEngine === "indextts" ? "IndexTTS 2.5" : "Drama 3")})`;
+      const stageLabel = `Ready (${getDubLanguageLabel(job.input.targetLanguage)} via ${job.assignedStudioLabel || (dubEngine === "s2pro" ? "Fish Audio Drama 3 FP8" : dubEngine === "indextts" ? "IndexTTS 2.5" : "Drama 3")})`;
 
       const outExt = assembled.mimeType === "audio/wav" ? "wav" : "mp3";
       job.fileName = job.fileName.replace(/\.(mp3|wav)$/i, `.${outExt}`);
