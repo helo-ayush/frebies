@@ -62,7 +62,7 @@ export async function ensureIndexTtsReady(
 ): Promise<IndexTtsHealth> {
   const baseUrl = getIndexTtsBaseUrl();
   const studioSlug = (process.env.MODELSCOPE_INDEXTTS_STUDIO || DEFAULT_INDEXTTS_STUDIO).trim();
-  const studioLabel = "AudioEngine (IndexTTS 2.5)";
+  const studioLabel = "AudioEngine (Fish Audio S2 Pro)";
   const headers = buildAuthHeaders();
   const deadline = Date.now() + timeoutMs;
 
@@ -148,7 +148,7 @@ export async function ensureIndexTtsReady(
 }
 
 export async function registerIndexTtsSpeakers(
-  speakers: Array<{ speakerId: string; audioBase64: string }>,
+  speakers: Array<{ speakerId: string; audioBase64: string; referenceText?: string }>,
 ): Promise<Map<string, string>> {
   const baseUrl = getIndexTtsBaseUrl();
   const headers = buildAuthHeaders({ "Content-Type": "application/json" });
@@ -164,6 +164,7 @@ export async function registerIndexTtsSpeakers(
           body: JSON.stringify({
             speaker_id: item.speakerId,
             audio_base64: item.audioBase64,
+            reference_text: item.referenceText || "",
           }),
         },
         45_000,
@@ -184,6 +185,11 @@ export type IndexTtsSegmentTask = {
   text: string;
   speakerId: string;
   fallbackSpeakerAudioBase64?: string;
+  referenceText?: string;
+  temperature?: number;
+  topP?: number;
+  repetitionPenalty?: number;
+  maxNewTokens?: number;
   emoAudioBase64?: string | null;
   emoAlpha?: number;
   emoVector?: number[];
@@ -196,18 +202,17 @@ async function callIndexTtsSynthesize(
 ): Promise<Buffer> {
   const baseUrl = getIndexTtsBaseUrl();
   const headers = buildAuthHeaders({ "Content-Type": "application/json" });
-  const cleanLang = lang === "en" || lang === "es" || lang === "ja" || lang === "zh" || lang === "ar" ? lang : "en";
 
   const body = JSON.stringify({
     text: task.text,
-    lang: cleanLang,
+    lang,
     speaker_id: task.speakerId,
     ...(task.fallbackSpeakerAudioBase64 ? { speaker_audio_base64: task.fallbackSpeakerAudioBase64 } : {}),
-    ...(task.emoAudioBase64 ? { emo_audio_base64: task.emoAudioBase64, emo_alpha: task.emoAlpha ?? 0.78 } : {}),
-    ...(task.emoVector && task.emoVector.length === 8 ? { emo_vector: task.emoVector } : {}),
-    ...(typeof task.targetDurationSec === "number" && task.targetDurationSec > 0.3
-      ? { target_duration_sec: Number(task.targetDurationSec.toFixed(3)) }
-      : {}),
+    ...(task.referenceText ? { reference_text: task.referenceText } : {}),
+    ...(typeof task.temperature === "number" ? { temperature: task.temperature } : {}),
+    ...(typeof task.topP === "number" ? { top_p: task.topP } : {}),
+    ...(typeof task.repetitionPenalty === "number" ? { repetition_penalty: task.repetitionPenalty } : {}),
+    ...(typeof task.maxNewTokens === "number" ? { max_new_tokens: task.maxNewTokens } : {}),
     response_format: "wav",
   });
 
@@ -216,7 +221,7 @@ async function callIndexTtsSynthesize(
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 120_000);
     try {
-      const res = await fetch(`${baseUrl}/v1/indextts/synthesize`, {
+      const res = await fetch(`${baseUrl}/v1/s2pro/synthesize`, {
         method: "POST",
         headers,
         body,
@@ -250,14 +255,14 @@ async function callIndexTtsSynthesize(
 export async function synthesizeWithIndexTtsPool(options: {
   tasks: IndexTtsSegmentTask[];
   lang: DubTargetLanguageCode;
-  speakersToRegister: Array<{ speakerId: string; audioBase64: string }>;
+  speakersToRegister: Array<{ speakerId: string; audioBase64: string; referenceText?: string }>;
   onWaiting?: (studioLabel: string | null, phase: string | null) => void;
   onProgress?: (done: number, total: number, studioLabel: string | null) => void;
   onStageLabel?: (label: string) => void;
 }): Promise<{ wavs: Buffer[]; studioLabel: string; workersUsed: number }> {
   const health = await ensureIndexTtsReady(300_000, options.onWaiting);
-  const workers = Math.max(1, Math.min(8, health.workersLoaded || 4));
-  const studioLabel = `IndexTTS 2.5 (${workers}× L20 parallel)`;
+  const workers = Math.max(1, Math.min(8, health.workersLoaded || 2));
+  const studioLabel = `Fish Audio S2 Pro (${workers}× L20 parallel)`;
 
   options.onStageLabel?.(`Registering ${options.speakersToRegister.length} cloned speaker profile(s)...`);
   await registerIndexTtsSpeakers(options.speakersToRegister);

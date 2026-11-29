@@ -557,7 +557,7 @@ async function callChunkAndTranslateWindow(
   const baseCps = targetCharsPerSecond(input.targetLanguage);
   const cadence = computeWordWindowCadence(batchWords, baseCps);
   const autoTranslate = input.autoTranslate !== false;
-  const useIndexTts = (input.engine ?? "indextts") === "indextts";
+  const useIndexTts = input.engine === "indextts";
 
   const systemPrompt = [
     "You are an expert AI video dubbing script director and semantic segmenter.",
@@ -794,12 +794,12 @@ async function translateBatch(
     input.sourceLanguage === "auto" ? "auto-detected source language" : getDubLanguageLabel(input.sourceLanguage);
   const targetLabel = getDubLanguageLabel(input.targetLanguage);
   const cps = targetCharsPerSecond(input.targetLanguage);
-  const useIndexTts = (input.engine ?? "indextts") === "indextts";
+  const useIndexTts = input.engine === "indextts";
 
   const systemPrompt = [
     useIndexTts
       ? "You are an expert audiovisual dubbing localization specialist for IndexTTS 2.5."
-      : "You are an expert audiovisual dubbing localization specialist for Fish Audio Drama 3.",
+      : "You are an expert audiovisual dubbing localization specialist for Fish Audio S2 Pro / Drama 3.",
     `Translate spoken dialogue lines from ${sourceLabel} into natural spoken ${targetLabel}.`,
     toneInstruction(input.tone),
     useIndexTts ? INDEXTTS_TAGFREE_PROMPT : DRAMA3_TAG_PROMPT,
