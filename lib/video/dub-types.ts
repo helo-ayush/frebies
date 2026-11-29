@@ -64,14 +64,21 @@ export type DubLanguageCode =
 
 export type DubTargetLanguageCode = Exclude<DubLanguageCode, "auto">;
 
-export type DubTtsEngine = "indextts" | "drama3";
+export type DubTtsEngine = "s2pro" | "indextts" | "drama3";
 
 export const INDEXTTS_SUPPORTED_LANGS = new Set<DubTargetLanguageCode>([
   "en",
+  "hi",
   "es",
+  "fr",
+  "de",
+  "pt",
+  "it",
   "ja",
+  "ko",
   "zh",
   "ar",
+  "ru",
 ]);
 
 export type DubTone = "natural" | "conversational" | "narration" | "cheerful";
@@ -141,17 +148,17 @@ export const DUB_TARGET_LANGUAGES: {
   indexttsSupported?: boolean;
 }[] = [
   { code: "en", label: "English", nativeName: "English", charsPerSec: 12.5, iso639_2: "eng", indexttsSupported: true },
+  { code: "hi", label: "Hindi", nativeName: "हिन्दी", charsPerSec: 11.5, iso639_2: "hin", indexttsSupported: true },
   { code: "es", label: "Spanish", nativeName: "Español", charsPerSec: 13, iso639_2: "spa", indexttsSupported: true },
   { code: "ja", label: "Japanese", nativeName: "日本語", charsPerSec: 5.5, iso639_2: "jpn", indexttsSupported: true },
   { code: "zh", label: "Chinese (Mandarin)", nativeName: "中文", charsPerSec: 4.5, iso639_2: "zho", indexttsSupported: true },
   { code: "ar", label: "Arabic", nativeName: "العربية", charsPerSec: 11.5, iso639_2: "ara", indexttsSupported: true },
-  { code: "hi", label: "Hindi", nativeName: "हिन्दी", charsPerSec: 11.5, iso639_2: "hin", indexttsSupported: false },
-  { code: "fr", label: "French", nativeName: "Français", charsPerSec: 12.5, iso639_2: "fra", indexttsSupported: false },
-  { code: "de", label: "German", nativeName: "Deutsch", charsPerSec: 12.5, iso639_2: "deu", indexttsSupported: false },
-  { code: "pt", label: "Portuguese", nativeName: "Português", charsPerSec: 13, iso639_2: "por", indexttsSupported: false },
-  { code: "it", label: "Italian", nativeName: "Italiano", charsPerSec: 13, iso639_2: "ita", indexttsSupported: false },
-  { code: "ko", label: "Korean", nativeName: "한국어", charsPerSec: 6.5, iso639_2: "kor", indexttsSupported: false },
-  { code: "ru", label: "Russian", nativeName: "Русский", charsPerSec: 12.5, iso639_2: "rus", indexttsSupported: false },
+  { code: "fr", label: "French", nativeName: "Français", charsPerSec: 12.5, iso639_2: "fra", indexttsSupported: true },
+  { code: "de", label: "German", nativeName: "Deutsch", charsPerSec: 12.5, iso639_2: "deu", indexttsSupported: true },
+  { code: "pt", label: "Portuguese", nativeName: "Português", charsPerSec: 13, iso639_2: "por", indexttsSupported: true },
+  { code: "it", label: "Italian", nativeName: "Italiano", charsPerSec: 13, iso639_2: "ita", indexttsSupported: true },
+  { code: "ko", label: "Korean", nativeName: "한국어", charsPerSec: 6.5, iso639_2: "kor", indexttsSupported: true },
+  { code: "ru", label: "Russian", nativeName: "Русский", charsPerSec: 12.5, iso639_2: "rus", indexttsSupported: true },
 ];
 
 export const DUB_TONES: { value: DubTone; label: string; hint: string; ttsStyle: TtsStyle }[] = [

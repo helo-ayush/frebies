@@ -426,10 +426,11 @@ class VideoDubManagerCore {
   private async executeJob(job: InternalDubJob): Promise<void> {
     const ttsManager = getTtsManager();
     const dubEngine: DubTtsEngine =
-      process.env.DUB_TTS_ENGINE === "drama3" ||
-      !INDEXTTS_SUPPORTED_LANGS.has(job.input.targetLanguage)
+      process.env.DUB_TTS_ENGINE === "drama3"
         ? "drama3"
-        : "indextts";
+        : process.env.DUB_TTS_ENGINE === "indextts"
+          ? "indextts"
+          : "s2pro";
     let backgroundWavBuffer: Buffer | null = null;
     let backgroundIsCleanStem = false;
 
@@ -474,7 +475,7 @@ class VideoDubManagerCore {
             needInstrumental ? preparedAudio.wav24kStereoBuffer : preparedAudio.wav24kBuffer,
             {
               model: "bs_roformer",
-              returnVocals: needVocals || dubEngine === "indextts",
+              returnVocals: needVocals || dubEngine === "s2pro" || dubEngine === "indextts",
               returnInstrumental: needInstrumental,
               keepStereoInstrumental: true,
               onProgress: (done, total) => {
@@ -540,7 +541,7 @@ class VideoDubManagerCore {
         // Step 1b: Extract clean speaker reference(s) via VAD + diarization
         if (job.input.voiceMode === "clone" && !customVoiceToUse?.audioBase64) {
           job.progress = 14;
-          if (dubEngine === "indextts") {
+          if (dubEngine === "s2pro" || dubEngine === "indextts") {
             job.stageLabel = "Extracting clean speaker voice profile(s) via VAD...";
             const multi = extractMultiSpeakerCloneReferences({
               wavBuffer: cleanVocalsWav24k || preparedAudio.wav24kBuffer,
@@ -644,7 +645,7 @@ class VideoDubManagerCore {
       if (useCustom && !customVoiceToUse?.audioBase64 && preparedAudio) {
         const vadFallback = extractVad20sCloneReference({
           wavBuffer: cleanVocalsWav24k || preparedAudio.wav24kBuffer,
-          targetDurationSec: dubEngine === "indextts" ? 14 : 20,
+          targetDurationSec: dubEngine === "s2pro" || dubEngine === "indextts" ? 14 : 20,
         });
         if (vadFallback) {
           customVoiceToUse = {
@@ -668,28 +669,40 @@ class VideoDubManagerCore {
       let wavs: Buffer[];
       let studioLabel: string | null = null;
 
-      if (dubEngine === "indextts") {
-        job.stageLabel = `Synthesizing ${activeSegments.length} expressive lines via IndexTTS 2.5...`;
+      if (dubEngine === "s2pro" || dubEngine === "indextts") {
+        const useS2Pro = dubEngine === "s2pro";
+        job.stageLabel = `Synthesizing ${activeSegments.length} expressive lines via ${useS2Pro ? "Fish Audio S2 Pro" : "IndexTTS 2.5"}...`;
 
-        const speakersToRegister: Array<{ speakerId: string; audioBase64: string }> = [];
+        const speakersToRegister: Array<{ speakerId: string; audioBase64: string; referenceText?: string }> = [];
         const spkIdByNumber = new Map<number, string>();
+        const spkRefTextById = new Map<string, string>();
         let fallbackSpeakerId = `${job.id}_default`;
         let fallbackSpeakerAudio = "";
+        let fallbackSpeakerText = "";
 
         if (job.input.voiceMode === "clone" && !job.input.customVoice?.audioBase64 && multiSpeakerRefs && multiSpeakerRefs.size > 0) {
           for (const [spkNum, ref] of multiSpeakerRefs.entries()) {
             const sid = `${job.id}_spk_${spkNum}`;
-            speakersToRegister.push({ speakerId: sid, audioBase64: ref.audioBase64 });
+            const refText = (ref.info.text || "").trim();
+            speakersToRegister.push({ speakerId: sid, audioBase64: ref.audioBase64, referenceText: refText });
             spkIdByNumber.set(spkNum, sid);
+            spkRefTextById.set(sid, refText);
             if (spkNum === dominantSpeakerId || !fallbackSpeakerAudio) {
               fallbackSpeakerId = sid;
               fallbackSpeakerAudio = ref.audioBase64;
+              fallbackSpeakerText = refText;
             }
           }
         } else if (useCustom && customVoiceToUse?.audioBase64) {
           fallbackSpeakerId = `${job.id}_default`;
           fallbackSpeakerAudio = customVoiceToUse.audioBase64;
-          speakersToRegister.push({ speakerId: fallbackSpeakerId, audioBase64: fallbackSpeakerAudio });
+          fallbackSpeakerText = (customVoiceToUse.text || "").trim();
+          speakersToRegister.push({
+            speakerId: fallbackSpeakerId,
+            audioBase64: fallbackSpeakerAudio,
+            referenceText: fallbackSpeakerText,
+          });
+          spkRefTextById.set(fallbackSpeakerId, fallbackSpeakerText);
         } else {
           const presetRef = await getPresetVoiceReferenceAsync(job.input.voiceId);
           if (!presetRef?.audioBase64) {
@@ -697,25 +710,34 @@ class VideoDubManagerCore {
           }
           fallbackSpeakerId = `${job.id}_preset_${job.input.voiceId}`;
           fallbackSpeakerAudio = presetRef.audioBase64;
-          speakersToRegister.push({ speakerId: fallbackSpeakerId, audioBase64: fallbackSpeakerAudio });
+          fallbackSpeakerText = (presetRef.text || "").trim();
+          speakersToRegister.push({
+            speakerId: fallbackSpeakerId,
+            audioBase64: fallbackSpeakerAudio,
+            referenceText: fallbackSpeakerText,
+          });
+          spkRefTextById.set(fallbackSpeakerId, fallbackSpeakerText);
         }
 
+        const s2Temp =
+          toneMeta.ttsStyle === "narration" ? 0.65 : toneMeta.ttsStyle === "cheerful" ? 0.78 : 0.72;
+
         const tasks: IndexTtsSegmentTask[] = activeSegments.map((seg) => {
-          const cleanLine = prepareIndexTtsLine(seg) || seg.sourceText.trim();
+          const expressiveLine = useS2Pro
+            ? prepareDubLineForSynthesis(seg, job.input.tone)
+            : prepareIndexTtsLine(seg) || seg.sourceText.trim();
           const sid = spkIdByNumber.get(seg.speaker ?? 0) ?? fallbackSpeakerId;
-          const strongEmoVec =
-            Array.isArray(seg.emoVector) && seg.emoVector.length === 8 && Math.max(...seg.emoVector) >= 0.45
-              ? seg.emoVector
-              : undefined;
+          const refText = spkRefTextById.get(sid) ?? fallbackSpeakerText;
 
           return {
-            text: cleanLine,
+            text: expressiveLine || seg.sourceText.trim(),
             speakerId: sid,
             fallbackSpeakerAudioBase64: fallbackSpeakerAudio,
-            emoAudioBase64: undefined,
-            emoAlpha: 0.35,
-            emoVector: strongEmoVec,
-            targetDurationSec: undefined,
+            referenceText: refText,
+            temperature: s2Temp,
+            topP: 0.72,
+            repetitionPenalty: 1.2,
+            maxNewTokens: estimateMaxNewTokens(expressiveLine || seg.sourceText.trim()),
           };
         });
 
@@ -811,7 +833,7 @@ class VideoDubManagerCore {
       const sourceVttText = buildVttFromSegments(assembled.alignedSegments, false);
       const dualSrtText = buildDualSrtFromSegments(assembled.alignedSegments);
       const completedAt = Date.now();
-      const stageLabel = `Ready (${getDubLanguageLabel(job.input.targetLanguage)} via ${job.assignedStudioLabel || (dubEngine === "indextts" ? "IndexTTS 2.5" : "Drama 3")})`;
+      const stageLabel = `Ready (${getDubLanguageLabel(job.input.targetLanguage)} via ${job.assignedStudioLabel || (dubEngine === "s2pro" ? "Fish Audio S2 Pro" : dubEngine === "indextts" ? "IndexTTS 2.5" : "Drama 3")})`;
 
       const outExt = assembled.mimeType === "audio/wav" ? "wav" : "mp3";
       job.fileName = job.fileName.replace(/\.(mp3|wav)$/i, `.${outExt}`);
