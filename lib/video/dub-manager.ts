@@ -48,7 +48,7 @@ import {
 } from "./dub-types";
 
 export const DUB_TOOL_SLUG = "video/dubbing";
-const DUB_MANAGER_REVISION = 4;
+const DUB_MANAGER_REVISION = 5;
 
 function prepareIndexTtsLine(seg: DubSegment): string {
   const raw = (seg.translatedText || seg.sourceText || "").trim();
@@ -209,6 +209,9 @@ class VideoDubManagerCore {
   private readonly store = getGenerationStore();
   private readonly cacheRoot = path.join(os.tmpdir(), "frebies-dub-cache");
   private readonly jobs = new Map<string, InternalDubJob>();
+  private readonly pendingQueue: string[] = [];
+  private activeJobs = 0;
+  private readonly maxConcurrent = 1;
   private initialized = false;
   private initPromise: Promise<void> | null = null;
 
@@ -418,9 +421,41 @@ class VideoDubManagerCore {
     };
 
     this.jobs.set(id, job);
+    this.pendingQueue.push(id);
+    this.refreshQueueLabels();
     await this.persistPendingJob(job);
-    void this.executeJob(job);
+    this.pumpQueue();
     return this.toSnapshot(job);
+  }
+
+  private refreshQueueLabels(): void {
+    let pos = 1;
+    for (const qId of this.pendingQueue) {
+      const queuedJob = this.jobs.get(qId);
+      if (!queuedJob || queuedJob.status !== "queued") continue;
+      queuedJob.stageLabel =
+        this.activeJobs > 0 || pos > 1
+          ? `Waiting in line (#${pos})...`
+          : queuedJob.input.segments.length === 0 && queuedJob.tempSourceAudioPath
+            ? "Getting things ready..."
+            : "Preparing dubbing timeline...";
+      pos += 1;
+    }
+  }
+
+  private pumpQueue(): void {
+    while (this.activeJobs < this.maxConcurrent && this.pendingQueue.length > 0) {
+      const nextId = this.pendingQueue.shift()!;
+      const job = this.jobs.get(nextId);
+      if (!job || job.status !== "queued") continue;
+      this.activeJobs += 1;
+      this.refreshQueueLabels();
+      void this.executeJob(job).finally(() => {
+        this.activeJobs = Math.max(0, this.activeJobs - 1);
+        this.refreshQueueLabels();
+        this.pumpQueue();
+      });
+    }
   }
 
   private async executeJob(job: InternalDubJob): Promise<void> {
@@ -956,7 +991,10 @@ class VideoDubManagerCore {
     await this.ensureInitialized();
     const job = this.jobs.get(id);
     if (!job || job.ownerId !== ownerId) return false;
+    const qIdx = this.pendingQueue.indexOf(id);
+    if (qIdx !== -1) this.pendingQueue.splice(qIdx, 1);
     this.jobs.delete(id);
+    this.refreshQueueLabels();
     await fsp.unlink(path.join(this.cacheRoot, "jobs", `${id}.json`)).catch(() => {});
     if (job.tempSourceAudioPath) {
       await fsp.unlink(job.tempSourceAudioPath).catch(() => {});

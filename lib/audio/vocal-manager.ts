@@ -23,6 +23,7 @@ import {
   ensureGpuStudioReady,
   getGpuStudioBaseUrl,
   getGpuStudioStatus,
+  withGpuStudioLock,
   type GpuStudioStatusSnapshot,
 } from "@/lib/gpu/upscaler-vocal-studio";
 import {
@@ -37,7 +38,7 @@ const execFileAsync = promisify(execFile);
 export const VOCAL_TOOL_SLUG = "audio/vocal-remover";
 export const VOCAL_INST_TOOL_SLUG = "audio/vocal-inst";
 export const VOCAL_SOURCE_TOOL_SLUG = "audio/vocal-source";
-const VOCAL_MANAGER_REVISION = 1;
+const VOCAL_MANAGER_REVISION = 2;
 const CHUNK_SECONDS = 240; // 4-minute slices for reliable GPU separation
 
 export type CreateVocalJobInput = {
@@ -308,6 +309,9 @@ class VocalManagerCore {
   private readonly store = getGenerationStore();
   private readonly cacheRoot = path.join(os.tmpdir(), "frebies-vocal-cache");
   private readonly jobs = new Map<string, InternalVocalJob>();
+  private readonly pendingQueue: string[] = [];
+  private activeJobs = 0;
+  private readonly maxConcurrent = 1;
   private initialized = false;
   private initPromise: Promise<void> | null = null;
 
@@ -522,9 +526,39 @@ class VocalManagerCore {
     };
 
     this.jobs.set(id, job);
+    this.pendingQueue.push(id);
+    this.refreshQueueLabels();
     await this.persistJobState(job);
-    void this.executeJob(job);
+    this.pumpQueue();
     return this.toSnapshot(job);
+  }
+
+  private refreshQueueLabels(): void {
+    let pos = 1;
+    for (const qId of this.pendingQueue) {
+      const queuedJob = this.jobs.get(qId);
+      if (!queuedJob || queuedJob.status !== "queued") continue;
+      queuedJob.stageLabel =
+        this.activeJobs > 0 || pos > 1
+          ? `Waiting in line (#${pos})...`
+          : "Queued for stem separation...";
+      pos += 1;
+    }
+  }
+
+  private pumpQueue(): void {
+    while (this.activeJobs < this.maxConcurrent && this.pendingQueue.length > 0) {
+      const nextId = this.pendingQueue.shift()!;
+      const job = this.jobs.get(nextId);
+      if (!job || job.status !== "queued") continue;
+      this.activeJobs += 1;
+      this.refreshQueueLabels();
+      void this.executeJob(job).finally(() => {
+        this.activeJobs = Math.max(0, this.activeJobs - 1);
+        this.refreshQueueLabels();
+        this.pumpQueue();
+      });
+    }
   }
 
   private async executeJob(job: InternalVocalJob): Promise<void> {
@@ -610,30 +644,37 @@ class VocalManagerCore {
           1,
         );
 
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 300_000);
-        let rawText = "";
-        let httpStatus = 0;
-        try {
-          const res = await fetch(`${baseUrl}/separate`, {
-            method: "POST",
-            headers,
-            body: JSON.stringify({
-              audio_base64: chunkWav.toString("base64"),
-              model: job.input.engineModel,
-              sample_rate: parsed.sampleRate,
-              mono: job.input.channelMode === "mono",
-              return_vocals: returnVocals,
-              return_instrumental: returnInstrumental,
-            }),
-            signal: controller.signal,
-            cache: "no-store",
-          });
-          httpStatus = res.status;
-          rawText = await res.text();
-        } finally {
-          clearTimeout(timer);
-        }
+        const sepResult = await withGpuStudioLock(
+          async () => {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 300_000);
+            try {
+              const res = await fetch(`${baseUrl}/separate`, {
+                method: "POST",
+                headers,
+                body: JSON.stringify({
+                  audio_base64: chunkWav.toString("base64"),
+                  model: job.input.engineModel,
+                  sample_rate: parsed.sampleRate,
+                  mono: job.input.channelMode === "mono",
+                  return_vocals: returnVocals,
+                  return_instrumental: returnInstrumental,
+                }),
+                signal: controller.signal,
+                cache: "no-store",
+              });
+              const text = await res.text();
+              return { status: res.status, text };
+            } finally {
+              clearTimeout(timer);
+            }
+          },
+          (pos) => {
+            job.stageLabel = `Waiting in line (#${pos})...`;
+          },
+        );
+        const httpStatus = sepResult.status;
+        const rawText = sepResult.text;
 
         if (httpStatus < 200 || httpStatus >= 300) {
           throw new Error(`GPU Studio /separate HTTP ${httpStatus}: ${rawText.slice(0, 220)}`);
@@ -837,7 +878,10 @@ class VocalManagerCore {
       return false;
     }
 
+    const qIdx = this.pendingQueue.indexOf(id);
+    if (qIdx !== -1) this.pendingQueue.splice(qIdx, 1);
     this.jobs.delete(id);
+    this.refreshQueueLabels();
     await fsp.unlink(path.join(this.cacheRoot, "jobs", `${id}.json`)).catch(() => {});
     if (job.tempSourceAudioPath) {
       await fsp.unlink(job.tempSourceAudioPath).catch(() => {});

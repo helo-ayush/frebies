@@ -54,6 +54,7 @@ import {
   HistoryPager,
   HistoryRow,
   HistorySection,
+  HistorySkeleton,
   JobBar,
 } from "@/components/tool/kit/History";
 import { EngineRow } from "@/components/tool/paid/EngineRow";
@@ -246,7 +247,7 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
   const [gpuStatus, setGpuStatus] = useState<GpuStatusPayload | null>(null);
   const [workerAuth, setWorkerAuth] = useState<BrowserWorkerAuth | null>(null);
   const [jobs, setJobs] = useState<VocalJobSnapshot[]>([]);
-  const [loadingJobs, setLoadingJobs] = useState(false);
+  const [loadingJobs, setLoadingJobs] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [wakingGpu, setWakingGpu] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -371,13 +372,15 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
 
   useEffect(() => {
     void fetchStatus(false);
+    if (!isLoaded) return;
     if (isSignedIn) {
       setLoadingJobs(true);
       void fetchJobs().finally(() => setLoadingJobs(false));
     } else {
       setJobs([]);
+      setLoadingJobs(false);
     }
-  }, [fetchStatus, fetchJobs, isSignedIn]);
+  }, [fetchStatus, fetchJobs, isLoaded, isSignedIn]);
 
   useEffect(() => {
     const intervalMs = hasActiveJobs ? 2500 : gpuStatus?.state === "booting" ? 4000 : 25000;
@@ -1130,7 +1133,9 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
               jobs.length > ITEMS_PER_PAGE ? <HistoryPager page={safePage} pages={totalPages} onPage={setPage} /> : null
             }
           >
-            {!isSignedIn ? (
+            {!isLoaded ? (
+              <HistorySkeleton rows={3} />
+            ) : !isSignedIn ? (
               <HistoryEmpty>
                 <span>
                   Sign in to separate tracks and find your stems here.{" "}
@@ -1144,10 +1149,7 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
                 </span>
               </HistoryEmpty>
             ) : loadingJobs && jobs.length === 0 ? (
-              <HistoryEmpty>
-                <Loader2 size={16} className="animate-spin" aria-hidden />
-                Loading your tracks…
-              </HistoryEmpty>
+              <HistorySkeleton rows={3} />
             ) : jobs.length === 0 ? (
               <HistoryEmpty>
                 Nothing separated yet. Finished tracks appear here with a player and a download for each stem.
@@ -1228,7 +1230,7 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
 
                           {job.instrumentalUrl ? (
                             <StemBlock
-                              label="Instrumental"
+                              label="Background / Instrumental"
                               icon={<Music size={15} aria-hidden />}
                               url={job.instrumentalUrl}
                               downloadUrl={job.instrumentalDownloadUrl}

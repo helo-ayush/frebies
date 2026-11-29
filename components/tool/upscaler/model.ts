@@ -334,9 +334,52 @@ export function getUpscaleModelMeta(id: UpscaleEngineModel): UpscaleModelDescrip
   return ALL_UPSCALE_MODELS.find((m) => m.id === id) ?? FREE_UPSCALE_MODELS[0];
 }
 
-export function upscaleCredits(tier: UpscaleTier, factor: UpscaleFactor): number {
-  if (tier === "pro") return factor === 4 ? 4 : 3;
-  return factor === 4 ? 2 : 1;
+export const UPSCALE_MAX_OUTPUT_LONG_EDGE = 4400; // ~4K (3840–4096) + generous padding
+export const UPSCALE_MAX_OUTPUT_PIXELS = 19_500_000; // ~19.5 MP max output canvas
+export const UPSCALE_MAX_INPUT_LONG_EDGE = 8192; // Block 16K/32K raw images up front
+export const UPSCALE_MAX_INPUT_PIXELS = 36_000_000; // 36 MP raw input ceiling
+export const UPSCALE_MIN_INPUT_EDGE = 32; // Block tiny tracking pixels / corrupt icons
+export const UPSCALE_MAX_ASPECT_RATIO = 12; // Block extreme panoramic strips / long screenshots
+export const UPSCALE_MAX_FILE_BYTES = 25 * 1024 * 1024; // 25 MB upload limit
+
+export type UpscaleValidationResult = {
+  ok: boolean;
+  reason?: string;
+  exceeds4kCap?: boolean;
+  canCapTo4k?: boolean;
+  canSwitchTo2x?: boolean;
+  outputWidth: number;
+  outputHeight: number;
+  outputMegapixels: number;
+};
+
+export function upscaleCredits(
+  tier: UpscaleTier,
+  factor: UpscaleFactor,
+  outWidth?: number,
+  outHeight?: number,
+): number {
+  const hasDims = Boolean(outWidth && outHeight && outWidth > 0 && outHeight > 0);
+  if (!hasDims) {
+    if (tier === "pro") return factor === 4 ? 8 : 5;
+    return factor === 4 ? 3 : 2;
+  }
+  const longEdge = Math.max(outWidth!, outHeight!);
+  const pixels = outWidth! * outHeight!;
+
+  // Up to 1080p (~2.5 MP)
+  if (longEdge <= 1920 && pixels <= 2_500_000) {
+    return tier === "pro" ? 3 : 1;
+  }
+  // Up to 2K (~6 MP)
+  if (longEdge <= 2600 && pixels <= 6_000_000) {
+    return tier === "pro" ? 5 : 2;
+  }
+  // Up to ~4K (padded 4400 px / 19.5 MP)
+  if (tier === "pro") {
+    return factor === 4 ? 8 : 6;
+  }
+  return factor === 4 ? 4 : 3;
 }
 
 export function upscaleTarget(
@@ -363,6 +406,103 @@ export function upscaleTarget(
   return {
     width: Math.round(width * factor),
     height: Math.round(height * factor),
+  };
+}
+
+export function validateUpscaleRequest(params: {
+  width?: number;
+  height?: number;
+  factor: UpscaleFactor;
+  targetPreset: UpscaleTargetPreset;
+  byteLength?: number;
+}): UpscaleValidationResult {
+  const width = Math.max(0, Math.round(params.width || 0));
+  const height = Math.max(0, Math.round(params.height || 0));
+  const target = upscaleTarget(width, height, params.factor, params.targetPreset);
+  const outputPixels = target.width * target.height;
+  const outputMegapixels = outputPixels > 0 ? Number((outputPixels / 1_000_000).toFixed(1)) : 0;
+
+  if (typeof params.byteLength === "number" && params.byteLength > UPSCALE_MAX_FILE_BYTES) {
+    return {
+      ok: false,
+      reason: `File is ${formatBytes(params.byteLength)} — maximum upload size is 25 MB.`,
+      outputWidth: target.width,
+      outputHeight: target.height,
+      outputMegapixels,
+    };
+  }
+
+  if (width > 0 && height > 0) {
+    const minEdge = Math.min(width, height);
+    const maxEdge = Math.max(width, height);
+    const inputPixels = width * height;
+    const aspect = maxEdge / Math.max(1, minEdge);
+
+    if (minEdge < UPSCALE_MIN_INPUT_EDGE) {
+      return {
+        ok: false,
+        reason: `Image is too small (${width} × ${height}). Minimum size is ${UPSCALE_MIN_INPUT_EDGE} px on each side.`,
+        outputWidth: target.width,
+        outputHeight: target.height,
+        outputMegapixels,
+      };
+    }
+
+    if (aspect > UPSCALE_MAX_ASPECT_RATIO) {
+      return {
+        ok: false,
+        reason: `Image aspect ratio (${aspect.toFixed(1)}:1) is too extreme to upscale cleanly. Maximum is ${UPSCALE_MAX_ASPECT_RATIO}:1.`,
+        outputWidth: target.width,
+        outputHeight: target.height,
+        outputMegapixels,
+      };
+    }
+
+    if (maxEdge > UPSCALE_MAX_INPUT_LONG_EDGE || inputPixels > UPSCALE_MAX_INPUT_PIXELS) {
+      return {
+        ok: false,
+        reason: `Source image (${width} × ${height}) is too large. Resize it below ${UPSCALE_MAX_INPUT_LONG_EDGE} px (36 MP) first.`,
+        outputWidth: target.width,
+        outputHeight: target.height,
+        outputMegapixels,
+      };
+    }
+
+    const outLongEdge = Math.max(target.width, target.height);
+    if (outLongEdge > UPSCALE_MAX_OUTPUT_LONG_EDGE || outputPixels > UPSCALE_MAX_OUTPUT_PIXELS) {
+      const twoX = upscaleTarget(width, height, 2, "exact");
+      const canSwitchTo2x =
+        params.factor === 4 &&
+        Math.max(twoX.width, twoX.height) <= UPSCALE_MAX_OUTPUT_LONG_EDGE &&
+        twoX.width * twoX.height <= UPSCALE_MAX_OUTPUT_PIXELS;
+      const fourK = upscaleTarget(width, height, params.factor, "4k");
+      const canCapTo4k =
+        params.targetPreset === "exact" &&
+        Math.max(fourK.width, fourK.height) <= UPSCALE_MAX_OUTPUT_LONG_EDGE &&
+        fourK.width * fourK.height <= UPSCALE_MAX_OUTPUT_PIXELS;
+
+      return {
+        ok: false,
+        exceeds4kCap: true,
+        canCapTo4k,
+        canSwitchTo2x,
+        reason: `Output ${target.width} × ${target.height} exceeds the ~4K maximum (${UPSCALE_MAX_OUTPUT_LONG_EDGE} px / 19.5 MP). ${
+          canSwitchTo2x
+            ? "Switch to 2× or set the 4K size limit."
+            : "Enable the 4K size limit to stay within bounds."
+        }`,
+        outputWidth: target.width,
+        outputHeight: target.height,
+        outputMegapixels,
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    outputWidth: target.width,
+    outputHeight: target.height,
+    outputMegapixels,
   };
 }
 

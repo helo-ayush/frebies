@@ -45,6 +45,7 @@ import {
   HistoryList,
   HistoryRow,
   HistorySection,
+  HistorySkeleton,
   HistoryThumb,
 } from "@/components/tool/kit/History";
 import { CreditGate } from "@/components/tool/paid/CreditGate";
@@ -57,6 +58,7 @@ import type { GenerationStorageStats } from "@/lib/storage/generation-store";
 import {
   DEFAULT_DUB_SETTINGS,
   DUB_EXPRESSION_TAGS,
+  DUB_TARGET_LANGUAGES,
   MAX_DUB_DURATION_SEC,
   buildDualSrtFromSegments,
   buildSrtFromSegments,
@@ -108,9 +110,9 @@ type OverlayCaptionMode = "translated" | "original" | "dual" | "off";
 function dubStatusLabel(job: DubJobSnapshot): string {
   switch (job.status) {
     case "queued":
-      return "Queued";
+      return /waiting in line/i.test(job.stageLabel || "") ? job.stageLabel.replace(/\.+$/, "") : "Queued";
     case "waiting_for_server":
-      return "Starting the voice server";
+      return "Getting things ready";
     case "transcribing":
       return "Transcribing";
     case "translating":
@@ -179,9 +181,11 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
   const [gateAction, setGateAction] = useState("run AI dubbing");
 
   // Preview A/B & caption mode
-  const [previewTrack, setPreviewTrack] = useState<"original" | "dubbed">("dubbed");
+  const [previewTrack, setPreviewTrack] = useState<"original" | "dubbed">("original");
   const [captionMode, setCaptionMode] = useState<OverlayCaptionMode>("translated");
   const [activeDubJobId, setActiveDubJobId] = useState<string | null>(null);
+  const [dubPickerDismissed, setDubPickerDismissed] = useState(false);
+  const [jobsLoading, setJobsLoading] = useState(true);
   const [mediaCurrentSec, setMediaCurrentSec] = useState(0);
   const [mediaPeaks, setMediaPeaks] = useState<number[]>([]);
 
@@ -194,20 +198,24 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
   }, []);
 
   const fetchStatus = useCallback(async (opts?: { wake?: boolean }) => {
-    const qs = opts?.wake ? "?wake=1" : "";
-    const res = await fetch(`/api/video/dub/status${qs}`, { cache: "no-store" });
-    if (!res.ok) return;
-    const data = (await res.json()) as {
-      pool: PoolStatusSnapshot;
-      jobs: DubJobSnapshot[];
-      storage: GenerationStorageStats | null;
-      workerAuth?: { url: string; token: string; expiresAt: number } | null;
-    };
-    setPool(data.pool);
-    setJobs(data.jobs);
-    setStorage(data.storage);
-    if (data.workerAuth !== undefined) {
-      setWorkerAuth(data.workerAuth);
+    try {
+      const qs = opts?.wake ? "?wake=1" : "";
+      const res = await fetch(`/api/video/dub/status${qs}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        pool: PoolStatusSnapshot;
+        jobs: DubJobSnapshot[];
+        storage: GenerationStorageStats | null;
+        workerAuth?: { url: string; token: string; expiresAt: number } | null;
+      };
+      setPool(data.pool);
+      setJobs(data.jobs);
+      setStorage(data.storage);
+      if (data.workerAuth !== undefined) {
+        setWorkerAuth(data.workerAuth);
+      }
+    } finally {
+      setJobsLoading(false);
     }
   }, []);
 
@@ -221,6 +229,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
       setActiveDubJobId(null);
       setActiveCloneId(null);
       setSavedClones(loadSavedClonedVoices(ownerUserId));
+      setJobsLoading(Boolean(isSignedIn));
     }
     void fetchStatus({ wake: Boolean(isSignedIn) });
   }, [isLoaded, isSignedIn, ownerUserId, fetchStatus]);
@@ -238,14 +247,24 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
     return () => window.clearInterval(timer);
   }, [isSignedIn, hasActiveJobs, fetchStatus]);
 
+  // Only attach a completed dub to the video player when the user explicitly selects it
+  // (or starts a new dub in this session) — never auto-attach an old generation on file load.
   const latestCompletedForMedia = useMemo(() => {
-    const match = jobs.find(
-      (j) =>
-        j.status === "completed" &&
-        (activeDubJobId ? j.id === activeDubJobId : !media || j.sourceVideoName === media.name),
-    );
-    return match ?? jobs.find((j) => j.status === "completed") ?? null;
-  }, [jobs, activeDubJobId, media]);
+    if (!activeDubJobId) return null;
+    return jobs.find((j) => j.id === activeDubJobId && j.status === "completed") ?? null;
+  }, [jobs, activeDubJobId]);
+
+  const pickerCandidateDubs = useMemo(() => {
+    const completed = jobs.filter((j) => j.status === "completed" && Boolean(j.audioUrl));
+    if (!media) return completed;
+    const targetName = media.name.toLowerCase();
+    return [...completed].sort((a, b) => {
+      const aMatch = a.sourceVideoName.toLowerCase() === targetName ? 1 : 0;
+      const bMatch = b.sourceVideoName.toLowerCase() === targetName ? 1 : 0;
+      if (aMatch !== bMatch) return bMatch - aMatch;
+      return b.createdAt - a.createdAt;
+    });
+  }, [jobs, media]);
 
   const activeDubAudioUrl = latestCompletedForMedia?.audioUrl ?? null;
 
@@ -375,6 +394,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
     setSegments([]);
     setDetectedLangLabel(null);
     setActiveDubJobId(null);
+    setDubPickerDismissed(false);
     setPreviewTrack("original");
 
     setMedia({
@@ -1003,7 +1023,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                 }}
                 chips={
                   <>
-                    <DropChip>12 languages</DropChip>
+                    <DropChip>{DUB_TARGET_LANGUAGES.length} languages</DropChip>
                     <DropChip>Editable script</DropChip>
                     <DropChip>Subtitles included</DropChip>
                   </>
@@ -1065,6 +1085,51 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                 statusError={statusError}
                 onDismiss={() => setStatusError(null)}
               />
+
+              {!activeDubJobId && !runningJob && !dubPickerDismissed && pickerCandidateDubs.length > 0 ? (
+                <div className="shrink-0 border-b border-line bg-panel px-4 py-3 sm:px-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[13.5px] font-semibold text-ink">
+                      Attach a previous dub to preview with this file?
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setDubPickerDismissed(true)}
+                      className="text-[12.5px] font-medium text-muted hover:text-ink hover:underline"
+                    >
+                      Start fresh
+                    </button>
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {pickerCandidateDubs.slice(0, 4).map((cand) => {
+                      const sameFile = cand.sourceVideoName.toLowerCase() === media.name.toLowerCase();
+                      return (
+                        <button
+                          key={cand.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveDubJobId(cand.id);
+                            setPreviewTrack("dubbed");
+                            setDubPickerDismissed(true);
+                            if (segments.length === 0 && cand.segments.length > 0) {
+                              setSegments(cand.segments);
+                            }
+                          }}
+                          className="inline-flex max-w-full items-center gap-2 border border-line-strong bg-canvas px-3 py-1.5 text-left text-[13px] transition-colors hover:border-accent-deep hover:text-accent-deep"
+                        >
+                          <span className="font-semibold">{getDubLanguageLabel(cand.targetLanguage)}</span>
+                          <span className="truncate text-muted">{cand.sourceVideoName}</span>
+                          {sameFile ? (
+                            <span className="shrink-0 bg-accent-deep px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-white">
+                              Same file
+                            </span>
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
 
               <VideoDeck
                 videoRef={videoElRef}
@@ -1395,7 +1460,9 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                 : undefined
             }
           >
-            {jobs.length === 0 ? (
+            {jobsLoading && jobs.length === 0 ? (
+              <HistorySkeleton rows={3} />
+            ) : jobs.length === 0 ? (
               isLoaded && !isSignedIn ? (
                 <HistoryEmpty>
                   <span>

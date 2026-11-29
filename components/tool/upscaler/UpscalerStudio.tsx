@@ -37,6 +37,7 @@ import {
   HistoryPager,
   HistoryRow,
   HistorySection,
+  HistorySkeleton,
   HistoryThumb,
 } from "@/components/tool/kit/History";
 import { ImageViewer, ViewTabs, type ViewMode } from "@/components/tool/viewer/ImageViewer";
@@ -59,6 +60,7 @@ import {
   formatElapsedClock,
   upscaleCredits,
   upscaleTarget,
+  validateUpscaleRequest,
   type SampleUpscalePreset,
   type UpscaleJobSnapshot,
   type UpscaleJobStatus,
@@ -208,10 +210,11 @@ async function buildSampleImageFile(preset: SampleUpscalePreset): Promise<Studio
 }
 
 export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
+  const effectiveMaxSizeMB = Math.min(maxSizeMB, 25);
   const { isLoaded, isSignedIn } = useAuthSession();
   const queue = useImageQueue({
     maxFiles: 1,
-    maxSizeMB,
+    maxSizeMB: effectiveMaxSizeMB,
     formatHint: "JPG, PNG, WebP, AVIF, or HEIC",
     noun: "image",
   });
@@ -223,7 +226,7 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
   const [gpuStatus, setGpuStatus] = useState<GpuStatusPayload | null>(null);
   const [workerAuth, setWorkerAuth] = useState<BrowserWorkerAuth | null>(null);
   const [jobs, setJobs] = useState<UpscaleJobSnapshot[]>([]);
-  const [loadingJobs, setLoadingJobs] = useState(false);
+  const [loadingJobs, setLoadingJobs] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [wakingGpu, setWakingGpu] = useState(false);
   /** The job started from the image on the stage, so its progress and result show there. */
@@ -245,9 +248,24 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
   });
 
   // A different image on the stage means the previous run no longer belongs there.
+  // Also auto-adjust scale/cap on large images so users don't accidentally exceed ~4K.
   useEffect(() => {
     setFeaturedJobId(null);
-  }, [stagedSourceId]);
+    if (!stagedSource?.width || !stagedSource?.height) return;
+    setSettings((cur) => {
+      const check = validateUpscaleRequest({
+        width: stagedSource.width,
+        height: stagedSource.height,
+        factor: cur.factor,
+        targetPreset: cur.targetPreset,
+        byteLength: stagedSource.file.size,
+      });
+      if (check.ok || !check.exceeds4kCap) return cur;
+      if (check.canSwitchTo2x) return { ...cur, factor: 2 };
+      if (check.canCapTo4k) return { ...cur, targetPreset: "4k" };
+      return cur;
+    });
+  }, [stagedSourceId, stagedSource?.width, stagedSource?.height, stagedSource?.file.size]);
 
   useEffect(() => {
     return () => {
@@ -316,13 +334,15 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
 
   useEffect(() => {
     void fetchStatus(false);
+    if (!isLoaded) return;
     if (isSignedIn) {
       setLoadingJobs(true);
       void fetchJobs().finally(() => setLoadingJobs(false));
     } else {
       setJobs([]);
+      setLoadingJobs(false);
     }
-  }, [fetchStatus, fetchJobs, isSignedIn]);
+  }, [fetchStatus, fetchJobs, isLoaded, isSignedIn]);
 
   useEffect(() => {
     const shouldFastPoll =
@@ -403,6 +423,18 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
     if (!stagedSource) return;
     if (!isSignedIn) {
       setShowCreditGate(true);
+      return;
+    }
+
+    const check = validateUpscaleRequest({
+      width: stagedSource.width,
+      height: stagedSource.height,
+      factor: settings.factor,
+      targetPreset: settings.targetPreset,
+      byteLength: stagedSource.file.size,
+    });
+    if (!check.ok) {
+      setErrorMsg(check.reason || "Image exceeds upscaler limits.");
       return;
     }
 
@@ -491,7 +523,21 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
     settings.factor,
     settings.targetPreset,
   );
-  const creditCost = upscaleCredits(settings.tier, settings.factor);
+  const upscaleValidation = stagedSource
+    ? validateUpscaleRequest({
+        width: stagedSource.width,
+        height: stagedSource.height,
+        factor: settings.factor,
+        targetPreset: settings.targetPreset,
+        byteLength: stagedSource.file.size,
+      })
+    : null;
+  const creditCost = upscaleCredits(
+    settings.tier,
+    settings.factor,
+    targetDims.width,
+    targetDims.height,
+  );
 
   const featuredJob = featuredJobId ? (jobs.find((job) => job.id === featuredJobId) ?? null) : null;
   const finishedFeatured =
@@ -599,7 +645,7 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
               title="Drop an image to upscale"
               description="Make it 2× or 4× larger with sharper detail, then compare before and after."
               buttonLabel="Choose an image"
-              limits={`JPG, PNG, WebP, AVIF or HEIC · up to ${maxSizeMB} MB`}
+              limits={`JPG, PNG, WebP, AVIF or HEIC · up to ${effectiveMaxSizeMB} MB · max ~4K output`}
               note="Runs on our server. Results are kept for 24 hours."
               onChoose={() => queue.openPicker()}
               dragging={queue.dragging}
@@ -721,9 +767,15 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
                 }
                 busy={submitting || Boolean(runningJob)}
                 progress={runningJob ? runningJob.progress / 100 : undefined}
-                disabled={!stagedSource}
+                disabled={!stagedSource || Boolean(upscaleValidation && !upscaleValidation.ok)}
                 onClick={() => void handleSubmitJob()}
-                hint={stagedSource ? `${costText} · saved for 24 hours` : "Add an image to get started"}
+                hint={
+                  !stagedSource
+                    ? "Add an image to get started"
+                    : upscaleValidation && !upscaleValidation.ok
+                      ? "Adjust scale or limit to 4K to continue"
+                      : `${costText} · saved for 24 hours`
+                }
               />
             )
           }
@@ -764,13 +816,12 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
               ) : null
             }
           >
-            {!isLoaded ? null : !isSignedIn ? (
+            {!isLoaded ? (
+              <HistorySkeleton rows={3} withThumb />
+            ) : !isSignedIn ? (
               <HistoryEmpty>Sign in to upscale images and find them here from any device.</HistoryEmpty>
             ) : loadingJobs && jobs.length === 0 ? (
-              <HistoryEmpty>
-                <Loader2 size={16} className="animate-spin" aria-hidden />
-                Loading your upscales…
-              </HistoryEmpty>
+              <HistorySkeleton rows={3} withThumb />
             ) : jobs.length === 0 ? (
               <HistoryEmpty>Nothing here yet. Finished upscales show up in this list.</HistoryEmpty>
             ) : (

@@ -45,6 +45,38 @@ export function HistoryEmpty({ children }: { children: ReactNode }) {
   return <p className="flex items-center gap-2.5 border-t border-line px-4 py-6 text-[14.5px] text-muted sm:px-6">{children}</p>;
 }
 
+/** Pulsing skeleton rows while recent generations load from the server. */
+export function HistorySkeleton({
+  rows = 3,
+  withThumb = false,
+}: {
+  rows?: number;
+  withThumb?: boolean;
+}) {
+  return (
+    <ul aria-busy="true" aria-label="Loading recent items" className="border-t border-line">
+      {Array.from({ length: rows }).map((_, i) => (
+        <li key={i} className="border-b border-line px-4 py-3.5 sm:px-6">
+          <div className="flex animate-pulse items-center gap-4">
+            {withThumb ? <div className="h-14 w-14 shrink-0 bg-line-strong/45" /> : null}
+            <div className="min-w-0 flex-1 space-y-2.5">
+              <div className="flex items-center gap-3">
+                <div className="h-4 w-48 max-w-[60%] bg-line-strong/55" />
+                <div className="h-4 w-16 bg-line-strong/35" />
+              </div>
+              <div className="h-3 w-64 max-w-[75%] bg-line-strong/35" />
+            </div>
+            <div className="hidden shrink-0 items-center gap-2 sm:flex">
+              <div className="h-9 w-20 bg-line-strong/40" />
+              <div className="h-9 w-9 bg-line-strong/30" />
+            </div>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function HistoryList({ children }: { children: ReactNode }) {
   return <ul className="border-t border-line">{children}</ul>;
 }

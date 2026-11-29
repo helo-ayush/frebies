@@ -8,6 +8,8 @@ import {
   ALL_UPSCALE_MODELS,
   DEFAULT_UPSCALE_SETTINGS,
   getUpscaleModelMeta,
+  upscaleTarget,
+  validateUpscaleRequest,
   type UpscaleContentProfile,
   type UpscaleEngineModel,
   type UpscaleFactor,
@@ -23,6 +25,7 @@ import {
   ensureGpuStudioReady,
   getGpuStudioBaseUrl,
   getGpuStudioStatus,
+  withGpuStudioLock,
   type GpuStudioStatusSnapshot,
 } from "@/lib/gpu/upscaler-vocal-studio";
 import {
@@ -36,7 +39,7 @@ const execFileAsync = promisify(execFile);
 
 export const UPSCALE_TOOL_SLUG = "image/upscaler";
 export const UPSCALE_SOURCE_TOOL_SLUG = "image/upscaler-source";
-const UPSCALE_MANAGER_REVISION = 1;
+const UPSCALE_MANAGER_REVISION = 2;
 
 export type CreateUpscaleJobInput = {
   ownerId: string;
@@ -253,6 +256,9 @@ class UpscaleManagerCore {
   private readonly store = getGenerationStore();
   private readonly cacheRoot = path.join(os.tmpdir(), "frebies-upscale-cache");
   private readonly jobs = new Map<string, InternalUpscaleJob>();
+  private readonly pendingQueue: string[] = [];
+  private activeJobs = 0;
+  private readonly maxConcurrent = 1;
   private initialized = false;
   private initPromise: Promise<void> | null = null;
 
@@ -380,6 +386,71 @@ class UpscaleManagerCore {
     }
   }
 
+  private sniffImageDimensionsFast(buf: Buffer): { width: number; height: number } | null {
+  if (buf.length < 24) return null;
+  // PNG
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+    const width = buf.readUInt32BE(16);
+    const height = buf.readUInt32BE(20);
+    if (width > 0 && height > 0) return { width, height };
+  }
+  // GIF
+  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) {
+    const width = buf.readUInt16LE(6);
+    const height = buf.readUInt16LE(8);
+    if (width > 0 && height > 0) return { width, height };
+  }
+  // WebP (RIFF....WEBP)
+  if (
+    buf.length >= 30 &&
+    buf.toString("ascii", 0, 4) === "RIFF" &&
+    buf.toString("ascii", 8, 12) === "WEBP"
+  ) {
+    const chunk = buf.toString("ascii", 12, 16);
+    if (chunk === "VP8X") {
+      const width = 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16));
+      const height = 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16));
+      if (width > 0 && height > 0) return { width, height };
+    } else if (chunk === "VP8 " && buf.length >= 30) {
+      const width = buf.readUInt16LE(26) & 0x3fff;
+      const height = buf.readUInt16LE(28) & 0x3fff;
+      if (width > 0 && height > 0) return { width, height };
+    } else if (chunk === "VP8L" && buf.length >= 25) {
+      const bits = buf.readUInt32LE(21);
+      const width = (bits & 0x3fff) + 1;
+      const height = ((bits >> 14) & 0x3fff) + 1;
+      if (width > 0 && height > 0) return { width, height };
+    }
+  }
+  // JPEG SOF marker scan
+  if (buf[0] === 0xff && buf[1] === 0xd8) {
+    let offset = 2;
+    while (offset + 9 < buf.length) {
+      if (buf[offset] !== 0xff) break;
+      const marker = buf[offset + 1];
+      offset += 2;
+      if (marker === 0xd9 || marker === 0xda) break;
+      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue;
+      if (offset + 2 > buf.length) break;
+      const len = buf.readUInt16BE(offset);
+      if (len < 2 || offset + len > buf.length) break;
+      if (
+        (marker >= 0xc0 && marker <= 0xc3) ||
+        (marker >= 0xc5 && marker <= 0xc7) ||
+        (marker >= 0xc9 && marker <= 0xcb) ||
+        (marker >= 0xcd && marker <= 0xcf)
+      ) {
+        const height = buf.readUInt16BE(offset + 3);
+        const width = buf.readUInt16BE(offset + 5);
+        if (width > 0 && height > 0) return { width, height };
+        break;
+      }
+      offset += len;
+    }
+  }
+  return null;
+}
+
   public async enqueueJob(rawInput: CreateUpscaleJobInput): Promise<UpscaleJobSnapshot> {
     await this.ensureInitialized();
     const id = `ups_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
@@ -395,22 +466,47 @@ class UpscaleManagerCore {
           : DEFAULT_UPSCALE_SETTINGS.engineModel;
 
     const factor: UpscaleFactor = rawInput.factor === 2 ? 2 : 4;
+    const targetPreset: UpscaleTargetPreset =
+      rawInput.targetPreset === "1080p" ||
+      rawInput.targetPreset === "2k" ||
+      rawInput.targetPreset === "4k" ||
+      rawInput.targetPreset === "exact"
+        ? rawInput.targetPreset
+        : "exact";
     const format: UpscaleFormat =
       rawInput.format === "jpg" || rawInput.format === "webp" || rawInput.format === "png"
         ? rawInput.format
         : DEFAULT_UPSCALE_SETTINGS.format;
 
+    // Sniff real image dimensions server-side so client values cannot bypass outlier / ~4K caps
+    const sniffed = this.sniffImageDimensionsFast(rawInput.imageBuffer);
+    const resolvedWidth = sniffed?.width || Math.max(0, Math.round(rawInput.originalWidth || 0));
+    const resolvedHeight = sniffed?.height || Math.max(0, Math.round(rawInput.originalHeight || 0));
+
+    const validation = validateUpscaleRequest({
+      width: resolvedWidth,
+      height: resolvedHeight,
+      factor,
+      targetPreset,
+      byteLength: rawInput.imageBuffer.length,
+    });
+    if (!validation.ok) {
+      throw new Error(validation.reason || "Image exceeds upscaler resolution or size limits.");
+    }
+
+    const plannedTarget = upscaleTarget(resolvedWidth, resolvedHeight, factor, targetPreset);
+
     const normalized: NormalizedUpscaleInput = {
       ownerId: rawInput.ownerId,
       sourceFileName: rawInput.sourceFileName.trim().slice(0, 140) || "image.png",
       sourceMimeType: rawInput.sourceMimeType || "image/png",
-      originalWidth: Math.max(0, Math.round(rawInput.originalWidth || 0)),
-      originalHeight: Math.max(0, Math.round(rawInput.originalHeight || 0)),
+      originalWidth: resolvedWidth,
+      originalHeight: resolvedHeight,
       tier,
       engineModel,
       profile: rawInput.profile || DEFAULT_UPSCALE_SETTINGS.profile,
       factor,
-      targetPreset: rawInput.targetPreset || "exact",
+      targetPreset,
       face: rawInput.face ?? DEFAULT_UPSCALE_SETTINGS.face,
       denoise:
         typeof rawInput.denoise === "number" && Number.isFinite(rawInput.denoise)
@@ -466,8 +562,8 @@ class UpscaleManagerCore {
       sourceGenId,
       originalWidth: normalized.originalWidth,
       originalHeight: normalized.originalHeight,
-      width: normalized.originalWidth ? normalized.originalWidth * normalized.factor : 0,
-      height: normalized.originalHeight ? normalized.originalHeight * normalized.factor : 0,
+      width: plannedTarget.width,
+      height: plannedTarget.height,
       precision: getUpscaleModelMeta(engineModel).precision,
       timeTakenMs: null,
       byteLength: null,
@@ -476,9 +572,39 @@ class UpscaleManagerCore {
     };
 
     this.jobs.set(id, job);
+    this.pendingQueue.push(id);
+    this.refreshQueueLabels();
     await this.persistJobState(job);
-    void this.executeJob(job);
+    this.pumpQueue();
     return this.toSnapshot(job);
+  }
+
+  private refreshQueueLabels(): void {
+    let pos = 1;
+    for (const qId of this.pendingQueue) {
+      const queuedJob = this.jobs.get(qId);
+      if (!queuedJob || queuedJob.status !== "queued") continue;
+      queuedJob.stageLabel =
+        this.activeJobs > 0 || pos > 1
+          ? `Waiting in line (#${pos})...`
+          : "Queued for upscaling...";
+      pos += 1;
+    }
+  }
+
+  private pumpQueue(): void {
+    while (this.activeJobs < this.maxConcurrent && this.pendingQueue.length > 0) {
+      const nextId = this.pendingQueue.shift()!;
+      const job = this.jobs.get(nextId);
+      if (!job || job.status !== "queued") continue;
+      this.activeJobs += 1;
+      this.refreshQueueLabels();
+      void this.executeJob(job).finally(() => {
+        this.activeJobs = Math.max(0, this.activeJobs - 1);
+        this.refreshQueueLabels();
+        this.pumpQueue();
+      });
+    }
   }
 
   private async executeJob(job: InternalUpscaleJob): Promise<void> {
@@ -574,34 +700,43 @@ class UpscaleManagerCore {
       let ok = false;
 
       for (let attempt = 1; attempt <= 2; attempt += 1) {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 180_000);
+        const resObj = await withGpuStudioLock(
+          async () => {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 180_000);
+            try {
+              const res = await fetch(`${baseUrl}/upscale`, {
+                method: "POST",
+                headers,
+                body: payload,
+                cache: "no-store",
+                signal: controller.signal,
+              });
+              const text = await res.text().catch(() => "");
+              return { status: res.status, ok: res.ok, text };
+            } finally {
+              clearTimeout(timer);
+            }
+          },
+          (pos) => {
+            job.stageLabel = `Waiting in line (#${pos})...`;
+          },
+        );
+        rawResText = resObj.text;
         try {
-          const res = await fetch(`${baseUrl}/upscale`, {
-            method: "POST",
-            headers,
-            body: payload,
-            cache: "no-store",
-            signal: controller.signal,
-          });
-          rawResText = await res.text().catch(() => "");
-          try {
-            parsed = rawResText ? (JSON.parse(rawResText) as GpuUpscaleApiResponse) : null;
-          } catch {
-            parsed = null;
-          }
-          if (res.ok && parsed?.status === "success" && parsed.image_base64) {
-            ok = true;
-            break;
-          }
-          if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt === 1) {
-            await ensureGpuStudioReady(120_000, { requireProUpscaler: isPro });
-            continue;
-          }
-          throw new Error(parsed?.detail || `GPU Upscaler error (HTTP ${res.status})`);
-        } finally {
-          clearTimeout(timer);
+          parsed = rawResText ? (JSON.parse(rawResText) as GpuUpscaleApiResponse) : null;
+        } catch {
+          parsed = null;
         }
+        if (resObj.ok && parsed?.status === "success" && parsed.image_base64) {
+          ok = true;
+          break;
+        }
+        if ((resObj.status === 502 || resObj.status === 503 || resObj.status === 504) && attempt === 1) {
+          await ensureGpuStudioReady(120_000, { requireProUpscaler: isPro });
+          continue;
+        }
+        throw new Error(parsed?.detail || `GPU Upscaler error (HTTP ${resObj.status})`);
       }
 
       if (!ok || !parsed?.image_base64) {
@@ -754,7 +889,10 @@ class UpscaleManagerCore {
     const job = this.jobs.get(id);
     if (!job || job.ownerId !== ownerId) return false;
     if (job.status === "upscaling" || job.status === "post_processing") return false;
+    const qIdx = this.pendingQueue.indexOf(id);
+    if (qIdx !== -1) this.pendingQueue.splice(qIdx, 1);
     this.jobs.delete(id);
+    this.refreshQueueLabels();
     await fsp.unlink(path.join(this.cacheRoot, "jobs", `${id}.json`)).catch(() => {});
     if (job.tempSourceImagePath) {
       await fsp.unlink(job.tempSourceImagePath).catch(() => {});

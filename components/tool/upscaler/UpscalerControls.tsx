@@ -16,6 +16,8 @@ import {
   getUpscaleModelMeta,
   upscaleCredits,
   upscaleTarget,
+  validateUpscaleRequest,
+  UPSCALE_MAX_OUTPUT_LONG_EDGE,
   type UpscaleContentProfile,
   type UpscaleEngineModel,
   type UpscaleFactor,
@@ -102,6 +104,14 @@ export function UpscalerControls({
       settings.face === preset.face,
   );
   const targetDims = upscaleTarget(sourceWidth, sourceHeight, settings.factor, settings.targetPreset);
+  const validation = hasImage
+    ? validateUpscaleRequest({
+        width: sourceWidth,
+        height: sourceHeight,
+        factor: settings.factor,
+        targetPreset: settings.targetPreset,
+      })
+    : null;
 
   function selectTier(tier: UpscaleTier) {
     if (tier === "pro") {
@@ -142,7 +152,7 @@ export function UpscalerControls({
                 <span className="flex items-baseline justify-between gap-2">
                   <span>Fast</span>
                   <span className="fb-num text-[13px] font-normal opacity-65">
-                    {creditsLabel(upscaleCredits("free", settings.factor))}
+                    {creditsLabel(upscaleCredits("free", settings.factor, targetDims.width, targetDims.height))}
                   </span>
                 </span>
               }
@@ -155,7 +165,7 @@ export function UpscalerControls({
                 <span className="flex items-baseline justify-between gap-2">
                   <span>Best detail</span>
                   <span className="fb-num text-[13px] font-normal opacity-65">
-                    {creditsLabel(upscaleCredits("pro", settings.factor))}
+                    {creditsLabel(upscaleCredits("pro", settings.factor, targetDims.width, targetDims.height))}
                   </span>
                 </span>
               }
@@ -180,7 +190,7 @@ export function UpscalerControls({
           />
         </Field>
 
-        <Field label="Limit the longest side">
+        <Field label="Limit the longest side" hint={`Max ~4K (${UPSCALE_MAX_OUTPUT_LONG_EDGE} px)`}>
           <Segmented
             label="Limit the longest side"
             options={UPSCALE_TARGET_PRESETS.map((preset) => ({
@@ -191,6 +201,33 @@ export function UpscalerControls({
             value={settings.targetPreset}
             onChange={(targetPreset) => onPatch({ targetPreset })}
           />
+          {validation && !validation.ok ? (
+            <div className="mt-2.5 border border-danger/35 bg-danger-soft/40 px-3 py-2 text-[12.5px] leading-snug text-danger">
+              <p>{validation.reason}</p>
+              {validation.canCapTo4k || validation.canSwitchTo2x ? (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {validation.canSwitchTo2x ? (
+                    <button
+                      type="button"
+                      onClick={() => onPatch({ factor: 2 })}
+                      className="border border-danger bg-canvas px-2.5 py-1 text-[12px] font-semibold text-ink transition-colors hover:bg-ink hover:text-white"
+                    >
+                      Switch to 2×
+                    </button>
+                  ) : null}
+                  {validation.canCapTo4k ? (
+                    <button
+                      type="button"
+                      onClick={() => onPatch({ targetPreset: "4k" })}
+                      className="border border-danger bg-canvas px-2.5 py-1 text-[12px] font-semibold text-ink transition-colors hover:bg-ink hover:text-white"
+                    >
+                      Limit output to 4K
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </Field>
 
         <Field label="Image type">
