@@ -49,6 +49,7 @@ export async function prepareAudioForDeepgramAndVad(
   fileExtHint?: string,
 ): Promise<{
   wav24kBuffer: Buffer;
+  wav24kStereoBuffer: Buffer;
   deepgramPayload: Buffer;
   deepgramMimeType: string;
   durationSeconds: number;
@@ -57,6 +58,7 @@ export async function prepareAudioForDeepgramAndVad(
   if (!ffmpeg) {
     return {
       wav24kBuffer: rawAudioBuffer,
+      wav24kStereoBuffer: rawAudioBuffer,
       deepgramPayload: rawAudioBuffer,
       deepgramMimeType: mimeType || "audio/wav",
       durationSeconds: 0,
@@ -81,29 +83,51 @@ export async function prepareAudioForDeepgramAndVad(
   const workDir = await fsp.mkdtemp(path.join(os.tmpdir(), "frebies-dg-prep-"));
   const inPath = path.join(workDir, `input.${ext}`);
   const outWavPath = path.join(workDir, "audio_24k_mono.wav");
+  const outStereoWavPath = path.join(workDir, "audio_24k_stereo.wav");
   const outMp3Path = path.join(workDir, "deepgram_16k.mp3");
 
   try {
     await fsp.writeFile(inPath, rawAudioBuffer);
 
-    // 1) Decode to canonical 24 kHz mono PCM WAV for VAD + Drama 3 speaker cloning
-    await execFileAsync(ffmpeg, [
-      "-y",
-      "-hide_banner",
-      "-loglevel",
-      "error",
-      "-i",
-      inPath,
-      "-vn",
-      "-ac",
-      "1",
-      "-ar",
-      "24000",
-      "-c:a",
-      "pcm_s16le",
-      outWavPath,
+    // 1) Decode to canonical 24 kHz mono & stereo PCM WAV (mono for VAD/cloning, stereo for BGM separation)
+    await Promise.all([
+      execFileAsync(ffmpeg, [
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        inPath,
+        "-vn",
+        "-ac",
+        "1",
+        "-ar",
+        "24000",
+        "-c:a",
+        "pcm_s16le",
+        outWavPath,
+      ]),
+      execFileAsync(ffmpeg, [
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        inPath,
+        "-vn",
+        "-ac",
+        "2",
+        "-ar",
+        "24000",
+        "-c:a",
+        "pcm_s16le",
+        outStereoWavPath,
+      ]),
     ]);
-    const wav24kBuffer = await fsp.readFile(outWavPath);
+    const [wav24kBuffer, wav24kStereoBuffer] = await Promise.all([
+      fsp.readFile(outWavPath),
+      fsp.readFile(outStereoWavPath),
+    ]);
     const durationSeconds = Math.max(0, (wav24kBuffer.length - 44) / (24000 * 2));
 
     // 2) Always transcode uncompressed / non-compact payloads above 256 KB to lightweight 16 kHz mono MP3 (48 kbps)
@@ -135,6 +159,7 @@ export async function prepareAudioForDeepgramAndVad(
 
     return {
       wav24kBuffer,
+      wav24kStereoBuffer,
       deepgramPayload,
       deepgramMimeType,
       durationSeconds,

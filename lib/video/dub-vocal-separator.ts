@@ -105,8 +105,36 @@ export async function ensureVocalSeparatorReady(timeoutMs = 210_000): Promise<bo
 }
 
 /**
+ * Downmix a stereo 16-bit WAV buffer into mono PCM WAV (for VAD, Deepgram ASR, and voice cloning)
+ * while leaving the companion instrumental stem in full stereo.
+ */
+export function downmixWavToMono(wavBuffer: Buffer): Buffer {
+  try {
+    const parsed = parseWav(wavBuffer);
+    if (parsed.numChannels <= 1 || parsed.bitsPerSample !== 16) {
+      return wavBuffer;
+    }
+    const ch = parsed.numChannels;
+    const blockAlign = 2 * ch;
+    const totalFrames = Math.floor(parsed.pcmData.length / blockAlign);
+    const monoPcm = Buffer.allocUnsafe(totalFrames * 2);
+    for (let f = 0; f < totalFrames; f += 1) {
+      let acc = 0;
+      const base = f * blockAlign;
+      for (let c = 0; c < ch; c += 1) {
+        acc += parsed.pcmData.readInt16LE(base + c * 2);
+      }
+      monoPcm.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round(acc / ch))), f * 2);
+    }
+    return buildWav(monoPcm, parsed.sampleRate, 1, 16, parsed.audioFormat);
+  } catch {
+    return wavBuffer;
+  }
+}
+
+/**
  * Separates vocals and instrumental/BGM stems using the dedicated 48 GB NVIDIA L20 studio
- * (BS-RoFormer ViperX FP16 by default). Automatically chunks long 24 kHz mono WAVs and
+ * (BS-RoFormer ViperX FP16 by default). Automatically chunks long 24 kHz WAVs and
  * falls back cleanly without throwing if the remote GPU studio is unavailable.
  */
 export async function separateAudioStemsWithGpu(
@@ -115,6 +143,7 @@ export async function separateAudioStemsWithGpu(
     model?: VocalSeparatorModel;
     returnVocals?: boolean;
     returnInstrumental?: boolean;
+    keepStereoInstrumental?: boolean;
     onProgress?: (done: number, total: number) => void;
   },
 ): Promise<SeparatedStemsResult> {
@@ -231,9 +260,19 @@ export async function separateAudioStemsWithGpu(
       options?.onProgress?.(i + 1, pcmChunks.length);
     }
 
+    const rawVocals = returnVocals
+      ? buildWav(Buffer.concat(vocalPcmParts), parsed.sampleRate, parsed.numChannels, 16, 1)
+      : null;
+    const rawInstrumental = returnInstrumental
+      ? buildWav(Buffer.concat(instPcmParts), parsed.sampleRate, parsed.numChannels, 16, 1)
+      : null;
+
     return {
-      vocalsWav24k: returnVocals ? buildWav(Buffer.concat(vocalPcmParts), parsed.sampleRate, parsed.numChannels, 16, 1) : null,
-      instrumentalWav24k: returnInstrumental ? buildWav(Buffer.concat(instPcmParts), parsed.sampleRate, parsed.numChannels, 16, 1) : null,
+      vocalsWav24k: rawVocals ? downmixWavToMono(rawVocals) : null,
+      instrumentalWav24k:
+        rawInstrumental && options?.keepStereoInstrumental === false
+          ? downmixWavToMono(rawInstrumental)
+          : rawInstrumental,
       modelUsed,
       separated: true,
     };

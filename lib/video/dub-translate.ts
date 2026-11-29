@@ -9,6 +9,7 @@ import {
   type DubSegment,
   type DubTargetLanguageCode,
   type DubTone,
+  type DubTtsEngine,
 } from "./dub-types";
 
 const OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions";
@@ -21,6 +22,7 @@ export type TranslateDubInput = {
   sourceLanguage: DubLanguageCode | string;
   targetLanguage: DubTargetLanguageCode;
   tone: DubTone;
+  engine?: DubTtsEngine;
   onTripProgress?: (tripIndex: number, totalTrips: number, label: string) => void;
 };
 
@@ -29,6 +31,7 @@ export type ChunkAndTranslateInput = {
   sourceLanguage: DubLanguageCode | string;
   targetLanguage: DubTargetLanguageCode;
   tone: DubTone;
+  engine?: DubTtsEngine;
   autoTranslate?: boolean;
   onTripProgress?: (tripIndex: number, totalTrips: number, label: string) => void;
 };
@@ -474,6 +477,74 @@ const DRAMA3_TAG_PROMPT = [
   "- Rules: NEVER use angle-bracket XML tags like `<slow>`, `<fast>`, or `<emphasis>` (square-bracket cues + `...` / `—` work natively in Drama 3). Do NOT pad words with filler or invent ungrounded translator notes.",
 ].join("\n");
 
+const INDEXTTS_TAGFREE_PROMPT = [
+  "IndexTTS 2.5 Clean Spoken Prose + Structured Emotion Rules:",
+  "- Write PURE natural spoken dialogue in `translatedText` with ZERO square-bracket tags ([calm], [excited], etc.) and ZERO XML/SSML tags (<slow>, <emphasis>, etc.). Punctuation (commas, `...`, `!`, `?`, `—`) handles natural phrasing.",
+  "- SLOW-PACED DELIVERY RULE: When a speaker or chunk is slow (`slow_deliberate` or `relaxed_measured`), keep the wording spare (~70%–85% of budget) and use `...` or `—` between clauses.",
+  "- Classify each line's delivery emotion in `" +
+    'emotion`' +
+    "` (`happy` | `angry` | `sad` | `afraid` | `disgusted` | `melancholic` | `surprised` | `calm` | `neutral`) and `" +
+    'intensity`' +
+    "` (`0.25` to `0.85`). IndexTTS uses native prosody transfer from the original audio + this structured emotion metadata.",
+].join("\n");
+
+function stripMarkupForIndexTts(text: string): string {
+  return text
+    .replace(/\[[^\]]*\]/g, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Map structured LLM emotion label + intensity into IndexTTS 2.5's 8-float [happy, angry, sad, afraid, disgusted, melancholic, surprised, calm] vector. */
+export function emotionLabelToVector(emotion?: string, intensity = 0.55): number[] | undefined {
+  if (!emotion) return undefined;
+  const k = emotion.trim().toLowerCase();
+  if (!k || k === "neutral" || k === "conversational") return undefined;
+  const lvl = Math.max(0.2, Math.min(0.8, Number.isFinite(intensity) ? intensity : 0.55));
+  const vec = [0, 0, 0, 0, 0, 0, 0, 0];
+  switch (k) {
+    case "happy":
+    case "cheerful":
+      vec[0] = Number(lvl.toFixed(2));
+      return vec;
+    case "excited":
+      vec[0] = Number((lvl * 0.7).toFixed(2));
+      vec[6] = Number((lvl * 0.35).toFixed(2));
+      return vec;
+    case "angry":
+      vec[1] = Number(lvl.toFixed(2));
+      return vec;
+    case "sad":
+      vec[2] = Number(lvl.toFixed(2));
+      return vec;
+    case "afraid":
+    case "fearful":
+    case "hesitant":
+      vec[3] = Number(lvl.toFixed(2));
+      return vec;
+    case "disgusted":
+      vec[4] = Number(lvl.toFixed(2));
+      return vec;
+    case "melancholic":
+    case "empathetic":
+      vec[5] = Number(lvl.toFixed(2));
+      return vec;
+    case "surprised":
+    case "curious":
+      vec[6] = Number(lvl.toFixed(2));
+      return vec;
+    case "calm":
+    case "serious":
+    case "warm":
+    case "confident":
+      vec[7] = Number((lvl * 0.85).toFixed(2));
+      return vec;
+    default:
+      return undefined;
+  }
+}
+
 async function callChunkAndTranslateWindow(
   batchWords: DeepgramWord[],
   batchTag: string,
@@ -486,6 +557,7 @@ async function callChunkAndTranslateWindow(
   const baseCps = targetCharsPerSecond(input.targetLanguage);
   const cadence = computeWordWindowCadence(batchWords, baseCps);
   const autoTranslate = input.autoTranslate !== false;
+  const useIndexTts = (input.engine ?? "indextts") === "indextts";
 
   const systemPrompt = [
     "You are an expert AI video dubbing script director and semantic segmenter.",
@@ -497,13 +569,15 @@ async function callChunkAndTranslateWindow(
     autoTranslate
       ? [
           `Task 2 — Dynamic Cadence & Expressive Dubbing Translation (${sourceLabel} -> ${targetLabel}):`,
-          `- Speaker cadence analysis for this window: ${cadence.wordsPerSec} words/sec (${cadence.pacingProfile}, dynamic budget ~${cadence.effectiveCharsPerSec} chars/sec vs baseline ${baseCps}). Adapt per chunk using bySpeaker + local word density: if a chunk has slow wide-spaced timestamps (< 1.85 words/sec), keep translated words sparse (~70%–85% of budget) and add [calm] / [sighs] / [hesitant] + "..." breaks so it matches the slow pace; if a chunk has rapid dense speech (> 2.7 words/sec), fit the full idea clearly up to ~100% of maxChars without bloated filler.`,
+          `- Speaker cadence analysis for this window: ${cadence.wordsPerSec} words/sec (${cadence.pacingProfile}, dynamic budget ~${cadence.effectiveCharsPerSec} chars/sec vs baseline ${baseCps}). Adapt per chunk using bySpeaker + local word density: if a chunk has slow wide-spaced timestamps (< 1.85 words/sec), keep translated words sparse (~70%–85% of budget) so it matches the slow pace; if a chunk has rapid dense speech (> 2.7 words/sec), fit the full idea clearly up to ~100% of maxChars without bloated filler.`,
           `- Aim for natural 1.0x spoken rhythm within each chunk's dynamic round(durationSec * speakerCps) ceiling — never pack redundant filler words ("you see,", "in fact,", "honestly,") that force TTS speed-up.`,
           `- ${toneInstruction(input.tone)}`,
-          DRAMA3_TAG_PROMPT,
+          useIndexTts ? INDEXTTS_TAGFREE_PROMPT : DRAMA3_TAG_PROMPT,
         ].join("\n")
       : `Clean up punctuation for sourceText and leave translatedText as empty string "".`,
-    'Respond ONLY with valid JSON matching: {"detectedLanguage":"<language name>","segments":[{"startSec":0.12,"endSec":4.35,"speaker":0,"sourceText":"...","translatedText":"..."}]}',
+    useIndexTts
+      ? 'Respond ONLY with valid JSON matching: {"detectedLanguage":"<language name>","segments":[{"startSec":0.12,"endSec":4.35,"speaker":0,"sourceText":"...","translatedText":"...","emotion":"calm","intensity":0.55}]}'
+      : 'Respond ONLY with valid JSON matching: {"detectedLanguage":"<language name>","segments":[{"startSec":0.12,"endSec":4.35,"speaker":0,"sourceText":"...","translatedText":"..."}]}',
   ].join("\n");
 
   const payload = {
@@ -551,13 +625,22 @@ async function callChunkAndTranslateWindow(
     const clampedE = Math.min(maxEnd + 0.5, Math.max(clampedS + 0.35, rawE));
     lastEnd = clampedS;
 
+    const cleanTranslated = useIndexTts
+      ? stripMarkupForIndexTts(translatedText || sourceText)
+      : translatedText || sourceText;
+    const rawEmo = typeof obj.emotion === "string" ? obj.emotion.trim().toLowerCase() : undefined;
+    const rawInt = typeof obj.intensity === "number" && Number.isFinite(obj.intensity) ? obj.intensity : 0.55;
+    const emoVector = useIndexTts ? emotionLabelToVector(rawEmo, rawInt) : undefined;
+
     segments.push({
       id: `seg_${batchTag}_${segments.length + 1}`,
       startSec: Number(clampedS.toFixed(2)),
       endSec: Number(clampedE.toFixed(2)),
-      sourceText: sourceText || translatedText,
-      translatedText: autoTranslate ? translatedText || sourceText : "",
+      sourceText: sourceText || cleanTranslated,
+      translatedText: autoTranslate ? cleanTranslated : "",
       speaker: typeof obj.speaker === "number" ? obj.speaker : 0,
+      ...(rawEmo ? { emotion: rawEmo } : {}),
+      ...(emoVector ? { emoVector } : {}),
     });
   }
 
@@ -701,25 +784,36 @@ async function translateBatch(
   batch: DubSegment[],
   contextBefore: DubSegment[],
   input: TranslateDubInput,
-): Promise<{ detectedLanguage: string; translations: Map<string, string>; modelUsed: string }> {
+): Promise<{
+  detectedLanguage: string;
+  translations: Map<string, string>;
+  emotions: Map<string, { emotion?: string; emoVector?: number[] }>;
+  modelUsed: string;
+}> {
   const sourceLabel =
     input.sourceLanguage === "auto" ? "auto-detected source language" : getDubLanguageLabel(input.sourceLanguage);
   const targetLabel = getDubLanguageLabel(input.targetLanguage);
   const cps = targetCharsPerSecond(input.targetLanguage);
+  const useIndexTts = (input.engine ?? "indextts") === "indextts";
 
   const systemPrompt = [
-    "You are an expert audiovisual dubbing localization specialist for Fish Audio Drama 3.",
+    useIndexTts
+      ? "You are an expert audiovisual dubbing localization specialist for IndexTTS 2.5."
+      : "You are an expert audiovisual dubbing localization specialist for Fish Audio Drama 3.",
     `Translate spoken dialogue lines from ${sourceLabel} into natural spoken ${targetLabel}.`,
     toneInstruction(input.tone),
-    DRAMA3_TAG_PROMPT,
+    useIndexTts ? INDEXTTS_TAGFREE_PROMPT : DRAMA3_TAG_PROMPT,
     "Dynamic Cadence & Expressive Sync Rules:",
     "- Each segment provides its own measured `segCps`, `pacingStyle`, `recommendedPacingTags`, and character budget (`minChars`, `targetChars`, `maxChars`).",
-    "- Respect `pacingStyle`: for `slow_deliberate` or `relaxed_measured` lines, start with a measured tag from `recommendedPacingTags` (such as [calm], [sighs], [hesitant], or [empathetic]) and include natural `...` / `—` pauses so the delivery slows down cleanly.",
+    useIndexTts
+      ? "- Respect `pacingStyle`: for `slow_deliberate` or `relaxed_measured` lines, keep wording concise (~70%–85% of budget) and use `...` / `—` pauses, and return clean prose WITHOUT brackets."
+      : "- Respect `pacingStyle`: for `slow_deliberate` or `relaxed_measured` lines, start with a measured tag from `recommendedPacingTags` (such as [calm], [sighs], [hesitant], or [empathetic]) and include natural `...` / `—` pauses so the delivery slows down cleanly.",
     "- Keep each line within `minChars..maxChars` (never exceed `maxChars`, and never pad with filler bloat) so the voice speaks comfortably near 1.0x speed.",
     "- Preserve numbers, proper nouns, and conversational flow.",
     "- Never output translator notes or markdown outside the JSON object.",
-    "- If source is already in target language, refine punctuation and add appropriate Drama 3 delivery tags cleanly.",
-    'Respond ONLY as valid JSON: {"detectedLanguage":"<language name>","segments":[{"id":"...","translatedText":"..."}]}',
+    useIndexTts
+      ? 'Respond ONLY as valid JSON: {"detectedLanguage":"<language name>","segments":[{"id":"...","translatedText":"...","emotion":"calm","intensity":0.55}]}'
+      : 'Respond ONLY as valid JSON: {"detectedLanguage":"<language name>","segments":[{"id":"...","translatedText":"..."}]}',
   ].join("\n");
 
   const payload = {
@@ -740,7 +834,7 @@ async function translateBatch(
         sourceWordsPerSec: segCadence.wordsPerSec,
         segCps: segCadence.segCps,
         pacingStyle: segCadence.pacingStyle,
-        recommendedPacingTags: segCadence.recommendedPacingTags,
+        ...(useIndexTts ? {} : { recommendedPacingTags: segCadence.recommendedPacingTags }),
         minChars: Math.max(6, Math.round(targetChars * 0.72)),
         targetChars,
         maxChars,
@@ -763,16 +857,26 @@ async function translateBatch(
         : getDubLanguageLabel(input.sourceLanguage);
 
   const translations = new Map<string, string>();
+  const emotions = new Map<string, { emotion?: string; emoVector?: number[] }>();
   const outSegments = Array.isArray(parsed.segments) ? parsed.segments : [];
   for (const item of outSegments) {
     if (!item || typeof item !== "object") continue;
-    const obj = item as { id?: unknown; translatedText?: unknown };
+    const obj = item as { id?: unknown; translatedText?: unknown; emotion?: unknown; intensity?: unknown };
     if (typeof obj.id === "string" && typeof obj.translatedText === "string") {
-      translations.set(obj.id, obj.translatedText.trim());
+      const cleanTxt = useIndexTts ? stripMarkupForIndexTts(obj.translatedText) : obj.translatedText.trim();
+      translations.set(obj.id, cleanTxt);
+      if (useIndexTts && typeof obj.emotion === "string") {
+        const emo = obj.emotion.trim().toLowerCase();
+        const intensity = typeof obj.intensity === "number" && Number.isFinite(obj.intensity) ? obj.intensity : 0.55;
+        emotions.set(obj.id, {
+          emotion: emo,
+          emoVector: emotionLabelToVector(emo, intensity),
+        });
+      }
     }
   }
 
-  return { detectedLanguage, translations, modelUsed };
+  return { detectedLanguage, translations, emotions, modelUsed };
 }
 
 /**
@@ -820,6 +924,11 @@ export async function translateDubSegments(input: TranslateDubInput): Promise<Tr
         const translated = res.translations.get(targetSeg.id);
         if (translated) {
           targetSeg.translatedText = translated;
+        }
+        const emoMeta = res.emotions.get(targetSeg.id);
+        if (emoMeta?.emotion) {
+          targetSeg.emotion = emoMeta.emotion;
+          if (emoMeta.emoVector) targetSeg.emoVector = emoMeta.emoVector;
         }
       }
     }

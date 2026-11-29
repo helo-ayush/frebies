@@ -1,0 +1,283 @@
+import type { DubTargetLanguageCode } from "./dub-types";
+
+const DEFAULT_INDEXTTS_STUDIO = "helo-ayush/AudioEngine";
+
+function getIndexTtsBaseUrl(): string {
+  return (
+    process.env.MODELSCOPE_INDEXTTS_URL ||
+    "https://studio-helo-ayush-audioengine.api-inference.modelscope.ai"
+  ).replace(/\/+$/, "");
+}
+
+function getModelScopeToken(): string {
+  return (process.env.MODELSCOPE_API_TOKEN || process.env.MODELSCOPE_API_KEY || "").trim();
+}
+
+function getOpenApiEndpoint(): string {
+  return (process.env.MODELSCOPE_OPENAPI_ENDPOINT || "https://www.modelscope.ai").replace(/\/+$/, "");
+}
+
+function buildAuthHeaders(extra?: Record<string, string>): Record<string, string> {
+  const token = getModelScopeToken();
+  const shared = (process.env.AUDIO_ENGINE_TOKEN || "").trim();
+  const headers: Record<string, string> = { ...(extra || {}) };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (shared) headers["x-worker-token"] = shared;
+  return headers;
+}
+
+export type IndexTtsHealth = {
+  ready: boolean;
+  phase: string;
+  workersLoaded: number;
+  workersBusy: number;
+  perWorkerVramGb: number;
+};
+
+async function fetchJsonWithTimeout<T>(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+): Promise<{ ok: boolean; status: number; data: T | null; text: string }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...init, signal: controller.signal, cache: "no-store" });
+    const text = await res.text().catch(() => "");
+    let data: T | null = null;
+    try {
+      data = text ? (JSON.parse(text) as T) : null;
+    } catch {
+      data = null;
+    }
+    return { ok: res.ok, status: res.status, data, text };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function ensureIndexTtsReady(
+  timeoutMs = 300_000,
+  onWaiting?: (studioLabel: string | null, phase: string | null) => void,
+): Promise<IndexTtsHealth> {
+  const baseUrl = getIndexTtsBaseUrl();
+  const studioSlug = (process.env.MODELSCOPE_INDEXTTS_STUDIO || DEFAULT_INDEXTTS_STUDIO).trim();
+  const studioLabel = "AudioEngine (IndexTTS 2.5)";
+  const headers = buildAuthHeaders();
+  const deadline = Date.now() + timeoutMs;
+
+  const parseHealth = (d: Record<string, unknown> | null): IndexTtsHealth | null => {
+    if (!d) return null;
+    const warmup = (d.warmup as Record<string, unknown> | undefined) || {};
+    const ready = Boolean(d.ready) && Number(d.workers_loaded || 0) > 0;
+    const phase = String(warmup.phase || d.status || "booting");
+    return {
+      ready,
+      phase,
+      workersLoaded: Math.max(0, Number(d.workers_loaded || 0)),
+      workersBusy: Math.max(0, Number(d.workers_busy || 0)),
+      perWorkerVramGb: Number(d.per_worker_vram_gb || 0),
+    };
+  };
+
+  try {
+    const quick = await fetchJsonWithTimeout<Record<string, unknown>>(
+      `${baseUrl}/health`,
+      { method: "GET", headers },
+      8_000,
+    );
+    const parsed = parseHealth(quick.data);
+    if (quick.ok && parsed?.ready) {
+      return parsed;
+    }
+    if (parsed) {
+      onWaiting?.(studioLabel, parsed.phase);
+    }
+  } catch {
+    // Sleeping or booting
+  }
+
+  // Wake via ModelScope OpenAPI /deploy if needed
+  const [owner, repo] = studioSlug.split("/");
+  if (owner && repo && getModelScopeToken()) {
+    onWaiting?.(studioLabel, "Waking ModelScope GPU container");
+    await fetchJsonWithTimeout(
+      `${getOpenApiEndpoint()}/openapi/v1/studios/${owner}/${repo}/deploy`,
+      { method: "POST", headers },
+      15_000,
+    ).catch(() => null);
+  }
+
+  while (Date.now() < deadline) {
+    try {
+      const check = await fetchJsonWithTimeout<Record<string, unknown>>(
+        `${baseUrl}/health`,
+        { method: "GET", headers },
+        10_000,
+      );
+      const parsed = parseHealth(check.data);
+      if (check.ok && parsed?.ready) {
+        return parsed;
+      }
+      if (parsed) {
+        onWaiting?.(studioLabel, parsed.phase);
+      } else {
+        onWaiting?.(studioLabel, `HTTP ${check.status} warming up`);
+      }
+    } catch {
+      onWaiting?.(studioLabel, "Booting PyTorch + IndexTTS 2.5 workers");
+    }
+    await new Promise((r) => setTimeout(r, 4_000));
+  }
+
+  throw new Error("Timed out waiting for ModelScope AudioEngine (IndexTTS 2.5) to become ready.");
+}
+
+export async function registerIndexTtsSpeakers(
+  speakers: Array<{ speakerId: string; audioBase64: string }>,
+): Promise<Map<string, string>> {
+  const baseUrl = getIndexTtsBaseUrl();
+  const headers = buildAuthHeaders({ "Content-Type": "application/json" });
+  const registered = new Map<string, string>();
+
+  await Promise.all(
+    speakers.map(async (item) => {
+      const res = await fetchJsonWithTimeout<{ speaker_id?: string; detail?: string }>(
+        `${baseUrl}/v1/speakers/register`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            speaker_id: item.speakerId,
+            audio_base64: item.audioBase64,
+          }),
+        },
+        45_000,
+      );
+      if (!res.ok || !res.data?.speaker_id) {
+        throw new Error(
+          res.data?.detail || `Failed registering speaker ${item.speakerId} (HTTP ${res.status})`,
+        );
+      }
+      registered.set(item.speakerId, res.data.speaker_id);
+    }),
+  );
+
+  return registered;
+}
+
+export type IndexTtsSegmentTask = {
+  text: string;
+  speakerId: string;
+  fallbackSpeakerAudioBase64?: string;
+  emoAudioBase64?: string | null;
+  emoAlpha?: number;
+  emoVector?: number[];
+  targetDurationSec?: number;
+};
+
+async function callIndexTtsSynthesize(
+  task: IndexTtsSegmentTask,
+  lang: DubTargetLanguageCode,
+): Promise<Buffer> {
+  const baseUrl = getIndexTtsBaseUrl();
+  const headers = buildAuthHeaders({ "Content-Type": "application/json" });
+  const cleanLang = lang === "en" || lang === "es" || lang === "ja" || lang === "zh" || lang === "ar" ? lang : "en";
+
+  const body = JSON.stringify({
+    text: task.text,
+    lang: cleanLang,
+    speaker_id: task.speakerId,
+    ...(task.fallbackSpeakerAudioBase64 ? { speaker_audio_base64: task.fallbackSpeakerAudioBase64 } : {}),
+    ...(task.emoAudioBase64 ? { emo_audio_base64: task.emoAudioBase64, emo_alpha: task.emoAlpha ?? 0.78 } : {}),
+    ...(task.emoVector && task.emoVector.length === 8 ? { emo_vector: task.emoVector } : {}),
+    ...(typeof task.targetDurationSec === "number" && task.targetDurationSec > 0.3
+      ? { target_duration_sec: Number(task.targetDurationSec.toFixed(3)) }
+      : {}),
+    response_format: "wav",
+  });
+
+  let lastErr: Error | null = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 120_000);
+    try {
+      const res = await fetch(`${baseUrl}/v1/indextts/synthesize`, {
+        method: "POST",
+        headers,
+        body,
+        signal: controller.signal,
+        cache: "no-store",
+      });
+
+      if (res.ok) {
+        const arr = await res.arrayBuffer();
+        const wav = Buffer.from(arr);
+        if (wav.length > 44) return wav;
+        throw new Error("AudioEngine returned empty WAV output.");
+      }
+
+      const detail = await res.text().catch(() => "");
+      lastErr = new Error(`AudioEngine HTTP ${res.status}: ${detail.slice(0, 180)}`);
+      if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) {
+        throw lastErr;
+      }
+    } catch (err) {
+      lastErr = err instanceof Error ? err : new Error("AudioEngine request failed");
+    } finally {
+      clearTimeout(timer);
+    }
+    await new Promise((r) => setTimeout(r, 1_500 * (attempt + 1)));
+  }
+
+  throw lastErr ?? new Error("AudioEngine synthesis failed after retries.");
+}
+
+export async function synthesizeWithIndexTtsPool(options: {
+  tasks: IndexTtsSegmentTask[];
+  lang: DubTargetLanguageCode;
+  speakersToRegister: Array<{ speakerId: string; audioBase64: string }>;
+  onWaiting?: (studioLabel: string | null, phase: string | null) => void;
+  onProgress?: (done: number, total: number, studioLabel: string | null) => void;
+  onStageLabel?: (label: string) => void;
+}): Promise<{ wavs: Buffer[]; studioLabel: string; workersUsed: number }> {
+  const health = await ensureIndexTtsReady(300_000, options.onWaiting);
+  const workers = Math.max(1, Math.min(8, health.workersLoaded || 4));
+  const studioLabel = `IndexTTS 2.5 (${workers}× L20 parallel)`;
+
+  options.onStageLabel?.(`Registering ${options.speakersToRegister.length} cloned speaker profile(s)...`);
+  await registerIndexTtsSpeakers(options.speakersToRegister);
+
+  const wavs: (Buffer | null)[] = new Array(options.tasks.length).fill(null);
+  let nextIdx = 0;
+  let done = 0;
+
+  const runWorker = async () => {
+    while (true) {
+      const idx = nextIdx;
+      if (idx >= options.tasks.length) break;
+      nextIdx += 1;
+
+      const wav = await callIndexTtsSynthesize(options.tasks[idx], options.lang);
+      wavs[idx] = wav;
+      done += 1;
+      options.onProgress?.(done, options.tasks.length, studioLabel);
+      options.onStageLabel?.(
+        `Synthesizing on ${studioLabel} (${done}/${options.tasks.length} segments ready)...`,
+      );
+    }
+  };
+
+  await Promise.all(
+    Array.from({ length: Math.min(workers, options.tasks.length) }, () => runWorker()),
+  );
+
+  return {
+    wavs: wavs.map((w, i) => {
+      if (!w) throw new Error(`Missing synthesized IndexTTS segment ${i + 1}`);
+      return w;
+    }),
+    studioLabel,
+    workersUsed: workers,
+  };
+}
