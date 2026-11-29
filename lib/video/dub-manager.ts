@@ -195,6 +195,8 @@ type InternalDubJob = {
   modelUsed: string | null;
   alignedSegments: DubAlignedSegment[];
   error: string | null;
+  /** Set when the owner cancels: the job stops at the next step and keeps nothing. */
+  cancelled?: boolean;
 };
 
 type DubStoredMeta = {
@@ -520,6 +522,10 @@ class VideoDubManagerCore {
 
     try {
       let workingSegments = job.input.segments.map((s) => ({ ...s }));
+      /** Stops here when the owner cancelled. */
+      const stillWanted = () => {
+        if (job.cancelled) throw new Error("Cancelled.");
+      };
       let customVoiceToUse = job.input.customVoice ? { ...job.input.customVoice } : null;
       const cast = job.input.speakerVoices && job.input.speakerVoices.length > 0 ? job.input.speakerVoices : null;
       // With a cast, anyone not on it is cloned from the file, so the speakers are always profiled.
@@ -599,6 +605,7 @@ class VideoDubManagerCore {
           throw new Error("No dialogue segments or extracted audio supplied.");
         }
 
+        stillWanted();
         job.status = "transcribing";
         job.progress = Math.max(job.progress, 20);
         const stopTranscribing = creepProgress(job, 20, 30, Math.max(6_000, job.durationSeconds * 60));
@@ -679,6 +686,7 @@ class VideoDubManagerCore {
           }
         }
 
+        stillWanted();
         job.status = "translating";
         job.progress = Math.max(job.progress, 33);
         const stopTranslating = creepProgress(job, 33, 45, Math.max(5_000, job.durationSeconds * 80));
@@ -763,6 +771,14 @@ class VideoDubManagerCore {
         throw new Error("No spoken dialogue segments found to synthesize.");
       }
       job.segmentsTotal = activeSegments.length;
+      // The script is known now: the page can show it while the voices are still being made.
+      job.alignedSegments = activeSegments.map((s) => ({
+        ...s,
+        alignedStartSec: s.startSec,
+        alignedEndSec: s.endSec,
+        spokenDurationSec: Math.max(0, s.endSec - s.startSec),
+        speedApplied: 1,
+      }));
 
       // Step 2: Ensure reference voice is available if cloning
       const toneMeta = DUB_TONES.find((t) => t.value === job.input.tone) ?? DUB_TONES[0];
@@ -789,6 +805,7 @@ class VideoDubManagerCore {
         );
       }
 
+      stillWanted();
       job.status = "synthesizing";
       job.progress = Math.max(job.progress, 45);
       // Voices are registered and lines are made in batches, so counts can arrive all at once:
@@ -996,6 +1013,7 @@ class VideoDubManagerCore {
 
       // Step 3: Time-align segments cleanly & assemble unified dubbed MP3 (streaming disk writer for up to 2h)
       stopWarming();
+      stillWanted();
       job.status = "mixing";
       job.progress = Math.max(job.progress, 90);
       const stopMixing = creepProgress(job, 90, 99, Math.max(5_000, job.durationSeconds * 40));
@@ -1026,6 +1044,7 @@ class VideoDubManagerCore {
       const outExt = assembled.mimeType === "audio/wav" ? "wav" : "mp3";
       job.fileName = job.fileName.replace(/\.(mp3|wav)$/i, `.${outExt}`);
 
+      stillWanted();
       job.progress = Math.max(job.progress, 96);
       job.stageLabel = "Saving dubbed audio & subtitles to Tigris cloud vault...";
       const stored = await this.store.saveArtifact<DubStoredMeta>({
@@ -1086,7 +1105,8 @@ class VideoDubManagerCore {
       job.error = err instanceof Error ? err.message : "Video dubbing failed";
       job.stageLabel = "Failed";
       job.completedAt = Date.now();
-      await this.persistPendingJob(job);
+      // A cancelled job was already removed: nothing of it is kept.
+      if (!job.cancelled) await this.persistPendingJob(job);
     } finally {
       if (job.tempSourceAudioPath) {
         await fsp.unlink(job.tempSourceAudioPath).catch(() => {});
@@ -1147,6 +1167,8 @@ class VideoDubManagerCore {
     if (!job || job.ownerId !== ownerId) return false;
     const qIdx = this.pendingQueue.indexOf(id);
     if (qIdx !== -1) this.pendingQueue.splice(qIdx, 1);
+    // Still running: it stops at its next step instead of finishing for nobody.
+    if (job.status !== "completed" && job.status !== "failed") job.cancelled = true;
     this.jobs.delete(id);
     this.refreshQueueLabels();
     await fsp.unlink(path.join(this.cacheRoot, "jobs", `${id}.json`)).catch(() => {});
