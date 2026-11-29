@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Trash2,
   Wand2,
+  X,
 } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthContext";
 import { AudioPlayer } from "@/components/tool/audio/AudioPlayer";
@@ -177,6 +178,10 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
   const [activeCloneId, setActiveCloneId] = useState<string | null>(null);
   // One voice per speaker, matched in the order they first talk.
   const [cast, setCast] = useState<CastEntry[]>(() => [newCastEntry()]);
+  /** Stops a "Show the script" transcription that is under way. */
+  const transcribeAbort = useRef<AbortController | null>(null);
+  /** Shown when the script is asked for while a dub is still making it. */
+  const [scriptNotReady, setScriptNotReady] = useState(false);
 
   const [browserStage, setBrowserStage] = useState<{ label: string; percent: number } | null>(null);
   const [transcribing, setTranscribing] = useState(false);
@@ -495,6 +500,8 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
             ];
 
       setTranscribing(true);
+      const abort = new AbortController();
+      transcribeAbort.current = abort;
       const mergedSegments: DubSegment[] = [];
       let detectedLang: string | undefined;
       let totalDurationMeasured = targetMedia.duration || normalized.durationSeconds || 0;
@@ -524,11 +531,13 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
               method: "POST",
               headers: { "x-worker-token": workerAuth.token },
               body: form,
+              signal: abort.signal,
             });
             if (direct.status < 500) {
               res = direct;
             }
           } catch {
+            if (abort.signal.aborted) throw new DOMException("Stopped", "AbortError");
             // Fall back to Next.js proxy
           }
         }
@@ -536,6 +545,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
           res = await fetch("/api/video/dub/transcribe", {
             method: "POST",
             body: form,
+            signal: abort.signal,
           });
         }
 
@@ -597,9 +607,11 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
       }
       return mergedSegments;
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return null;
       setStatusError(err instanceof Error ? err.message : "Audio transcription failed.");
       return null;
     } finally {
+      transcribeAbort.current = null;
       setTranscribing(false);
       setBrowserStage(null);
     }
@@ -883,6 +895,24 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
   })();
   const resultJob =
     stageJob && stageJob.status === "completed" && stageJob.audioUrl ? stageJob : null;
+
+  /**
+   * "Show the script": with no dub running it transcribes the file; while a dub runs it shows that dub's
+   * own script once it exists, and otherwise says it is not ready yet. It never transcribes twice.
+   */
+  const showScript = () => {
+    if (runningJob) {
+      if (runningJob.segments.length > 0) {
+        setSegments(runningJob.segments.map((s) => ({ ...s })));
+        setScriptNotReady(false);
+      } else {
+        setScriptNotReady(true);
+      }
+      return;
+    }
+    setScriptNotReady(false);
+    void runServerDeepgramTranscription(media);
+  };
   const failedJob = stageJob && stageJob.status === "failed" ? stageJob : null;
 
   // One pipeline: upload (0) → separate (1) → transcribe (2) → translate (3) → voices (4) → mix (5).
@@ -964,6 +994,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
         </ActionRow>
       </>
     ) : (
+      <>
       <PrimaryAction
         label={media && needsSignIn ? "Sign in to dub" : `Dub into ${targetLabel}`}
         busyLabel={`${stepLabel || "Working"}…`}
@@ -984,6 +1015,25 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                 : "5 credits per minute"
         }
       />
+      {actionJob || transcribing ? (
+        <ActionRow>
+          <SecondaryAction
+            onClick={() => {
+              if (transcribing) {
+                transcribeAbort.current?.abort();
+                return;
+              }
+              if (actionJob && window.confirm("Cancel this dub? It stops now and nothing of it is kept.")) {
+                void handleDeleteJob(actionJob.id);
+              }
+            }}
+            icon={<X size={13} aria-hidden />}
+          >
+            {transcribing ? "Stop the script" : "Cancel dub"}
+          </SecondaryAction>
+        </ActionRow>
+      ) : null}
+      </>
     );
 
   return (
@@ -1216,12 +1266,18 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                   aria-label="Script"
                   className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line bg-panel px-4 py-3 sm:px-5"
                 >
-                  <p className="text-[14px] text-muted">
-                    Want to read and edit the words before dubbing? <span className="text-faint">Optional.</span>
+                  <p className="text-[14px] text-muted" role={scriptNotReady && runningJob ? "status" : undefined}>
+                    {scriptNotReady && runningJob ? (
+                      <>The script isn&rsquo;t ready yet. The dub that is running is still making it.</>
+                    ) : (
+                      <>
+                        Want to read and edit the words before dubbing? <span className="text-faint">Optional.</span>
+                      </>
+                    )}
                   </p>
                   <span className="flex [&>*]:-ml-px">
                     <ToolText
-                      onClick={() => void runServerDeepgramTranscription(media)}
+                      onClick={showScript}
                       disabled={Boolean(browserStage) || transcribing || submitting}
                       icon={
                         transcribing ? (
@@ -1245,8 +1301,9 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                   end={
                     <>
                       <ToolText
-                        onClick={() => void runServerDeepgramTranscription(media)}
-                        disabled={Boolean(browserStage) || transcribing || submitting}
+                        onClick={showScript}
+                        disabled={Boolean(browserStage) || transcribing || submitting || Boolean(runningJob)}
+                        title={runningJob ? "The dub that is running makes its own script" : undefined}
                         icon={
                           transcribing ? (
                             <Loader2 size={14} className="animate-spin" aria-hidden />
