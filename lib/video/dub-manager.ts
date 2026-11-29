@@ -283,7 +283,7 @@ class VideoDubManagerCore {
           voiceId: "aria",
           tone: "natural",
           keepBackground: meta.keepBackground ?? true,
-          backgroundLevel: meta.backgroundLevel ?? 0.18,
+          backgroundLevel: meta.backgroundLevel ?? 0.55,
           syncToTimeline: true,
           preferredStudio: "auto",
           segments: [],

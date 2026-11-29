@@ -827,7 +827,7 @@ async function translateBatch(
       const durationSec = Math.max(0.6, Number((seg.endSec - seg.startSec).toFixed(2)));
       const segCadence = computeSegmentCadence(seg.sourceText, durationSec, cps);
       const maxChars = Math.max(12, Math.round(durationSec * segCadence.segCps));
-      const targetChars = Math.max(9, Math.round(maxChars * 0.88));
+      const targetChars = Math.max(9, Math.round(maxChars * 0.94));
       return {
         id: seg.id,
         durationSec,

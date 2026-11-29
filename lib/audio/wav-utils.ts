@@ -127,7 +127,7 @@ export function trimChunkSilence(
     peaks[w] = maxVal;
   }
 
-  const SPEECH_THRESHOLD = 0.008;
+  const SPEECH_THRESHOLD = 0.0045;
   let firstActive = -1;
   let lastActive = -1;
   for (let w = 0; w < numWins; w += 1) {
@@ -142,7 +142,7 @@ export function trimChunkSilence(
   }
 
   const startWin = Math.max(0, firstActive - 3); // ~60ms lead-in
-  const endWin = Math.min(numWins, lastActive + 6); // ~120ms natural decay
+  const endWin = Math.min(numWins, lastActive + 10); // ~200ms natural decay (preserves soft trailing consonants)
 
   // Keep speech spans while compressing internal >700ms dead-air gaps down to ~280ms
   const GAP_THRESHOLD = 0.005;
