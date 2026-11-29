@@ -13,7 +13,7 @@ import {
 } from "./dub-types";
 
 const OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions";
-const MODELSCOPE_CHAT_URL = "https://api-inference.modelscope.ai/v1/chat/completions";
+const NVIDIA_CHAT_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
 const SEGMENT_BATCH_SIZE = 90;
 const TRIP_LLM_MAX_WORDS = 1400;
 
@@ -46,20 +46,73 @@ function getOpenRouterKey(): string {
   return (process.env.OPENROUTER_API_KEY || "").trim();
 }
 
-function getModelScopeToken(): string {
-  return (process.env.MODELSCOPE_API_TOKEN || process.env.MODELSCOPE_API_KEY || "").trim();
+function getNvidiaKey(): string {
+  return (process.env.NVIDIA_API_KEY || "").trim();
 }
 
+/** First choice for dubbing translation: fast (~100+ tokens/s) and fluent in all dubbing languages. */
+function getNvidiaModel(): string {
+  return (process.env.NVIDIA_DUB_MODEL || "nvidia/nemotron-3.5-super-vl-120b-a12b").trim();
+}
+
+/** Writing systems each target language may use besides Latin (names such as "Minecraft" stay Latin). */
+const TARGET_SCRIPTS: Record<string, string[]> = {
+  hi: ["Devanagari"],
+  mr: ["Devanagari"],
+  bn: ["Bengali"],
+  ta: ["Tamil"],
+  te: ["Telugu"],
+  gu: ["Gujarati"],
+  pa: ["Gurmukhi"],
+  ur: ["Arabic"],
+  ar: ["Arabic"],
+  fa: ["Arabic"],
+  ja: ["Han", "Hiragana", "Katakana"],
+  zh: ["Han"],
+  ko: ["Hangul", "Han"],
+  ru: ["Cyrillic"],
+  uk: ["Cyrillic"],
+  el: ["Greek"],
+  he: ["Hebrew"],
+  th: ["Thai"],
+};
+
+/**
+ * Accepts a translation only when every translated line is written in the target language's own script
+ * (plus Latin). Catches the stray letters fast models sometimes slip in, such as a Korean syllable inside Telugu.
+ */
+export function scriptGuard(targetLanguage: string): (content: string) => boolean {
+  const own = (TARGET_SCRIPTS[targetLanguage] ?? []).map((name) => new RegExp(`\\p{Script=${name}}`, "u"));
+  const latin = /\p{Script=Latin}/u;
+  // Marks every script uses, such as the Japanese long-vowel sign.
+  const shared = /[\p{Script=Common}\p{Script=Inherited}]/u;
+  return (content) => {
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = extractJsonObject(content);
+    } catch {
+      return false;
+    }
+    const segs = Array.isArray(parsed.segments) ? parsed.segments : [];
+    if (segs.length === 0) return false;
+    for (const item of segs) {
+      const text = item && typeof item === "object" ? (item as { translatedText?: unknown }).translatedText : null;
+      if (typeof text !== "string") continue;
+      for (const ch of text.replace(/\[[^\]]*\]|<[^>]*>/g, "")) {
+        if (!/\p{L}/u.test(ch) || latin.test(ch) || shared.test(ch)) continue;
+        if (!own.some((re) => re.test(ch))) return false;
+      }
+    }
+    return true;
+  };
+}
+
+/**
+ * Fallback only: the same Nemotron 3.5 Super VL served by OpenRouter, free first, then the cheap paid route.
+ * No other model families: their free queues are far too slow for dubbing.
+ */
 function getOpenRouterModels(): string[] {
-  const configured = (process.env.OPENROUTER_DUB_MODEL || "").trim();
-  const defaults = [
-    "nvidia/nemotron-3-ultra-550b-a55b:free",
-    "nvidia/nemotron-3-ultra-550b-a55b",
-    "google/gemini-2.5-flash",
-    "google/gemini-2.0-flash-001",
-    "openai/gpt-4o-mini",
-  ];
-  return Array.from(new Set([configured, ...defaults].filter(Boolean)));
+  return ["nvidia/nemotron-3.5-super-vl:free", "nvidia/nemotron-3.5-super-vl"];
 }
 
 function targetCharsPerSecond(code: DubTargetLanguageCode): number {
@@ -103,9 +156,10 @@ async function postChatCompletion(params: {
   extraHeaders?: Record<string, string>;
   extraBody?: Record<string, unknown>;
   maxTokens?: number;
+  timeoutMs?: number;
 }): Promise<string> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 110_000);
+  const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? 110_000);
 
   try {
     const res = await fetch(params.url, {
@@ -149,7 +203,8 @@ async function postChatCompletion(params: {
 
 function buildExtraBodyForModel(model: string): Record<string, unknown> | undefined {
   if (model.startsWith("nvidia/nemotron")) {
-    return { reasoning: { effort: "low" } };
+    // Thinking off: it is what makes the model answer at ~100 tokens/s.
+    return { reasoning: { enabled: false } };
   }
   if (model.startsWith("openai/") || model.startsWith("google/")) {
     return { response_format: { type: "json_object" } };
@@ -161,9 +216,39 @@ async function callDubLlmWithCascade(
   systemPrompt: string,
   userPrompt: string,
   preferredMaxTokens = 16384,
+  /** Rejects an answer that should not be used, such as one in the wrong script. */
+  accept: (content: string) => boolean = () => true,
 ): Promise<{ content: string; modelUsed: string }> {
   const orKey = getOpenRouterKey();
   const errors: string[] = [];
+  // An answer that failed the check, kept in case nothing better comes.
+  let spare: { content: string; modelUsed: string } | null = null;
+
+  const nvKey = getNvidiaKey();
+  if (nvKey) {
+    const model = getNvidiaModel();
+    // At ~100 tokens/s even a full 30-minute window fits; a stuck request hands over instead of stalling the job.
+    const timeoutMs = Math.min(240_000, 30_000 + Math.ceil(preferredMaxTokens / 60) * 1000);
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      try {
+        const content = await postChatCompletion({
+          url: NVIDIA_CHAT_URL,
+          apiKey: nvKey,
+          model,
+          systemPrompt,
+          userPrompt,
+          maxTokens: preferredMaxTokens,
+          timeoutMs,
+          extraBody: { chat_template_kwargs: { enable_thinking: false } },
+        });
+        if (accept(content)) return { content, modelUsed: model };
+        spare ??= { content, modelUsed: model };
+        errors.push(`nvidia/${model}: answer failed the script check (attempt ${attempt})`);
+      } catch (err) {
+        errors.push(`nvidia/${model}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
 
   if (orKey) {
     const models = getOpenRouterModels();
@@ -187,7 +272,10 @@ async function callDubLlmWithCascade(
             },
             extraBody: buildExtraBodyForModel(model),
           });
-          return { content, modelUsed: model };
+          if (accept(content)) return { content, modelUsed: model };
+          spare ??= { content, modelUsed: model };
+          errors.push(`openrouter/${model}: answer failed the script check`);
+          break;
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           errors.push(`openrouter/${model}: ${msg}`);
@@ -198,28 +286,9 @@ async function callDubLlmWithCascade(
     }
   }
 
-  const msKey = getModelScopeToken();
-  if (msKey) {
-    for (const model of ["Qwen/Qwen3.5-35B-A3B", "Qwen/Qwen3.8-27B"]) {
-      try {
-        const content = await postChatCompletion({
-          url: MODELSCOPE_CHAT_URL,
-          apiKey: msKey,
-          model,
-          systemPrompt,
-          userPrompt,
-          extraBody: { enable_thinking: false },
-          maxTokens: 4096,
-        });
-        return { content, modelUsed: model };
-      } catch (err) {
-        errors.push(`modelscope/${model}: ${err instanceof Error ? err.message : String(err)}`);
-      }
-    }
-  }
-
+  if (spare) return spare;
   throw new Error(
-    errors[0] || "Neither OPENROUTER_API_KEY nor MODELSCOPE_API_TOKEN is configured for dubbing translation.",
+    errors[0] || "Neither NVIDIA_API_KEY nor OPENROUTER_API_KEY is configured for dubbing translation.",
   );
 }
 
@@ -597,6 +666,7 @@ async function callChunkAndTranslateWindow(
     systemPrompt,
     JSON.stringify(payload),
     16384,
+    scriptGuard(input.targetLanguage),
   );
   const parsed = extractJsonObject(content);
   const detectedLanguage =
@@ -847,6 +917,7 @@ async function translateBatch(
     systemPrompt,
     JSON.stringify(payload),
     12288,
+    scriptGuard(input.targetLanguage),
   );
   const parsed = extractJsonObject(content);
   const detectedLanguage =

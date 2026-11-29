@@ -17,6 +17,18 @@ import type { DubAlignedSegment, DubSegment } from "./dub-types";
 const execFileAsync = promisify(execFile);
 
 const OUTPUT_SAMPLE_RATE = 44_100;
+
+/**
+ * Voice clean-up for every dubbed track. Cloned TTS voices carry a heavy chest resonance
+ * (most of their energy sits at 150-300 Hz) and little presence, which plays back as a boomy,
+ * speaker-shaking voice. Rumble goes, the boom is eased, a little clarity comes back, and
+ * the loudest syllables are held in gently.
+ */
+const SPEECH_POLISH =
+  "highpass=f=90,equalizer=f=220:t=q:w=1.0:g=-4,equalizer=f=3200:t=q:w=1.2:g=2.5," +
+  "acompressor=threshold=-22dB:ratio=2:attack=12:release=160";
+/** Speech-only output: a steady, comfortable -18 LUFS with headroom, instead of maximum loudness. */
+const SPEECH_LOUDNESS = "loudnorm=I=-18:TP=-1.5:LRA=7";
 const MIN_ATEMPO = 0.90;
 const MAX_ATEMPO = 1.18;
 
@@ -119,7 +131,7 @@ function applySoftEdgeFades(pcm16: Buffer, sampleRate: number): void {
 }
 
 /**
- * Per-chunk speech RMS loudness leveling (~ -17.5 dBFS active speech RMS with smooth
+ * Per-chunk speech RMS loudness leveling (~ -18 dBFS active speech RMS with smooth
  * soft-knee ceiling at -0.6 dBFS) so independently synthesized segments sound like one cohesive take.
  */
 function levelSegmentSpeechRms(pcm16Mono: Buffer, sampleRate: number): void {
@@ -153,8 +165,10 @@ function levelSegmentSpeechRms(pcm16Mono: Buffer, sampleRate: number): void {
   const activeRms = Math.sqrt(activeRmsSqSum / activeWinCount);
   if (activeRms < 120) return;
 
-  const targetActiveRms = 5600;
-  const gain = Math.max(0.55, Math.min(2.6, targetActiveRms / activeRms));
+  // About -18 dBFS of active speech, and at most +5 dB: a quiet line is lifted, not pumped,
+  // so the first syllable after a gap never lands far louder than the rest.
+  const targetActiveRms = 4000;
+  const gain = Math.max(0.55, Math.min(1.8, targetActiveRms / activeRms));
   if (Math.abs(gain - 1) <= 0.06) return;
 
   for (let i = 0; i < totalSamples; i += 1) {
@@ -210,8 +224,10 @@ function expandInternalClausePauses(
     if (rms > peakWinRms) peakWinRms = rms;
   }
 
-  // Adaptive low-energy threshold catches clause breaths without ever splitting voiced phones
-  const pauseRmsThreshold = Math.min(360, Math.max(120, peakWinRms * 0.035));
+  // Only real clause breaks count: quiet enough and long enough. The short closure before a
+  // "p", "t" or "k" (30-90 ms, often quite loud) must never be taken for a pause, or the
+  // stretch lands in the middle of a word.
+  const pauseRmsThreshold = Math.min(260, Math.max(90, peakWinRms * 0.02));
   const rawRuns: { startWin: number; endWin: number }[] = [];
 
   let w = startGuardWin;
@@ -222,8 +238,8 @@ function expandInternalClausePauses(
         w += 1;
       }
       const runWins = w - runStart;
-      // Only expand genuine clause pauses between 60ms (3 wins) and 420ms (21 wins)
-      if (runWins >= 3 && runWins <= 21) {
+      // Only expand genuine clause pauses between 140ms (7 wins) and 420ms (21 wins)
+      if (runWins >= 7 && runWins <= 21) {
         rawRuns.push({ startWin: runStart, endWin: w });
       }
     } else {
@@ -253,37 +269,57 @@ function expandInternalClausePauses(
   if (insertSamplesPerRun < minPerRunSamples) {
     return pcm16Mono;
   }
+  // One pause never grows by more than 120 ms: longer holes sound like the line broke.
+  insertSamplesPerRun = Math.min(insertSamplesPerRun, Math.floor(sampleRate * 0.12));
 
   const fadeSamples = Math.min(Math.floor(sampleRate * 0.008), Math.floor(windowSamples / 2));
   const chunks: Buffer[] = [];
   let cursorSample = 0;
+
+  /** Fades the start (in) or end (out) of a piece of audio over the fade length. */
+  const fade = (part: Buffer, edge: "in" | "out") => {
+    const samples = Math.floor(part.length / 2);
+    const n = Math.min(fadeSamples, samples);
+    for (let i = 0; i < n; i += 1) {
+      const idx = (edge === "in" ? i : samples - 1 - i) * 2;
+      part.writeInt16LE(Math.round(part.readInt16LE(idx) * (i / Math.max(1, n))), idx);
+    }
+  };
+
+  /**
+   * The pause's own quiet sound, played forth and back until it is long enough. Its breath
+   * and room tone carry on, so the longer pause has no dead digital hole in it.
+   */
+  const pauseFill = (run: { startWin: number; endWin: number }, length: number) => {
+    const from = run.startWin * windowSamples;
+    const span = Math.max(1, (run.endWin - run.startWin) * windowSamples);
+    const fill = Buffer.alloc(length * 2);
+    for (let i = 0; i < length; i += 1) {
+      const lap = Math.floor(i / span);
+      const at = i % span;
+      const src = from + (lap % 2 === 0 ? at : span - 1 - at);
+      fill.writeInt16LE(pcm16Mono.readInt16LE(Math.min(totalSamples - 1, src) * 2), i * 2);
+    }
+    fade(fill, "in");
+    fade(fill, "out");
+    return fill;
+  };
 
   for (const run of activeRuns) {
     const midSample = Math.floor(((run.startWin + run.endWin) / 2) * windowSamples);
     if (midSample <= cursorSample) continue;
 
     const leftPart = Buffer.from(pcm16Mono.subarray(cursorSample * 2, midSample * 2));
-    const leftSamples = Math.floor(leftPart.length / 2);
-    const leftFade = Math.min(fadeSamples, leftSamples);
-    for (let i = 0; i < leftFade; i += 1) {
-      const idx = (leftSamples - 1 - i) * 2;
-      const gain = i / Math.max(1, leftFade);
-      leftPart.writeInt16LE(Math.round(leftPart.readInt16LE(idx) * gain), idx);
-    }
-
+    // Every piece after an inserted pause comes back in smoothly, not only the last one.
+    if (cursorSample > 0) fade(leftPart, "in");
+    fade(leftPart, "out");
     chunks.push(leftPart);
-    chunks.push(Buffer.alloc(insertSamplesPerRun * 2));
+    chunks.push(pauseFill(run, insertSamplesPerRun));
     cursorSample = midSample;
   }
 
   const tailPart = Buffer.from(pcm16Mono.subarray(cursorSample * 2));
-  const tailSamples = Math.floor(tailPart.length / 2);
-  const rightFade = Math.min(fadeSamples, tailSamples);
-  for (let i = 0; i < rightFade; i += 1) {
-    const idx = i * 2;
-    const gain = i / Math.max(1, rightFade);
-    tailPart.writeInt16LE(Math.round(tailPart.readInt16LE(idx) * gain), idx);
-  }
+  if (cursorSample > 0) fade(tailPart, "in");
   chunks.push(tailPart);
 
   return Buffer.concat(chunks);
@@ -409,7 +445,7 @@ async function mixSpeechAndBackgroundToMp3(params: {
   // Transparent vocal polish + musical stereo sidechain ducking on the instrumental bed.
   // Use duration=longest so speech extending slightly past the background bed is NEVER truncated.
   const filterComplex =
-    `[0:a]aresample=${OUTPUT_SAMPLE_RATE},highpass=f=75,acompressor=threshold=-16dB:ratio=2.0:attack=15:release=140:makeup=1.25,aformat=sample_fmts=fltp:channel_layouts=stereo[sp];` +
+    `[0:a]aresample=${OUTPUT_SAMPLE_RATE},${SPEECH_POLISH},aformat=sample_fmts=fltp:channel_layouts=stereo[sp];` +
     `[sp]asplit=2[sp_sc][sp_mix];` +
     `[1:a]aresample=${OUTPUT_SAMPLE_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${bgVolume.toFixed(2)}[bg];` +
     `[bg][sp_sc]sidechaincompress=threshold=${scThreshold}:ratio=${scRatio}:attack=${scAttack}:release=${scRelease}:makeup=1[bg_ducked];` +
@@ -657,6 +693,26 @@ export async function assembleDubbedSpeechTrack(options: {
 
     const wavBuffer = buildWav(outPcm, OUTPUT_SAMPLE_RATE, 1, 16, 1);
     const peaks = computeWavPeaks(outPcm, 16, 1, 80);
+    if (ffmpeg) {
+      const shortDir = await fsp.mkdtemp(path.join(os.tmpdir(), "frebies-dub-short-"));
+      try {
+        const inPath = path.join(shortDir, "speech.wav");
+        const outPath = path.join(shortDir, "dubbed.mp3");
+        await fsp.writeFile(inPath, wavBuffer);
+        await encodeSpeechMp3(ffmpeg, inPath, outPath, options.title, options.voiceLabel);
+        return {
+          mp3Buffer: await fsp.readFile(outPath),
+          mimeType: "audio/mpeg",
+          peaks,
+          durationSeconds: finalDurationSec,
+          alignedSegments,
+        };
+      } catch {
+        // Falls back to the plain encode below.
+      } finally {
+        await fsp.rm(shortDir, { recursive: true, force: true }).catch(() => {});
+      }
+    }
     const encoded = await postProcessWav(wavBuffer, OUTPUT_SAMPLE_RATE, {
       format: "mp3",
       bitrate: 192,
@@ -759,25 +815,7 @@ export async function assembleDubbedSpeechTrack(options: {
       };
     }
 
-    await execFileAsync(ffmpeg, [
-      "-y",
-      "-hide_banner",
-      "-loglevel",
-      "error",
-      "-i",
-      speechWavPath,
-      "-c:a",
-      "libmp3lame",
-      "-b:a",
-      "192k",
-      "-metadata",
-      `title=${options.title.slice(0, 64) || "frebies dubbed audio"}`,
-      "-metadata",
-      "artist=frebies AI Dubbing Studio",
-      "-metadata",
-      `comment=Voice: ${options.voiceLabel}`,
-      outMp3Path,
-    ]);
+    await encodeSpeechMp3(ffmpeg, speechWavPath, outMp3Path, options.title, options.voiceLabel);
     const mp3Buffer = await fsp.readFile(outMp3Path);
     return {
       mp3Buffer,
@@ -789,4 +827,39 @@ export async function assembleDubbedSpeechTrack(options: {
   } finally {
     await fsp.rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+/** Speech-only track to MP3, through the voice clean-up and a comfortable loudness. */
+async function encodeSpeechMp3(
+  ffmpeg: string,
+  inWavPath: string,
+  outMp3Path: string,
+  title: string,
+  voiceLabel: string,
+): Promise<void> {
+  await execFileAsync(ffmpeg, [
+    "-y",
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-i",
+    inWavPath,
+    "-af",
+    `${SPEECH_POLISH},${SPEECH_LOUDNESS}`,
+    "-ar",
+    String(OUTPUT_SAMPLE_RATE),
+    "-ac",
+    "2",
+    "-c:a",
+    "libmp3lame",
+    "-b:a",
+    "192k",
+    "-metadata",
+    `title=${title.slice(0, 64) || "frebies dubbed audio"}`,
+    "-metadata",
+    "artist=frebies AI Dubbing Studio",
+    "-metadata",
+    `comment=Voice: ${voiceLabel}`,
+    outMp3Path,
+  ]);
 }
