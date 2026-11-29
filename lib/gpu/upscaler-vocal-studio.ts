@@ -290,3 +290,37 @@ export async function ensureGpuStudioReady(
   const finalSnap = await getGpuStudioStatus({ wakeIfDown: false, force: true });
   return finalSnap;
 }
+
+// Strict FIFO execution lock shared across Upscaler, Vocal Remover, and Dubbing stem separation
+// so concurrent requests never stampede or OOM the single L20 Upscaler_VocalSeperator studio.
+let gpuStudioLockTail: Promise<void> = Promise.resolve();
+let gpuStudioWaitingCount = 0;
+
+export function getGpuStudioQueueDepth(): number {
+  return gpuStudioWaitingCount;
+}
+
+export async function withGpuStudioLock<T>(
+  task: () => Promise<T>,
+  onQueued?: (position: number) => void,
+): Promise<T> {
+  const prev = gpuStudioLockTail;
+  let release!: () => void;
+  gpuStudioLockTail = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  gpuStudioWaitingCount += 1;
+  const pos = gpuStudioWaitingCount;
+  if (pos > 1) {
+    onQueued?.(pos - 1);
+  }
+
+  try {
+    await prev;
+    return await task();
+  } finally {
+    gpuStudioWaitingCount = Math.max(0, gpuStudioWaitingCount - 1);
+    release();
+  }
+}

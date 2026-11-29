@@ -1,4 +1,5 @@
 import { buildWav, parseWav } from "@/lib/audio/wav-utils";
+import { withGpuStudioLock } from "@/lib/gpu/upscaler-vocal-studio";
 
 export type VocalSeparatorModel = "bs_roformer" | "uvr_mdx_inst_hq3" | "kim_vocal_2";
 
@@ -240,13 +241,15 @@ export async function separateAudioStemsWithGpu(
         return_instrumental: returnInstrumental,
       });
 
-      let res = await fetchJsonWithTimeout<{
-        status?: string;
-        model?: string;
-        vocals_base64?: string | null;
-        instrumental_base64?: string | null;
-        detail?: string;
-      }>(`${baseUrl}/separate`, { method: "POST", headers, body: payload }, 180_000);
+      let res = await withGpuStudioLock(() =>
+        fetchJsonWithTimeout<{
+          status?: string;
+          model?: string;
+          vocals_base64?: string | null;
+          instrumental_base64?: string | null;
+          detail?: string;
+        }>(`${baseUrl}/separate`, { method: "POST", headers, body: payload }, 180_000),
+      );
 
       if (!res.ok && (res.status === 502 || res.status === 503 || res.status === 504)) {
         await ensureVocalSeparatorReady(90_000);

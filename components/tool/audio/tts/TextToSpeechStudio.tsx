@@ -38,6 +38,7 @@ import {
   HistoryPager,
   HistoryRow,
   HistorySection,
+  HistorySkeleton,
 } from "@/components/tool/kit/History";
 import { CreditGate } from "@/components/tool/paid/CreditGate";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
@@ -85,17 +86,17 @@ function countWords(text: string): number {
 function friendlyJobStage(job: TtsJobSnapshot): string {
   switch (job.status) {
     case "waiting_for_server":
-      return "Warming up voice studio — your audio will start automatically.";
+      return "Getting things ready…";
     case "queued":
       return job.queuePosition && job.queuePosition > 1
-        ? `Waiting in line (#${job.queuePosition})...`
-        : "Getting ready to generate...";
+        ? `Waiting in line (#${job.queuePosition})…`
+        : "Getting things ready…";
     case "synthesizing":
       return job.chunksTotal > 1
-        ? `Speaking part ${Math.min(job.chunksTotal, job.chunksDone + 1)} of ${job.chunksTotal}...`
-        : "Creating your voiceover...";
+        ? `Generating part ${Math.min(job.chunksTotal, job.chunksDone + 1)} of ${job.chunksTotal}…`
+        : "Generating your audio…";
     case "processing_audio":
-      return `Finishing ${job.format.toUpperCase()} audio file...`;
+      return `Finishing ${job.format.toUpperCase()} audio file…`;
     case "completed":
       return "Ready to play and download";
     case "failed":
@@ -119,7 +120,7 @@ function friendlyJobError(raw: string | null | undefined): string {
 function jobStatusTag(job: TtsJobSnapshot): { label: string; className: string } | null {
   switch (job.status) {
     case "waiting_for_server":
-      return { label: "Warming up", className: "border-ink text-ink" };
+      return { label: "Getting ready", className: "border-ink text-ink" };
     case "queued":
       return {
         label: job.queuePosition ? `Queued #${job.queuePosition}` : "Queued",
@@ -659,8 +660,7 @@ export function TextToSpeechStudio() {
 
           {pool && pool.configured && queueing && (
             <Note tone="warn" className="m-3 shrink-0">
-              The voice engine is starting up ({formatElapsedClock(displayBootElapsedMs)}). Queue your
-              script now and it will start on its own.
+              Getting things ready… You can submit your script now and it will begin automatically.
             </Note>
           )}
 
@@ -805,8 +805,16 @@ export function TextToSpeechStudio() {
               </>
             ) : (
               <PrimaryAction
-                label={signedOut ? "Sign in to generate" : queueing ? "Queue speech" : "Generate speech"}
-                busyLabel={runningJob ? "Speaking…" : "Starting…"}
+                label={signedOut ? "Sign in to generate" : "Generate speech"}
+                busyLabel={
+                  runningJob
+                    ? runningJob.status === "waiting_for_server" || runningJob.status === "queued"
+                      ? "Getting things ready…"
+                      : runningJob.status === "processing_audio"
+                        ? "Finishing audio…"
+                        : "Generating audio…"
+                    : "Getting things ready…"
+                }
                 progress={runningJob ? runningJob.progress / 100 : undefined}
                 icon={
                   signedOut ? <Lock size={18} aria-hidden /> : <AudioLines size={19} aria-hidden />
@@ -897,10 +905,7 @@ export function TextToSpeechStudio() {
             pager={totalPages > 1 ? <HistoryPager page={safePage} pages={totalPages} onPage={setCurrentPage} /> : null}
           >
             {jobsLoading && jobs.length === 0 && isSignedIn ? (
-              <HistoryEmpty>
-                <Loader2 size={16} className="animate-spin" aria-hidden />
-                Loading your audio…
-              </HistoryEmpty>
+              <HistorySkeleton rows={3} />
             ) : jobs.length === 0 ? (
               signedOut ? (
                 <HistoryEmpty>

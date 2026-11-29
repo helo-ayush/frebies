@@ -547,33 +547,42 @@ class TtsManagementCore {
       );
 
       if (res.ok) {
-        const data = (await res.json()) as { status?: string; phase?: string; error?: string | null };
+        const data = (await res.json()) as {
+          status?: string;
+          ready?: boolean;
+          engine?: string;
+          phase?: string;
+          warmup?: { ready?: boolean; phase?: string; error?: string | null };
+          error?: string | null;
+        };
         const st = (data.status || "").toLowerCase();
+        const isEngineReady =
+          st === "ready" || data.ready === true || (st === "online" && data.warmup?.ready === true);
+        const isEngineError = st === "failed" || (st === "online" && Boolean(data.warmup?.error));
+        const isEngineBooting = st === "booting" || (st === "online" && !isEngineReady && !isEngineError);
+
         studio.lastCheckedAt = now;
         studio.lastError = null;
 
-        if (st === "ready") {
+        if (isEngineReady) {
           studio.state = "ready";
           studio.platformStatus = "Running";
-          studio.phase =
-            studio.cooldownUntil > now
-              ? "Cooling down after timeout — routing traffic to healthy backup"
-              : "Ready";
+          studio.phase = studio.cooldownUntil > now ? "Getting things ready..." : "Ready";
           studio.bootStartedAt = null;
           studio.bootElapsedMs = 0;
           healthHandled = true;
-        } else if (st === "booting") {
+        } else if (isEngineBooting) {
           studio.state = "booting";
           studio.platformStatus = studio.platformStatus === "Unknown" ? "Deploying" : studio.platformStatus;
-          studio.phase = data.phase || "Loading model into VRAM";
+          studio.phase = "Getting things ready...";
           if (!studio.bootStartedAt) studio.bootStartedAt = now;
           studio.bootElapsedMs = now - studio.bootStartedAt;
           healthHandled = true;
-        } else if (st === "failed") {
+        } else if (isEngineError) {
           studio.state = "error";
           studio.platformStatus = "Failed";
-          studio.phase = data.phase || "Startup failed";
-          studio.lastError = data.error || data.phase || "Studio reported failed health";
+          studio.phase = "Startup failed";
+          studio.lastError = data.warmup?.error || data.error || data.phase || "Studio reported failed health";
           studio.bootStartedAt = null;
           healthHandled = false; // Check OpenAPI & consider recovery wake if requested
         }
@@ -1040,12 +1049,10 @@ class TtsManagementCore {
       status: hasReadySlot ? "queued" : isBooting || pinnedNotReady ? "waiting_for_server" : "queued",
       progress: hasReadySlot ? 5 : 2,
       stageLabel: hasReadySlot
-        ? pinnedTarget
-          ? `Queued for ${pinnedTarget.label}...`
-          : "Queued for least-busy GPU studio..."
+        ? "Waiting in line..."
         : isBooting || pinnedNotReady
-          ? `Server is booting (${pinnedTarget?.label || pool.bootingStudioLabel || "ModelScope"}) — task cached & auto-starts when ready`
-          : "Queued — waiting for an open GPU slot...",
+          ? "Getting things ready..."
+          : "Waiting in line...",
       assignedStudio: null,
       assignedStudioLabel: null,
       bootStartedAt:
@@ -1123,16 +1130,14 @@ class TtsManagementCore {
             if (!job.bootStartedAt && booting.bootStartedAt) {
               job.bootStartedAt = booting.bootStartedAt;
             }
-            job.stageLabel = `Server booting (${booting.label}: ${booting.phase}) — queued task cached`;
+            job.stageLabel = "Getting things ready...";
           } else {
-            job.stageLabel = "Waking ModelScope server — cached task will start automatically";
+            job.stageLabel = "Getting things ready...";
             void this.getPoolStatus({ wakeIfDown: true, force: true });
           }
         } else {
           job.status = "queued";
-          job.stageLabel = target
-            ? `${target.label} is busy (${target.activeJobs}/${target.maxConcurrent}) — queued...`
-            : "All GPU slots busy — queued for next available studio";
+          job.stageLabel = "Waiting in line...";
         }
         continue;
       }
@@ -1144,7 +1149,7 @@ class TtsManagementCore {
       job.status = "synthesizing";
       job.startedAt = job.startedAt ?? Date.now();
       job.progress = Math.max(job.progress, 8);
-      job.stageLabel = `Synthesizing on ${studio.label}${preferredId ? " (pinned)" : " (least-queue route)"}...`;
+      job.stageLabel = "Generating audio...";
       void this.executeJob(job, studio);
     }
 
@@ -1164,6 +1169,31 @@ class TtsManagementCore {
 
     const task = (async (): Promise<string | null> => {
       try {
+        // AudioEngine (Fish Audio Drama 3 FP8) registers speakers via /v1/speakers/register
+        if (studio.repo.toLowerCase() === "audioengine") {
+          const regRes = await this.fetchWithTimeout(
+            `${studio.apiUrl}/v1/speakers/register`,
+            {
+              method: "POST",
+              headers: this.authHeaders({ "Content-Type": "application/json" }),
+              body: JSON.stringify({
+                speaker_id: reference.voiceTag,
+                audio_base64: reference.audioBase64,
+                reference_text: reference.text || "",
+              }),
+            },
+            45_000,
+          );
+          if (regRes.ok) {
+            const regJson = (await regRes.json()) as { speaker_id?: string };
+            if (regJson.speaker_id) {
+              this.studioVoiceIds.set(cacheKey, regJson.speaker_id);
+              return regJson.speaker_id;
+            }
+          }
+          return null;
+        }
+
         const listRes = await this.fetchWithTimeout(
           `${studio.apiUrl}/v1/voices`,
           { method: "GET", headers: this.authHeaders() },
@@ -1310,6 +1340,89 @@ class TtsManagementCore {
   ): Promise<Buffer> {
     const started = Date.now();
     const referenceId = reference ? await this.resolveStudioVoiceId(studio, reference) : null;
+    const isAudioEngine = studio.repo.toLowerCase() === "audioengine";
+
+    if (isAudioEngine) {
+      const temperature =
+        typeof sampling.temperature === "number"
+          ? Math.min(1.0, Math.max(0.2, sampling.temperature))
+          : 0.72;
+      const topP =
+        typeof sampling.topP === "number"
+          ? Math.min(1.0, Math.max(0.3, sampling.topP))
+          : 0.75;
+      const maxNewTokens =
+        typeof sampling.maxNewTokens === "number"
+          ? Math.min(1500, Math.max(360, Math.round(sampling.maxNewTokens)))
+          : 1024;
+
+      const sendDrama3 = async (useSpkId: string | null): Promise<Buffer> => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), STUDIO_REQUEST_TIMEOUT_MS);
+        try {
+          const res = await fetch(`${studio.apiUrl}/v1/drama3/synthesize`, {
+            method: "POST",
+            headers: this.authHeaders({ "Content-Type": "application/json" }),
+            body: JSON.stringify({
+              text,
+              speaker_id: useSpkId || undefined,
+              ...(!useSpkId && reference?.audioBase64
+                ? { speaker_audio_base64: reference.audioBase64 }
+                : {}),
+              ...(reference?.text ? { reference_text: reference.text } : {}),
+              temperature,
+              top_p: topP,
+              repetition_penalty: 1.2,
+              max_new_tokens: maxNewTokens,
+              single_chunk: text.length <= 420,
+              response_format: "wav",
+            }),
+            signal: controller.signal,
+            cache: "no-store",
+          });
+          if (!res.ok) {
+            const detail = await res.text().catch(() => "");
+            const err = new Error(formatStudioHttpError(studio.label, res.status, detail));
+            (err as Error & { statusCode?: number }).statusCode = res.status;
+            throw err;
+          }
+          const wav = Buffer.from(await res.arrayBuffer());
+          if (wav.length <= 44) {
+            throw new Error("Voice engine returned empty audio.");
+          }
+          return wav;
+        } catch (err) {
+          if (err instanceof Error && err.name === "AbortError") {
+            const timedOut = new Error("Audio generation timed out.");
+            (timedOut as Error & { statusCode?: number; isTimeout?: boolean }).statusCode = 504;
+            (timedOut as Error & { isTimeout?: boolean }).isTimeout = true;
+            throw timedOut;
+          }
+          throw err;
+        } finally {
+          clearTimeout(timer);
+        }
+      };
+
+      let wavBuf: Buffer;
+      try {
+        wavBuf = await sendDrama3(referenceId);
+      } catch (err) {
+        const code = (err as Error & { statusCode?: number }).statusCode;
+        if (code === 404 && reference && referenceId) {
+          this.studioVoiceIds.delete(`${studio.id}::${reference.voiceTag}`);
+          wavBuf = await sendDrama3(null);
+        } else {
+          throw err;
+        }
+      }
+
+      const latency = Date.now() - started;
+      studio.avgLatencyMs = Math.round(studio.avgLatencyMs * 0.7 + latency * 0.3);
+      studio.consecutiveFailures = 0;
+      studio.totalServed += 1;
+      return wavBuf;
+    }
 
     const sendAttempt = async (useRefId: string | null, useStream: boolean): Promise<Buffer> => {
       const temperature =
@@ -1555,13 +1668,10 @@ class TtsManagementCore {
     const updateParallelStageLabel = () => {
       const activeLabels = Array.from(new Set(workerStudios.values()));
       options.onChunkDone(completedChunks, chunks.length, activeLabels);
-      const hosts = activeLabels.length > 0 ? activeLabels.join(" + ") : initialStudio.label || "GPU";
       if (chunks.length === 1) {
-        options.onStageLabel(`Generating speech on ${hosts}...`);
-      } else if (activeLabels.length > 1) {
-        options.onStageLabel(`Generating in parallel on ${hosts} (${completedChunks}/${chunks.length} ready)...`);
+        options.onStageLabel("Generating audio...");
       } else {
-        options.onStageLabel(`Generating on ${hosts} (${completedChunks}/${chunks.length} segments)...`);
+        options.onStageLabel(`Generating audio (${completedChunks}/${chunks.length})...`);
       }
     };
 
@@ -1797,7 +1907,7 @@ class TtsManagementCore {
         job.chunksDone = 0;
         job.assignedStudio = null;
         job.assignedStudioLabel = null;
-        job.stageLabel = "Server restarting/booting — cached task will auto-retry when ready";
+        job.stageLabel = "Getting things ready...";
         await this.persistJobMetadata(job);
         void this.getPoolStatus({ wakeIfDown: true, force: true });
         return;
@@ -1812,8 +1922,8 @@ class TtsManagementCore {
       job.progress = 88;
       job.stageLabel =
         job.input.format === "mp3"
-          ? `Mastering MP3 (${job.input.bitrate} kbps)...`
-          : "Finalizing studio WAV output...";
+          ? `Finishing MP3 (${job.input.bitrate} kbps)...`
+          : "Finishing audio...";
 
       const stitched = concatWavSegments(wavSegments);
       const finalAudio = await postProcessWav(stitched.wav, stitched.sampleRate, {
@@ -1832,9 +1942,9 @@ class TtsManagementCore {
       const completedAt = Date.now();
       const durationSeconds = Number(finalAudio.durationSeconds.toFixed(2));
       const textPreview = job.input.text.replace(/\s+/g, " ").trim().slice(0, 96);
-      const completedStageLabel = `Completed via ${job.assignedStudioLabel || "ModelScope"}`;
+      const completedStageLabel = "Ready";
 
-      job.stageLabel = "Uploading audio to storage...";
+      job.stageLabel = "Saving audio...";
       const stored = await this.store.saveArtifact<TtsStoredMeta>({
         id: job.id,
         toolSlug: "audio/text-to-speech",

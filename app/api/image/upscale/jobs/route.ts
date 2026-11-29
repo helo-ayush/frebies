@@ -4,13 +4,14 @@ import {
   getUpscaleManager,
   type CreateUpscaleJobInput,
 } from "@/lib/image/upscale-manager";
-import type {
-  UpscaleContentProfile,
-  UpscaleEngineModel,
-  UpscaleFactor,
-  UpscaleFormat,
-  UpscaleTargetPreset,
-  UpscaleTier,
+import {
+  UPSCALE_MAX_FILE_BYTES,
+  type UpscaleContentProfile,
+  type UpscaleEngineModel,
+  type UpscaleFactor,
+  type UpscaleFormat,
+  type UpscaleTargetPreset,
+  type UpscaleTier,
 } from "@/components/tool/upscaler/model";
 import { proxyToHfWorker } from "@/lib/worker/hf-proxy";
 
@@ -18,7 +19,7 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 90;
 
-const MAX_UPLOAD_BYTES = 30 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = UPSCALE_MAX_FILE_BYTES;
 
 async function shouldFallbackLocally(response: NextResponse): Promise<boolean> {
   if (response.status === 502 || response.status === 503) return true;
@@ -64,7 +65,7 @@ async function parseCreateUpscaleInput(
       throw new Error("Uploaded image file is empty.");
     }
     if (imageBuffer.length > MAX_UPLOAD_BYTES) {
-      throw new Error("Uploaded image exceeds the 30 MB limit.");
+      throw new Error("Uploaded image exceeds the 25 MB limit.");
     }
 
     const rawSettings = form.get("settings");
@@ -118,7 +119,7 @@ async function parseCreateUpscaleInput(
     throw new Error("Decoded image payload is empty.");
   }
   if (imageBuffer.length > MAX_UPLOAD_BYTES) {
-    throw new Error("Uploaded image exceeds the 30 MB limit.");
+    throw new Error("Uploaded image exceeds the 25 MB limit.");
   }
 
   const factorNum = parseNum(body.factor);

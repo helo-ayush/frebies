@@ -52,15 +52,41 @@ export type DubLanguageCode =
   | "en"
   | "hi"
   | "es"
+  | "ja"
+  | "zh"
+  | "ar"
   | "fr"
   | "de"
   | "pt"
   | "it"
-  | "ja"
   | "ko"
-  | "zh"
-  | "ar"
-  | "ru";
+  | "ru"
+  | "bn"
+  | "ta"
+  | "te"
+  | "mr"
+  | "ur"
+  | "gu"
+  | "pa"
+  | "id"
+  | "vi"
+  | "th"
+  | "tr"
+  | "pl"
+  | "nl"
+  | "sv"
+  | "no"
+  | "da"
+  | "fi"
+  | "cs"
+  | "el"
+  | "uk"
+  | "ro"
+  | "hu"
+  | "he"
+  | "ms"
+  | "tl"
+  | "fa";
 
 export type DubTargetLanguageCode = Exclude<DubLanguageCode, "auto">;
 
@@ -70,15 +96,41 @@ export const INDEXTTS_SUPPORTED_LANGS = new Set<DubTargetLanguageCode>([
   "en",
   "hi",
   "es",
+  "ja",
+  "zh",
+  "ar",
   "fr",
   "de",
   "pt",
   "it",
-  "ja",
   "ko",
-  "zh",
-  "ar",
   "ru",
+  "bn",
+  "ta",
+  "te",
+  "mr",
+  "ur",
+  "gu",
+  "pa",
+  "id",
+  "vi",
+  "th",
+  "tr",
+  "pl",
+  "nl",
+  "sv",
+  "no",
+  "da",
+  "fi",
+  "cs",
+  "el",
+  "uk",
+  "ro",
+  "hu",
+  "he",
+  "ms",
+  "tl",
+  "fa",
 ]);
 
 export type DubTone = "natural" | "conversational" | "narration" | "cheerful";
@@ -134,9 +186,35 @@ export const DUB_SOURCE_LANGUAGES: {
   { code: "it", label: "Italian", deepgramCode: "it" },
   { code: "ja", label: "Japanese", deepgramCode: "ja" },
   { code: "ko", label: "Korean", deepgramCode: "ko" },
-  { code: "zh", label: "Chinese", deepgramCode: "zh" },
+  { code: "zh", label: "Chinese (Mandarin)", deepgramCode: "zh" },
   { code: "ar", label: "Arabic", deepgramCode: "ar" },
   { code: "ru", label: "Russian", deepgramCode: "ru" },
+  { code: "bn", label: "Bengali", deepgramCode: "bn" },
+  { code: "ta", label: "Tamil", deepgramCode: "ta" },
+  { code: "te", label: "Telugu", deepgramCode: "te" },
+  { code: "mr", label: "Marathi", deepgramCode: "mr" },
+  { code: "ur", label: "Urdu", deepgramCode: "ur" },
+  { code: "gu", label: "Gujarati", deepgramCode: "gu" },
+  { code: "pa", label: "Punjabi", deepgramCode: "pa" },
+  { code: "id", label: "Indonesian", deepgramCode: "id" },
+  { code: "vi", label: "Vietnamese", deepgramCode: "vi" },
+  { code: "th", label: "Thai", deepgramCode: "th" },
+  { code: "tr", label: "Turkish", deepgramCode: "tr" },
+  { code: "pl", label: "Polish", deepgramCode: "pl" },
+  { code: "nl", label: "Dutch", deepgramCode: "nl" },
+  { code: "sv", label: "Swedish", deepgramCode: "sv" },
+  { code: "no", label: "Norwegian", deepgramCode: "no" },
+  { code: "da", label: "Danish", deepgramCode: "da" },
+  { code: "fi", label: "Finnish", deepgramCode: "fi" },
+  { code: "cs", label: "Czech", deepgramCode: "cs" },
+  { code: "el", label: "Greek", deepgramCode: "el" },
+  { code: "uk", label: "Ukrainian", deepgramCode: "uk" },
+  { code: "ro", label: "Romanian", deepgramCode: "ro" },
+  { code: "hu", label: "Hungarian", deepgramCode: "hu" },
+  { code: "he", label: "Hebrew", deepgramCode: "he" },
+  { code: "ms", label: "Malay", deepgramCode: "ms" },
+  { code: "tl", label: "Filipino (Tagalog)", deepgramCode: "tl" },
+  { code: "fa", label: "Persian", deepgramCode: "fa" },
 ];
 
 export const DUB_TARGET_LANGUAGES: {
@@ -149,16 +227,42 @@ export const DUB_TARGET_LANGUAGES: {
 }[] = [
   { code: "en", label: "English", nativeName: "English", charsPerSec: 14.2, iso639_2: "eng", indexttsSupported: true },
   { code: "hi", label: "Hindi", nativeName: "हिन्दी", charsPerSec: 11.5, iso639_2: "hin", indexttsSupported: true },
-  { code: "es", label: "Spanish", nativeName: "Español", charsPerSec: 13, iso639_2: "spa", indexttsSupported: true },
+  { code: "es", label: "Spanish", nativeName: "Español", charsPerSec: 13.0, iso639_2: "spa", indexttsSupported: true },
   { code: "ja", label: "Japanese", nativeName: "日本語", charsPerSec: 5.5, iso639_2: "jpn", indexttsSupported: true },
   { code: "zh", label: "Chinese (Mandarin)", nativeName: "中文", charsPerSec: 4.5, iso639_2: "zho", indexttsSupported: true },
   { code: "ar", label: "Arabic", nativeName: "العربية", charsPerSec: 11.5, iso639_2: "ara", indexttsSupported: true },
   { code: "fr", label: "French", nativeName: "Français", charsPerSec: 12.5, iso639_2: "fra", indexttsSupported: true },
   { code: "de", label: "German", nativeName: "Deutsch", charsPerSec: 12.5, iso639_2: "deu", indexttsSupported: true },
-  { code: "pt", label: "Portuguese", nativeName: "Português", charsPerSec: 13, iso639_2: "por", indexttsSupported: true },
-  { code: "it", label: "Italian", nativeName: "Italiano", charsPerSec: 13, iso639_2: "ita", indexttsSupported: true },
+  { code: "pt", label: "Portuguese", nativeName: "Português", charsPerSec: 13.0, iso639_2: "por", indexttsSupported: true },
+  { code: "it", label: "Italian", nativeName: "Italiano", charsPerSec: 13.0, iso639_2: "ita", indexttsSupported: true },
   { code: "ko", label: "Korean", nativeName: "한국어", charsPerSec: 6.5, iso639_2: "kor", indexttsSupported: true },
   { code: "ru", label: "Russian", nativeName: "Русский", charsPerSec: 12.5, iso639_2: "rus", indexttsSupported: true },
+  { code: "bn", label: "Bengali", nativeName: "বাংলা", charsPerSec: 11.5, iso639_2: "ben", indexttsSupported: true },
+  { code: "ta", label: "Tamil", nativeName: "தமிழ்", charsPerSec: 11.0, iso639_2: "tam", indexttsSupported: true },
+  { code: "te", label: "Telugu", nativeName: "తెలుగు", charsPerSec: 11.0, iso639_2: "tel", indexttsSupported: true },
+  { code: "mr", label: "Marathi", nativeName: "मराठी", charsPerSec: 11.5, iso639_2: "mar", indexttsSupported: true },
+  { code: "ur", label: "Urdu", nativeName: "اردو", charsPerSec: 11.5, iso639_2: "urd", indexttsSupported: true },
+  { code: "gu", label: "Gujarati", nativeName: "ગુજરાતી", charsPerSec: 11.5, iso639_2: "guj", indexttsSupported: true },
+  { code: "pa", label: "Punjabi", nativeName: "ਪੰਜਾਬੀ", charsPerSec: 11.5, iso639_2: "pan", indexttsSupported: true },
+  { code: "id", label: "Indonesian", nativeName: "Bahasa Indonesia", charsPerSec: 13.5, iso639_2: "ind", indexttsSupported: true },
+  { code: "vi", label: "Vietnamese", nativeName: "Tiếng Việt", charsPerSec: 12.0, iso639_2: "vie", indexttsSupported: true },
+  { code: "th", label: "Thai", nativeName: "ไทย", charsPerSec: 11.0, iso639_2: "tha", indexttsSupported: true },
+  { code: "tr", label: "Turkish", nativeName: "Türkçe", charsPerSec: 12.5, iso639_2: "tur", indexttsSupported: true },
+  { code: "pl", label: "Polish", nativeName: "Polski", charsPerSec: 12.5, iso639_2: "pol", indexttsSupported: true },
+  { code: "nl", label: "Dutch", nativeName: "Nederlands", charsPerSec: 13.0, iso639_2: "nld", indexttsSupported: true },
+  { code: "sv", label: "Swedish", nativeName: "Svenska", charsPerSec: 13.0, iso639_2: "swe", indexttsSupported: true },
+  { code: "no", label: "Norwegian", nativeName: "Norsk", charsPerSec: 13.0, iso639_2: "nor", indexttsSupported: true },
+  { code: "da", label: "Danish", nativeName: "Dansk", charsPerSec: 13.0, iso639_2: "dan", indexttsSupported: true },
+  { code: "fi", label: "Finnish", nativeName: "Suomi", charsPerSec: 12.0, iso639_2: "fin", indexttsSupported: true },
+  { code: "cs", label: "Czech", nativeName: "Čeština", charsPerSec: 12.5, iso639_2: "ces", indexttsSupported: true },
+  { code: "el", label: "Greek", nativeName: "Ελληνικά", charsPerSec: 12.5, iso639_2: "ell", indexttsSupported: true },
+  { code: "uk", label: "Ukrainian", nativeName: "Українська", charsPerSec: 12.5, iso639_2: "ukr", indexttsSupported: true },
+  { code: "ro", label: "Romanian", nativeName: "Română", charsPerSec: 13.0, iso639_2: "ron", indexttsSupported: true },
+  { code: "hu", label: "Hungarian", nativeName: "Magyar", charsPerSec: 12.0, iso639_2: "hun", indexttsSupported: true },
+  { code: "he", label: "Hebrew", nativeName: "עברית", charsPerSec: 11.5, iso639_2: "heb", indexttsSupported: true },
+  { code: "ms", label: "Malay", nativeName: "Bahasa Melayu", charsPerSec: 13.5, iso639_2: "msa", indexttsSupported: true },
+  { code: "tl", label: "Filipino (Tagalog)", nativeName: "Filipino", charsPerSec: 13.0, iso639_2: "tgl", indexttsSupported: true },
+  { code: "fa", label: "Persian", nativeName: "فارسی", charsPerSec: 11.5, iso639_2: "fas", indexttsSupported: true },
 ];
 
 export const DUB_TONES: { value: DubTone; label: string; hint: string; ttsStyle: TtsStyle }[] = [

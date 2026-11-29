@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Loader2, Pause, Play, SlidersHorizontal, Upload, X } from "lucide-react";
 import { EngineRow } from "@/components/tool/paid/EngineRow";
 import { RailCards, RailHint, RailMark } from "@/components/tool/studio/RailControls";
@@ -45,6 +45,43 @@ const CLONE_SOURCES = [
   { value: "upload", label: "Upload a sample" },
 ] as const;
 
+const RECENT_TARGET_STORAGE_KEY = "frebies.dub.recentTargetLangs.v1";
+const RECENT_SOURCE_STORAGE_KEY = "frebies.dub.recentSourceLangs.v1";
+const DEFAULT_RECENT_TARGETS: DubTargetLanguageCode[] = ["en", "hi", "es"];
+const DEFAULT_RECENT_SOURCES: DubTargetLanguageCode[] = ["hi", "en", "es"];
+
+function readRecentLangs(key: string, fallback: DubTargetLanguageCode[]): DubTargetLanguageCode[] {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return fallback;
+    const validCodes = new Set(DUB_TARGET_LANGUAGES.map((l) => l.code));
+    const cleaned = parsed.filter((c): c is DubTargetLanguageCode => typeof c === "string" && validCodes.has(c as DubTargetLanguageCode));
+    const merged = Array.from(new Set([...cleaned, ...fallback])).slice(0, 3);
+    return merged;
+  } catch {
+    return fallback;
+  }
+}
+
+function recordRecentLang(
+  key: string,
+  code: DubTargetLanguageCode,
+  current: DubTargetLanguageCode[],
+): DubTargetLanguageCode[] {
+  const next = [code, ...current.filter((c) => c !== code)].slice(0, 3);
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(key, JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+  return next;
+}
+
 export function DubControls({
   action,
   settings,
@@ -63,6 +100,31 @@ export function DubControls({
   const customAudioInputRef = useRef<HTMLInputElement>(null);
   const [previewPlaying, setPreviewPlaying] = useState<string | null>(null);
   const [audioEl, setAudioEl] = useState<HTMLAudioElement | null>(null);
+  const [recentTargets, setRecentTargets] = useState<DubTargetLanguageCode[]>(DEFAULT_RECENT_TARGETS);
+  const [recentSources, setRecentSources] = useState<DubTargetLanguageCode[]>(DEFAULT_RECENT_SOURCES);
+
+  useEffect(() => {
+    setRecentTargets(readRecentLangs(RECENT_TARGET_STORAGE_KEY, DEFAULT_RECENT_TARGETS));
+    setRecentSources(readRecentLangs(RECENT_SOURCE_STORAGE_KEY, DEFAULT_RECENT_SOURCES));
+  }, []);
+
+  const { topTargets, otherTargets } = useMemo(() => {
+    const recentSet = new Set<DubTargetLanguageCode>(recentTargets);
+    const top = recentTargets
+      .map((code) => DUB_TARGET_LANGUAGES.find((l) => l.code === code))
+      .filter((l): l is (typeof DUB_TARGET_LANGUAGES)[number] => Boolean(l));
+    const others = DUB_TARGET_LANGUAGES.filter((l) => !recentSet.has(l.code));
+    return { topTargets: top, otherTargets: others };
+  }, [recentTargets]);
+
+  const { topSources, otherSources } = useMemo(() => {
+    const recentSet = new Set<DubLanguageCode>(recentSources);
+    const top = recentSources
+      .map((code) => DUB_SOURCE_LANGUAGES.find((l) => l.code === code))
+      .filter((l): l is (typeof DUB_SOURCE_LANGUAGES)[number] => Boolean(l));
+    const others = DUB_SOURCE_LANGUAGES.filter((l) => l.code !== "auto" && !recentSet.has(l.code));
+    return { topSources: top, otherSources: others };
+  }, [recentSources]);
 
   function toggleAudioPreview(key: string, url: string) {
     if (previewPlaying === key && audioEl) {
@@ -117,14 +179,30 @@ export function DubControls({
               <select
                 id="dub-source-lang"
                 value={settings.sourceLanguage}
-                onChange={(e) => onChange({ sourceLanguage: e.target.value as DubLanguageCode })}
+                onChange={(e) => {
+                  const val = e.target.value as DubLanguageCode;
+                  if (val !== "auto") {
+                    setRecentSources((cur) => recordRecentLang(RECENT_SOURCE_STORAGE_KEY, val, cur));
+                  }
+                  onChange({ sourceLanguage: val });
+                }}
                 className="fb-input mt-1.5 cursor-pointer !pl-3"
               >
-                {DUB_SOURCE_LANGUAGES.map((lang) => (
-                  <option key={lang.code} value={lang.code}>
-                    {lang.label}
-                  </option>
-                ))}
+                <option value="auto">Auto-detect</option>
+                <optgroup label="Recently used">
+                  {topSources.map((lang) => (
+                    <option key={lang.code} value={lang.code}>
+                      {lang.label}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="All languages">
+                  {otherSources.map((lang) => (
+                    <option key={lang.code} value={lang.code}>
+                      {lang.label}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             </div>
 
@@ -137,19 +215,37 @@ export function DubControls({
               <select
                 id="dub-target-lang"
                 value={settings.targetLanguage}
-                onChange={(e) => onChange({ targetLanguage: e.target.value as DubTargetLanguageCode })}
+                onChange={(e) => {
+                  const val = e.target.value as DubTargetLanguageCode;
+                  setRecentTargets((cur) => recordRecentLang(RECENT_TARGET_STORAGE_KEY, val, cur));
+                  onChange({ targetLanguage: val });
+                }}
                 className="fb-input mt-1.5 cursor-pointer !pl-3"
               >
-                {DUB_TARGET_LANGUAGES.map((lang) => (
-                  <option
-                    key={lang.code}
-                    value={lang.code}
-                    disabled={lang.indexttsSupported === false}
-                  >
-                    {lang.label}
-                    {lang.indexttsSupported === false ? " (Coming soon)" : ""}
-                  </option>
-                ))}
+                <optgroup label="Recently used">
+                  {topTargets.map((lang) => (
+                    <option
+                      key={lang.code}
+                      value={lang.code}
+                      disabled={lang.indexttsSupported === false}
+                    >
+                      {lang.label}
+                      {lang.indexttsSupported === false ? " (Coming soon)" : ""}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="All languages">
+                  {otherTargets.map((lang) => (
+                    <option
+                      key={lang.code}
+                      value={lang.code}
+                      disabled={lang.indexttsSupported === false}
+                    >
+                      {lang.label}
+                      {lang.indexttsSupported === false ? " (Coming soon)" : ""}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             </div>
           </div>

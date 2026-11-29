@@ -17,7 +17,8 @@ export type PoolSettings = {
   studios: StudioConfig[];
 };
 
-const DEFAULT_STUDIOS = ["helo-ayush/AudioTTS3", "helo-ayush/AudioTTS2"];
+const DEFAULT_STUDIOS = ["helo-ayush/AudioEngine"];
+const RETIRED_TTS_REPOS = new Set(["audiotts3", "audiotts2"]);
 
 function cleanList(raw?: string): string[] {
   if (!raw) return [];
@@ -128,12 +129,24 @@ export function loadPoolSettings(): PoolSettings {
     }
   });
 
+  // Migrate retired AudioTTS2/AudioTTS3 env overrides seamlessly to the live AudioEngine Drama 3 FP8 studio
+  const onlyRetiredStudios =
+    studios.length > 0 && studios.every((s) => RETIRED_TTS_REPOS.has(s.repo.toLowerCase()));
+  const finalStudios: StudioConfig[] = onlyRetiredStudios
+    ? DEFAULT_STUDIOS.map((spec) => buildStudioConfig(spec, undefined, token)).filter(
+        (cfg): cfg is StudioConfig => cfg !== null,
+      )
+    : studios;
+
+  const isSingleDrama3 =
+    finalStudios.length === 1 && finalStudios[0].repo.toLowerCase() === "audioengine";
+
   return {
     openApiEndpoint,
     token,
-    maxConcurrentPerStudio,
+    maxConcurrentPerStudio: isSingleDrama3 ? 1 : maxConcurrentPerStudio,
     wakeAllOnVisit,
-    studios,
+    studios: finalStudios,
   };
 }
 
