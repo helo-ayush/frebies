@@ -62,7 +62,7 @@ export async function ensureIndexTtsReady(
 ): Promise<IndexTtsHealth> {
   const baseUrl = getIndexTtsBaseUrl();
   const studioSlug = (process.env.MODELSCOPE_INDEXTTS_STUDIO || DEFAULT_INDEXTTS_STUDIO).trim();
-  const studioLabel = "AudioEngine (Fish Audio S2 Pro)";
+  const studioLabel = "AudioEngine (Fish Audio Drama 3 FP8)";
   const headers = buildAuthHeaders();
   const deadline = Date.now() + timeoutMs;
 
@@ -221,7 +221,7 @@ async function callIndexTtsSynthesize(
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 120_000);
     try {
-      const res = await fetch(`${baseUrl}/v1/s2pro/synthesize`, {
+      const res = await fetch(`${baseUrl}/v1/drama3/synthesize`, {
         method: "POST",
         headers,
         body,
@@ -261,8 +261,9 @@ export async function synthesizeWithIndexTtsPool(options: {
   onStageLabel?: (label: string) => void;
 }): Promise<{ wavs: Buffer[]; studioLabel: string; workersUsed: number }> {
   const health = await ensureIndexTtsReady(300_000, options.onWaiting);
-  const workers = Math.max(1, Math.min(8, health.workersLoaded || 2));
-  const studioLabel = `Fish Audio S2 Pro (${workers}× L20 parallel)`;
+  const workers = Math.max(1, Math.min(8, health.workersLoaded || 1));
+  const studioLabel =
+    workers > 1 ? `Fish Audio Drama 3 FP8 (${workers}× L20)` : "Fish Audio Drama 3 FP8 (L20)";
 
   options.onStageLabel?.(`Registering ${options.speakersToRegister.length} cloned speaker profile(s)...`);
   await registerIndexTtsSpeakers(options.speakersToRegister);
