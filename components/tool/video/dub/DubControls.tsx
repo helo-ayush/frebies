@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, Loader2, Pause, Play, SlidersHorizontal, Upload, X } from "lucide-react";
-import { EngineRow } from "@/components/tool/paid/EngineRow";
-import { RailCards, RailHint, RailMark } from "@/components/tool/studio/RailControls";
+import { ArrowRight, Loader2, SlidersHorizontal, X } from "lucide-react";
+import { RailMark } from "@/components/tool/studio/RailControls";
 import type { SavedCustomVoice, VoiceId } from "@/components/tool/audio/tts/model";
 import { VOICES } from "@/components/tool/audio/tts/model";
+import { savedVoiceSampleUrl } from "@/components/tool/audio/tts/voice-clone-utils";
 import { formatTime } from "@/components/tool/audio/format";
-import { Field, OptionCard, Segmented, ToolIcon, ToolText } from "@/components/tool/kit";
+import { ToolIcon } from "@/components/tool/kit";
 import { PaidSlider, PaidToggle } from "@/components/tool/paid/PaidControls";
 import { RailSection } from "@/components/tool/studio/RailSection";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
@@ -37,49 +37,173 @@ export type DubControlsProps = {
   savedCustomVoices: SavedCustomVoice[];
   activeCustomVoiceId: string | null;
   onSelectCustomVoice: (voiceId: string | null) => void;
-  pool: PoolStatusSnapshot | null;
+  /** Kept for callers; the server state is no longer shown. */
+  pool?: PoolStatusSnapshot | null;
 };
 
-const CLONE_SOURCES = [
-  { value: "file", label: "From this file" },
-  { value: "upload", label: "Upload a sample" },
-] as const;
+type VoiceTab = "original" | "mine" | "studio";
 
 const RECENT_TARGET_STORAGE_KEY = "frebies.dub.recentTargetLangs.v1";
-const RECENT_SOURCE_STORAGE_KEY = "frebies.dub.recentSourceLangs.v1";
 const DEFAULT_RECENT_TARGETS: DubTargetLanguageCode[] = ["en", "hi", "es"];
-const DEFAULT_RECENT_SOURCES: DubTargetLanguageCode[] = ["hi", "en", "es"];
 
-function readRecentLangs(key: string, fallback: DubTargetLanguageCode[]): DubTargetLanguageCode[] {
-  if (typeof window === "undefined") return fallback;
+/** Short names for the delivery styles, so the four fit one compact grid. */
+const STYLE_NAMES: Record<string, string> = {
+  natural: "Natural",
+  conversational: "Casual",
+  documentary: "Documentary",
+  energetic: "Energetic",
+};
+
+function readRecentTargets(): DubTargetLanguageCode[] {
+  if (typeof window === "undefined") return DEFAULT_RECENT_TARGETS;
   try {
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return fallback;
-    const validCodes = new Set(DUB_TARGET_LANGUAGES.map((l) => l.code));
-    const cleaned = parsed.filter((c): c is DubTargetLanguageCode => typeof c === "string" && validCodes.has(c as DubTargetLanguageCode));
-    const merged = Array.from(new Set([...cleaned, ...fallback])).slice(0, 3);
-    return merged;
+    const parsed = JSON.parse(window.localStorage.getItem(RECENT_TARGET_STORAGE_KEY) || "[]");
+    const valid = new Set(DUB_TARGET_LANGUAGES.map((l) => l.code));
+    const cleaned = Array.isArray(parsed)
+      ? parsed.filter((c): c is DubTargetLanguageCode => typeof c === "string" && valid.has(c as DubTargetLanguageCode))
+      : [];
+    return Array.from(new Set([...cleaned, ...DEFAULT_RECENT_TARGETS])).slice(0, 3);
   } catch {
-    return fallback;
+    return DEFAULT_RECENT_TARGETS;
   }
 }
 
-function recordRecentLang(
-  key: string,
-  code: DubTargetLanguageCode,
-  current: DubTargetLanguageCode[],
-): DubTargetLanguageCode[] {
-  const next = [code, ...current.filter((c) => c !== code)].slice(0, 3);
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage.setItem(key, JSON.stringify(next));
-    } catch {
-      // ignore storage quota errors
-    }
-  }
-  return next;
+/** One numbered step of the panel, separated from the next by a hairline. */
+function Step({ n, title, aside, children }: { n: number; title: string; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="border-b border-line py-5 first:pt-1">
+      <div className="mb-3 flex items-baseline justify-between gap-3">
+        <h3 className="flex items-baseline gap-2.5 text-[13px] font-semibold uppercase tracking-[0.02em]">
+          <span className="fb-num text-accent-deep">0{n}</span>
+          {title}
+        </h3>
+        {aside ? <span className="truncate text-[12.5px] text-muted">{aside}</span> : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Light tabs: the picked one keeps the coral seam under it, nothing turns black. */
+function Tabs<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  boxed = false,
+}: {
+  label: string;
+  options: readonly { value: T; label: string; title?: string }[];
+  value: T;
+  onChange: (value: T) => void;
+  /** A row of light boxes rather than underlined words. */
+  boxed?: boolean;
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className={boxed ? "grid grid-cols-2 gap-px border border-line-strong bg-line-strong" : "grid auto-cols-fr grid-flow-col border-b border-line"}
+    >
+      {options.map((option) => {
+        const on = option.value === value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            title={option.title}
+            onClick={() => onChange(option.value)}
+            className={`relative h-10 px-1 text-[13.5px] transition-colors ${boxed ? (on ? "bg-white" : "bg-panel") : ""} ${
+              on ? "font-semibold text-ink" : "font-medium text-muted hover:text-ink"
+            }`}
+          >
+            {option.label}
+            <span
+              aria-hidden
+              className={`absolute inset-x-0 bottom-0 h-[2px] origin-left bg-accent transition-transform duration-300 ${
+                on ? "scale-x-100" : "scale-x-0"
+              } ${boxed ? "" : "-mb-px"}`}
+            />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The round play key used for every voice in the panel. */
+function PlayKey({ playing, label, onClick }: { playing: boolean; label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      data-sound="none"
+      aria-label={playing ? `Stop ${label}` : `Play ${label}`}
+      data-playing={playing || undefined}
+      onClick={onClick}
+      className="fb-play fb-play-sm h-8 w-8 shrink-0"
+    >
+      {playing ? (
+        <svg aria-hidden width="10" height="10" viewBox="0 0 10 10" fill="currentColor">
+          <path d="M1 1h8v8H1z" />
+        </svg>
+      ) : (
+        <svg aria-hidden width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
+          <path d="M3 .8 11 6l-8 5.2z" />
+        </svg>
+      )}
+    </button>
+  );
+}
+
+/** A voice in a list: play it, pick it. */
+function VoiceRow({
+  name,
+  detail,
+  selected,
+  playing,
+  onPlay,
+  onPick,
+  end,
+}: {
+  name: string;
+  detail: string;
+  selected: boolean;
+  playing: boolean;
+  onPlay: () => void;
+  onPick?: () => void;
+  end?: ReactNode;
+}) {
+  return (
+    <div
+      className={`flex items-center border-b border-line pl-3 transition-colors last:border-b-0 ${
+        selected ? "fb-ed-row-on" : "hover:bg-hover"
+      }`}
+    >
+      <PlayKey playing={playing} label={name} onClick={onPlay} />
+      {onPick ? (
+        <button
+          type="button"
+          aria-pressed={selected}
+          onClick={onPick}
+          className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-3 pr-3 text-left"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[14px] font-semibold">{name}</span>
+            <span className="block truncate text-[12.5px] font-normal text-muted">{detail}</span>
+          </span>
+          <RailMark on={selected} />
+        </button>
+      ) : (
+        <span className="min-w-0 flex-1 py-2.5 pl-3 pr-2">
+          <span className="block truncate text-[14px] font-semibold">{name}</span>
+          <span className="block truncate text-[12.5px] text-muted">{detail}</span>
+        </span>
+      )}
+      {end}
+    </div>
+  );
 }
 
 export function DubControls({
@@ -95,68 +219,68 @@ export function DubControls({
   savedCustomVoices,
   activeCustomVoiceId,
   onSelectCustomVoice,
-  pool,
 }: DubControlsProps) {
-  const customAudioInputRef = useRef<HTMLInputElement>(null);
-  const [previewPlaying, setPreviewPlaying] = useState<string | null>(null);
-  const [audioEl, setAudioEl] = useState<HTMLAudioElement | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const [playing, setPlaying] = useState<string | null>(null);
   const [recentTargets, setRecentTargets] = useState<DubTargetLanguageCode[]>(DEFAULT_RECENT_TARGETS);
-  const [recentSources, setRecentSources] = useState<DubTargetLanguageCode[]>(DEFAULT_RECENT_SOURCES);
 
-  useEffect(() => {
-    setRecentTargets(readRecentLangs(RECENT_TARGET_STORAGE_KEY, DEFAULT_RECENT_TARGETS));
-    setRecentSources(readRecentLangs(RECENT_SOURCE_STORAGE_KEY, DEFAULT_RECENT_SOURCES));
-  }, []);
+  useEffect(() => setRecentTargets(readRecentTargets()), []);
+  useEffect(() => () => audio.current?.pause(), []);
 
   const { topTargets, otherTargets } = useMemo(() => {
-    const recentSet = new Set<DubTargetLanguageCode>(recentTargets);
-    const top = recentTargets
-      .map((code) => DUB_TARGET_LANGUAGES.find((l) => l.code === code))
-      .filter((l): l is (typeof DUB_TARGET_LANGUAGES)[number] => Boolean(l));
-    const others = DUB_TARGET_LANGUAGES.filter((l) => !recentSet.has(l.code));
-    return { topTargets: top, otherTargets: others };
+    const recent = new Set(recentTargets);
+    return {
+      topTargets: recentTargets
+        .map((code) => DUB_TARGET_LANGUAGES.find((l) => l.code === code))
+        .filter((l): l is (typeof DUB_TARGET_LANGUAGES)[number] => Boolean(l)),
+      otherTargets: DUB_TARGET_LANGUAGES.filter((l) => !recent.has(l.code)),
+    };
   }, [recentTargets]);
 
-  const { topSources, otherSources } = useMemo(() => {
-    const recentSet = new Set<DubLanguageCode>(recentSources);
-    const top = recentSources
-      .map((code) => DUB_SOURCE_LANGUAGES.find((l) => l.code === code))
-      .filter((l): l is (typeof DUB_SOURCE_LANGUAGES)[number] => Boolean(l));
-    const others = DUB_SOURCE_LANGUAGES.filter((l) => l.code !== "auto" && !recentSet.has(l.code));
-    return { topSources: top, otherSources: others };
-  }, [recentSources]);
-
-  function toggleAudioPreview(key: string, url: string) {
-    if (previewPlaying === key && audioEl) {
-      audioEl.pause();
-      setPreviewPlaying(null);
+  function play(key: string, url: string) {
+    audio.current?.pause();
+    if (playing === key) {
+      setPlaying(null);
       return;
     }
-    if (audioEl) {
-      audioEl.pause();
-    }
     const next = new Audio(url);
-    next.onended = () => setPreviewPlaying(null);
-    next.onerror = () => setPreviewPlaying(null);
-    void next.play().catch(() => setPreviewPlaying(null));
-    setAudioEl(next);
-    setPreviewPlaying(key);
+    next.onended = () => setPlaying(null);
+    next.onerror = () => setPlaying(null);
+    void next.play().catch(() => setPlaying(null));
+    audio.current = next;
+    setPlaying(key);
   }
 
-  const targetMeta = DUB_TARGET_LANGUAGES.find((l) => l.code === settings.targetLanguage);
-  const readyStudios = pool?.readyCount ?? 0;
-  const bootingStudios = pool?.bootingCount ?? 0;
+  const tab: VoiceTab = activeCustomVoiceId ? "mine" : settings.voiceMode === "preset" ? "studio" : "original";
   const usingUpload = settings.cloneSource === "custom_upload";
+  const tabs = [
+    { value: "original" as const, label: "Original" },
+    ...(savedCustomVoices.length > 0 ? [{ value: "mine" as const, label: "My voices" }] : []),
+    { value: "studio" as const, label: "Studio" },
+  ];
+  const pickTab = (next: VoiceTab) => {
+    if (next === "original") {
+      onSelectCustomVoice(null);
+      onChange({ voiceMode: "clone", cloneSource: customUploadRef ? "custom_upload" : "auto_vad" });
+    } else if (next === "mine") {
+      const first = savedCustomVoices[0];
+      if (!first) return;
+      onSelectCustomVoice(first.id);
+      onChange({ voiceMode: "clone", cloneSource: "saved_voice" });
+    } else {
+      onSelectCustomVoice(null);
+      onChange({ voiceMode: "preset" });
+    }
+  };
+  const style = DUB_TONES.find((tone) => tone.value === settings.tone);
+  const studioVoice = VOICES.find((v) => v.id === settings.voiceId);
+  const savedVoice = savedCustomVoices.find((v) => v.id === activeCustomVoiceId);
 
   return (
-    <StudioRail
-      sticky
-      label="Dubbing settings"
-      className="lg:col-start-2 lg:row-span-2 lg:row-start-1"
-      action={action}
-    >
+    <StudioRail sticky label="Dubbing settings" className="lg:col-start-2 lg:row-span-2 lg:row-start-1" action={action}>
       <input
-        ref={customAudioInputRef}
+        ref={fileInput}
         type="file"
         accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.webm"
         tabIndex={-1}
@@ -169,320 +293,171 @@ export function DubControls({
         className="sr-only"
       />
 
-      <div className="space-y-7 pb-7">
-        <Field label="Language" hint={targetMeta?.nativeName}>
-          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2">
-            <div>
-              <label htmlFor="dub-source-lang" className="block text-[13px] text-muted">
-                Spoken in
-              </label>
-              <select
-                id="dub-source-lang"
-                value={settings.sourceLanguage}
-                onChange={(e) => {
-                  const val = e.target.value as DubLanguageCode;
-                  if (val !== "auto") {
-                    setRecentSources((cur) => recordRecentLang(RECENT_SOURCE_STORAGE_KEY, val, cur));
-                  }
-                  onChange({ sourceLanguage: val });
-                }}
-                className="fb-input mt-1.5 cursor-pointer !pl-3"
-              >
-                <option value="auto">Auto-detect</option>
-                <optgroup label="Recently used">
-                  {topSources.map((lang) => (
-                    <option key={lang.code} value={lang.code}>
-                      {lang.label}
-                    </option>
-                  ))}
-                </optgroup>
-                <optgroup label="All languages">
-                  {otherSources.map((lang) => (
-                    <option key={lang.code} value={lang.code}>
-                      {lang.label}
-                    </option>
-                  ))}
-                </optgroup>
-              </select>
-            </div>
+      <Step n={1} title="Languages">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+          <select
+            aria-label="Spoken in"
+            value={settings.sourceLanguage}
+            onChange={(e) => onChange({ sourceLanguage: e.target.value as DubLanguageCode })}
+            className="fb-input cursor-pointer !h-11 !pl-3 text-[14px]"
+          >
+            <option value="auto">Detect it</option>
+            {DUB_SOURCE_LANGUAGES.filter((l) => l.code !== "auto").map((lang) => (
+              <option key={lang.code} value={lang.code}>
+                {lang.label}
+              </option>
+            ))}
+          </select>
+          <ArrowRight size={16} className="text-accent-deep" aria-hidden />
+          <select
+            aria-label="Dub into"
+            value={settings.targetLanguage}
+            onChange={(e) => {
+              const val = e.target.value as DubTargetLanguageCode;
+              const next = [val, ...recentTargets.filter((c) => c !== val)].slice(0, 3);
+              setRecentTargets(next);
+              try {
+                window.localStorage.setItem(RECENT_TARGET_STORAGE_KEY, JSON.stringify(next));
+              } catch {
+                // The list is only a convenience.
+              }
+              onChange({ targetLanguage: val });
+            }}
+            className="fb-input cursor-pointer !h-11 !pl-3 text-[14px]"
+          >
+            <optgroup label="Recent">
+              {topTargets.map((lang) => (
+                <option key={lang.code} value={lang.code} disabled={lang.indexttsSupported === false}>
+                  {lang.label}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="All languages">
+              {otherTargets.map((lang) => (
+                <option key={lang.code} value={lang.code} disabled={lang.indexttsSupported === false}>
+                  {lang.label}
+                </option>
+              ))}
+            </optgroup>
+          </select>
+        </div>
+      </Step>
 
-            <ArrowRight size={17} className="mb-[14px] text-accent-deep" aria-hidden />
+      <Step
+        n={2}
+        title="Voice"
+        aside={tab === "studio" ? studioVoice?.name : tab === "mine" ? savedVoice?.name : "Speaker's own voice"}
+      >
+        <Tabs label="Voice" options={tabs} value={tab} onChange={(value) => pickTab(value)} />
 
-            <div>
-              <label htmlFor="dub-target-lang" className="block text-[13px] text-muted">
-                Dub into
-              </label>
-              <select
-                id="dub-target-lang"
-                value={settings.targetLanguage}
-                onChange={(e) => {
-                  const val = e.target.value as DubTargetLanguageCode;
-                  setRecentTargets((cur) => recordRecentLang(RECENT_TARGET_STORAGE_KEY, val, cur));
-                  onChange({ targetLanguage: val });
-                }}
-                className="fb-input mt-1.5 cursor-pointer !pl-3"
-              >
-                <optgroup label="Recently used">
-                  {topTargets.map((lang) => (
-                    <option
-                      key={lang.code}
-                      value={lang.code}
-                      disabled={lang.indexttsSupported === false}
-                    >
-                      {lang.label}
-                      {lang.indexttsSupported === false ? " (Coming soon)" : ""}
-                    </option>
-                  ))}
-                </optgroup>
-                <optgroup label="All languages">
-                  {otherTargets.map((lang) => (
-                    <option
-                      key={lang.code}
-                      value={lang.code}
-                      disabled={lang.indexttsSupported === false}
-                    >
-                      {lang.label}
-                      {lang.indexttsSupported === false ? " (Coming soon)" : ""}
-                    </option>
-                  ))}
-                </optgroup>
-              </select>
-            </div>
-          </div>
-        </Field>
-
-        <Field label="Voice">
-          <div className="space-y-2">
-            <OptionCard
-              active={settings.voiceMode === "clone"}
-              title="Match original speaker"
-              detail="Clones the voice from your file or a sample."
-              onClick={() => {
-                onSelectCustomVoice(null);
-                onChange({ voiceMode: "clone", cloneSource: customUploadRef ? "custom_upload" : "auto_vad" });
-              }}
-            />
-            <OptionCard
-              active={settings.voiceMode === "preset"}
-              title="Studio voice"
-              detail={`Pick one of ${VOICES.length} ready-made voices.`}
-              onClick={() => {
-                onSelectCustomVoice(null);
-                onChange({ voiceMode: "preset" });
-              }}
-            />
-          </div>
-
-          {settings.voiceMode === "clone" && !activeCustomVoiceId && (
-            <div className="mt-3">
-              <Segmented
-                label="Voice sample source"
-                options={CLONE_SOURCES}
-                value={usingUpload ? "upload" : "file"}
-                onChange={(value) =>
-                  onChange({ cloneSource: value === "upload" ? "custom_upload" : "auto_vad" })
+        <div className="mt-3 border border-line-strong bg-white">
+          {tab === "original" ? (
+            customUploadLoading ? (
+              <p className="flex items-center gap-2 px-3 py-3.5 text-[13.5px] text-muted" role="status">
+                <Loader2 size={15} className="animate-spin text-accent-deep" aria-hidden />
+                Preparing your recording…
+              </p>
+            ) : usingUpload && customUploadRef ? (
+              <VoiceRow
+                name={customUploadFileName || "Your recording"}
+                detail={`${customUploadRef.durationSeconds}s of clear speech`}
+                selected
+                playing={playing === "upload"}
+                onPlay={() => play("upload", customUploadRef.previewUrl)}
+                end={
+                  <ToolIcon label="Remove the recording" slot="sample-remove" className="!border-0" onClick={onClearCustomVoiceUpload}>
+                    <X size={15} aria-hidden />
+                  </ToolIcon>
                 }
               />
-
-              <div className="mt-3">
-                {usingUpload ? (
-                  customUploadLoading ? (
-                    <p className="flex items-center gap-2 text-[14px] text-muted" role="status">
-                      <Loader2 size={15} className="animate-spin text-accent-deep" aria-hidden />
-                      Preparing your voice sample…
-                    </p>
-                  ) : customUploadRef ? (
-                    <div>
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="truncate text-[14px] font-semibold">{customUploadFileName || "Voice sample"}</p>
-                          <p className="fb-num mt-0.5 text-[13px] text-muted">
-                            {customUploadRef.durationSeconds}s of clear speech
-                          </p>
-                        </div>
-                        <div className="flex shrink-0 [&>*]:-ml-px">
-                          <ToolText
-                            onClick={() => toggleAudioPreview("custom-upload-ref", customUploadRef.previewUrl)}
-                            icon={
-                              previewPlaying === "custom-upload-ref" ? (
-                                <Pause size={13} aria-hidden />
-                              ) : (
-                                <Play size={13} aria-hidden />
-                              )
-                            }
-                          >
-                            {previewPlaying === "custom-upload-ref" ? "Stop" : "Listen"}
-                          </ToolText>
-                          <ToolIcon label="Remove voice sample" slot="sample-remove" onClick={onClearCustomVoiceUpload}>
-                            <X size={15} aria-hidden />
-                          </ToolIcon>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => customAudioInputRef.current?.click()}
-                        className="mt-2 text-[13.5px] font-semibold text-accent-deep hover:underline"
-                      >
-                        Replace sample
-                      </button>
-                    </div>
-                  ) : (
-                    <div>
-                      <button
-                        type="button"
-                        onClick={() => customAudioInputRef.current?.click()}
-                        className="fb-hatch inline-flex h-12 w-full items-center justify-center gap-2.5 border border-dashed border-line-strong text-[13px] font-semibold uppercase transition-colors hover:border-ink hover:bg-ink hover:text-white"
-                      >
-                        <Upload size={14} aria-hidden />
-                        Choose a voice sample
-                      </button>
-                      <RailHint>5 to 60 seconds of clear speech. WAV, MP3 or M4A.</RailHint>
-                    </div>
-                  )
-                ) : speakerRef ? (
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="fb-num min-w-0 text-[14px] font-semibold">
-                        {formatTime(speakerRef.startSec, true)} – {formatTime(speakerRef.endSec, true)}
-                        <span className="ml-1.5 font-normal text-muted">{speakerRef.durationSeconds}s sample</span>
-                      </p>
-                      <ToolText
-                        onClick={() => toggleAudioPreview("clone-ref", speakerRef.previewUrl)}
-                        icon={
-                          previewPlaying === "clone-ref" ? <Pause size={13} aria-hidden /> : <Play size={13} aria-hidden />
-                        }
-                      >
-                        {previewPlaying === "clone-ref" ? "Stop" : "Listen"}
-                      </ToolText>
-                    </div>
-                    {speakerRef.text && (
-                      <p className="mt-2 line-clamp-2 text-[13px] leading-snug text-muted">
-                        “{speakerRef.text}”
-                      </p>
-                    )}
-                  </div>
-                ) : (
-                  <p className="text-[13px] leading-snug text-muted">
-                    About 20 seconds of the clearest speech in your file becomes the voice sample.
-                  </p>
-                )}
-              </div>
+            ) : speakerRef ? (
+              <VoiceRow
+                name="From your file"
+                detail={`${formatTime(speakerRef.startSec, true)} – ${formatTime(speakerRef.endSec, true)} · ${speakerRef.durationSeconds}s`}
+                selected
+                playing={playing === "file"}
+                onPlay={() => play("file", speakerRef.previewUrl)}
+              />
+            ) : (
+              <p className="px-3 py-3.5 text-[13.5px] leading-snug text-muted">
+                The clearest 20 seconds of speech in your file become the voice.
+              </p>
+            )
+          ) : tab === "mine" ? (
+            savedCustomVoices.map((voice) => (
+              <VoiceRow
+                key={voice.id}
+                name={voice.name}
+                detail={voice.durationSeconds ? `Cloned · ${voice.durationSeconds.toFixed(1)}s sample` : "Cloned voice"}
+                selected={voice.id === activeCustomVoiceId}
+                playing={playing === voice.id}
+                onPlay={() => play(voice.id, savedVoiceSampleUrl(voice))}
+                onPick={() => {
+                  onSelectCustomVoice(voice.id);
+                  onChange({ voiceMode: "clone", cloneSource: "saved_voice" });
+                }}
+              />
+            ))
+          ) : (
+            <div className="studio-main max-h-[clamp(200px,32vh,340px)] overflow-y-auto">
+              {VOICES.map((voice) => (
+                <VoiceRow
+                  key={voice.id}
+                  name={voice.name}
+                  detail={voice.descriptor}
+                  selected={settings.voiceId === voice.id}
+                  playing={playing === `preset-${voice.id}`}
+                  onPlay={() => play(`preset-${voice.id}`, `/api/audio/tts/voices/${voice.id}/sample`)}
+                  onPick={() => onChange({ voiceId: voice.id as VoiceId })}
+                />
+              ))}
             </div>
           )}
+        </div>
 
-          {settings.voiceMode === "preset" && !activeCustomVoiceId && (
-            <div className="studio-main mt-3 max-h-[clamp(212px,34vh,360px)] overflow-y-auto border border-line-strong bg-white">
-              {VOICES.map((v) => {
-                const selected = settings.voiceId === v.id;
-                const previewKey = `preset-${v.id}`;
-                const hearing = previewPlaying === previewKey;
-                return (
-                  <div
-                    key={v.id}
-                    className={`flex items-center border-b border-line pl-3 transition-colors last:border-b-0 ${
-                      selected ? "bg-ink text-white" : "hover:bg-hover"
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      data-sound="none"
-                      aria-label={hearing ? `Stop ${v.name}` : `Preview ${v.name}`}
-                      data-playing={hearing || undefined}
-                      onClick={() => toggleAudioPreview(previewKey, `/api/audio/tts/voices/${v.id}/sample`)}
-                      className="fb-play fb-play-sm h-8 w-8 shrink-0"
-                    >
-                      {hearing ? (
-                        <svg aria-hidden width="10" height="10" viewBox="0 0 10 10" fill="currentColor">
-                          <path d="M1 1h8v8H1z" />
-                        </svg>
-                      ) : (
-                        <svg aria-hidden width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
-                          <path d="M3 .8 11 6l-8 5.2z" />
-                        </svg>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() => onChange({ voiceId: v.id as VoiceId })}
-                      className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-3.5 pr-3 text-left"
-                    >
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[14px] font-semibold">{v.name}</span>
-                        <span className={`block truncate text-[13px] ${selected ? "text-white/60" : "text-muted"}`}>
-                          {v.descriptor}
-                        </span>
-                      </span>
-                      <RailMark on={selected} />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+        {tab === "original" && !customUploadLoading ? (
+          <button
+            type="button"
+            onClick={() =>
+              usingUpload ? onChange({ cloneSource: "auto_vad" }) : fileInput.current?.click()
+            }
+            className="mt-2.5 text-[13px] font-semibold text-accent-deep hover:underline"
+          >
+            {usingUpload ? "Use the voice from the file instead" : "Use a recording of my own instead"}
+          </button>
+        ) : null}
+      </Step>
 
-          {savedCustomVoices.length > 0 && (
-            <div className="mt-3">
-              <p className="text-[13px] text-muted">Your saved voices</p>
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {savedCustomVoices.map((cv) => {
-                  const active = activeCustomVoiceId === cv.id;
-                  return (
-                    <button
-                      key={cv.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => {
-                        if (active) {
-                          onSelectCustomVoice(null);
-                          onChange({ cloneSource: "auto_vad" });
-                        } else {
-                          onSelectCustomVoice(cv.id);
-                          onChange({ voiceMode: "clone", cloneSource: "saved_voice" });
-                        }
-                      }}
-                      className={`h-9 border px-3 text-[13px] font-medium transition-colors ${
-                        active
-                          ? "border-ink bg-ink text-white"
-                          : "border-line-strong bg-white hover:border-ink"
-                      }`}
-                    >
-                      {cv.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </Field>
+      <Step n={3} title="Style" aside={style?.hint}>
+        <Tabs
+          label="Delivery style"
+          boxed
+          options={DUB_TONES.map((tone) => ({
+            value: tone.value as DubTone,
+            label: STYLE_NAMES[tone.value] ?? tone.label,
+            title: tone.hint,
+          }))}
+          value={settings.tone}
+          onChange={(tone) => onChange({ tone })}
+        />
+      </Step>
 
-        <Field label="Delivery">
-          <RailCards
-            label="Delivery"
-            value={settings.tone}
-            options={DUB_TONES.map((tone) => ({ value: tone.value as DubTone, label: tone.label, note: tone.hint }))}
-            onChange={(tone) => onChange({ tone })}
-          />
-        </Field>
-
-      </div>
-
-      <div className="-mx-4 border-t border-line px-4 sm:-mx-5 sm:px-5">
+      <div className="-mx-4 sm:-mx-5">
+        <div className="px-4 sm:px-5">
           <RailSection
             icon={SlidersHorizontal}
-            title="Sound mix and timing"
-            aside={settings.keepBackground ? "Background on" : "Voice only"}
+            title="More options"
+            aside={settings.keepBackground ? "Background kept" : "Voice only"}
             defaultOpen={false}
           >
             <div className="space-y-4">
               <PaidToggle
                 title="Keep background sound"
-                description="Music and room tone stay under the new voice."
+                description="Music and room sound stay under the new voice."
                 checked={settings.keepBackground}
                 onChange={(checked) => onChange({ keepBackground: checked })}
               />
-
-              {settings.keepBackground && (
+              {settings.keepBackground ? (
                 <PaidSlider
                   label="Background level"
                   value={Math.round(settings.backgroundLevel * 100)}
@@ -494,28 +469,17 @@ export function DubControls({
                   right="Audible"
                   onChange={(v) => onChange({ backgroundLevel: v / 100 })}
                 />
-              )}
-
+              ) : null}
               <PaidToggle
                 title="Match original timing"
-                description="Longer translated lines are fitted into their original time slots."
+                description="Longer lines are fitted into their original time slots."
                 checked={settings.syncToTimeline}
                 onChange={(checked) => onChange({ syncToTimeline: checked })}
               />
             </div>
           </RailSection>
         </div>
-
-      <EngineRow
-        state={readyStudios > 0 ? "ready" : bootingStudios > 0 ? "booting" : "asleep"}
-        label={
-          readyStudios > 0
-            ? "Voice server ready"
-            : bootingStudios > 0
-              ? "Voice server starting"
-              : "Voice server starts when you dub"
-        }
-      />
+      </div>
     </StudioRail>
   );
 }

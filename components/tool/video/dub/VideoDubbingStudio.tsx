@@ -1172,6 +1172,8 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                 {activeDubAudioUrl ? <audio ref={syncedAudioRef} src={activeDubAudioUrl} preload="auto" /> : null}
               </VideoDeck>
 
+              {/* The steps only matter while something is happening. */}
+              {runningJob || browserStage || transcribing || translating || submitting ? (
               <DubStepper
                 activeStep={activeStep}
                 stepsDone={stepsDone}
@@ -1180,7 +1182,36 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                 percent={stepPercent}
                 title={stepTitle}
               />
+              ) : null}
 
+              {segments.length === 0 ? (
+                <section
+                  aria-label="Script"
+                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line bg-panel px-4 py-3 sm:px-5"
+                >
+                  <p className="text-[14px] text-muted">
+                    Want to read and edit the words before dubbing? <span className="text-faint">Optional.</span>
+                  </p>
+                  <span className="flex [&>*]:-ml-px">
+                    <ToolText
+                      onClick={() => void runServerDeepgramTranscription(media)}
+                      disabled={Boolean(browserStage) || transcribing || submitting}
+                      icon={
+                        transcribing ? (
+                          <Loader2 size={14} className="animate-spin" aria-hidden />
+                        ) : (
+                          <Wand2 size={14} aria-hidden />
+                        )
+                      }
+                    >
+                      Show the script
+                    </ToolText>
+                    <ToolText onClick={() => captionInputRef.current?.click()} icon={<Captions size={14} aria-hidden />}>
+                      Import subtitles
+                    </ToolText>
+                  </span>
+                </section>
+              ) : (
               <section aria-label="Script" className="flex flex-1 flex-col bg-panel">
                 <StageBar
                   className="!bg-panel"
@@ -1254,12 +1285,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                   ) : null}
                 </StageBar>
 
-                {segments.length === 0 ? (
-                  <p className="px-4 py-5 text-[14.5px] leading-relaxed text-muted sm:px-5">
-                    Optional. Transcribe first to check and edit the translation line by line, or import subtitles
-                    you already have. Otherwise the dub does it all in one go.
-                  </p>
-                ) : (
+                {(
                   <>
                     <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-4 py-3 sm:px-5">
                       <span
@@ -1418,6 +1444,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                   </>
                 )}
               </section>
+              )}
 
               {dragging ? <DropOver label="Drop to replace" /> : null}
             </div>
