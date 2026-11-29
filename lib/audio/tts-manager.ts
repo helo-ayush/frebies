@@ -12,7 +12,7 @@ import { DEFAULT_GENERATION_TTL_MS } from "@/lib/storage/retention";
 import { loadPoolSettings, type PoolSettings, type StudioConfig } from "./modelscope-config";
 import { prepareSpeechChunks } from "./tts-text";
 import { getPresetVoiceReference, getPresetVoiceReferenceAsync } from "./voice-presets";
-import { concatWavSegments, buildWav, postProcessWav } from "./wav-utils";
+import { concatWavSegments, buildWav, ensureWavBuffer, postProcessWav } from "./wav-utils";
 
 export type StudioState = "unknown" | "sleeping" | "waking" | "booting" | "ready" | "error";
 
@@ -1375,7 +1375,7 @@ class TtsManagementCore {
               repetition_penalty: 1.2,
               max_new_tokens: maxNewTokens,
               single_chunk: text.length <= 420,
-              response_format: "wav",
+              response_format: "flac",
             }),
             signal: controller.signal,
             cache: "no-store",
@@ -1386,11 +1386,11 @@ class TtsManagementCore {
             (err as Error & { statusCode?: number }).statusCode = res.status;
             throw err;
           }
-          const wav = Buffer.from(await res.arrayBuffer());
-          if (wav.length <= 44) {
+          const rawAudio = Buffer.from(await res.arrayBuffer());
+          if (rawAudio.length <= 44) {
             throw new Error("Voice engine returned empty audio.");
           }
-          return wav;
+          return await ensureWavBuffer(rawAudio);
         } catch (err) {
           if (err instanceof Error && err.name === "AbortError") {
             const timedOut = new Error("Audio generation timed out.");

@@ -532,3 +532,76 @@ export async function postProcessWav(
   }
 }
 
+/**
+ * Decode compressed audio (FLAC/MP3/OGG/M4A) returned by GPU servers into canonical PCM_16 WAV.
+ * If the buffer is already RIFF/WAVE, returns it immediately with zero overhead.
+ */
+export async function ensureWavBuffer(buf: Buffer): Promise<Buffer> {
+  if (
+    buf.length >= 44 &&
+    buf.toString("ascii", 0, 4) === "RIFF" &&
+    buf.toString("ascii", 8, 12) === "WAVE"
+  ) {
+    return buf;
+  }
+  const ffmpeg = resolveFfmpegPath();
+  if (!ffmpeg) {
+    throw new Error("ffmpeg unavailable to decode compressed audio response.");
+  }
+  const workDir = await fsp.mkdtemp(path.join(os.tmpdir(), "frebies-dec-"));
+  const inPath = path.join(workDir, "in.bin");
+  const outPath = path.join(workDir, "out.wav");
+  try {
+    await fsp.writeFile(inPath, buf);
+    await execFileAsync(
+      ffmpeg,
+      ["-y", "-hide_banner", "-loglevel", "error", "-i", inPath, "-c:a", "pcm_s16le", outPath],
+      { timeout: 90_000 },
+    );
+    return await fsp.readFile(outPath);
+  } finally {
+    await fsp.rm(workDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/**
+ * Compress a WAV buffer to lossless FLAC (~2.5x smaller) or 256k MP3 (~6-10x smaller)
+ * for fast cross-region transfer to GPU studios. Falls back to original WAV if ffmpeg is missing.
+ */
+export async function compressWavForTransport(
+  wavBuf: Buffer,
+  mode: "flac" | "mp3" = "mp3",
+  bitrateKbps = 256,
+): Promise<{ buffer: Buffer; mimeType: string; ext: string }> {
+  const ffmpeg = resolveFfmpegPath();
+  if (!ffmpeg) {
+    return { buffer: wavBuf, mimeType: "audio/wav", ext: "wav" };
+  }
+  const workDir = await fsp.mkdtemp(path.join(os.tmpdir(), "frebies-tx-"));
+  const inPath = path.join(workDir, "in.wav");
+  const ext = mode === "flac" ? "flac" : "mp3";
+  const outPath = path.join(workDir, `out.${ext}`);
+  try {
+    await fsp.writeFile(inPath, wavBuf);
+    const args =
+      mode === "flac"
+        ? ["-y", "-hide_banner", "-loglevel", "error", "-i", inPath, "-c:a", "flac", "-compression_level", "3", outPath]
+        : ["-y", "-hide_banner", "-loglevel", "error", "-i", inPath, "-c:a", "libmp3lame", "-b:a", `${bitrateKbps}k`, outPath];
+    await execFileAsync(ffmpeg, args, { timeout: 90_000 });
+    const out = await fsp.readFile(outPath);
+    if (out.length > 256 && out.length < wavBuf.length) {
+      return {
+        buffer: out,
+        mimeType: mode === "flac" ? "audio/flac" : "audio/mpeg",
+        ext,
+      };
+    }
+    return { buffer: wavBuf, mimeType: "audio/wav", ext: "wav" };
+  } catch {
+    return { buffer: wavBuf, mimeType: "audio/wav", ext: "wav" };
+  } finally {
+    await fsp.rm(workDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+

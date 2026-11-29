@@ -1,3 +1,4 @@
+import { ensureWavBuffer } from "@/lib/audio/wav-utils";
 import type { DubTargetLanguageCode } from "./dub-types";
 
 const DEFAULT_INDEXTTS_STUDIO = "helo-ayush/AudioEngine";
@@ -213,7 +214,7 @@ async function callIndexTtsSynthesize(
     ...(typeof task.topP === "number" ? { top_p: task.topP } : {}),
     ...(typeof task.repetitionPenalty === "number" ? { repetition_penalty: task.repetitionPenalty } : {}),
     ...(typeof task.maxNewTokens === "number" ? { max_new_tokens: task.maxNewTokens } : {}),
-    response_format: "wav",
+    response_format: "flac",
   });
 
   let lastErr: Error | null = null;
@@ -231,9 +232,9 @@ async function callIndexTtsSynthesize(
 
       if (res.ok) {
         const arr = await res.arrayBuffer();
-        const wav = Buffer.from(arr);
-        if (wav.length > 44) return wav;
-        throw new Error("AudioEngine returned empty WAV output.");
+        const raw = Buffer.from(arr);
+        if (raw.length > 44) return await ensureWavBuffer(raw);
+        throw new Error("AudioEngine returned empty audio output.");
       }
 
       const detail = await res.text().catch(() => "");
@@ -269,28 +270,91 @@ export async function synthesizeWithIndexTtsPool(options: {
   await registerIndexTtsSpeakers(options.speakersToRegister);
 
   const wavs: (Buffer | null)[] = new Array(options.tasks.length).fill(null);
-  let nextIdx = 0;
   let done = 0;
 
-  const runWorker = async () => {
-    while (true) {
-      const idx = nextIdx;
-      if (idx >= options.tasks.length) break;
-      nextIdx += 1;
-
-      const wav = await callIndexTtsSynthesize(options.tasks[idx], options.lang);
-      wavs[idx] = wav;
-      done += 1;
-      options.onProgress?.(done, options.tasks.length, studioLabel);
-      options.onStageLabel?.(
-        `Synthesizing on ${studioLabel} (${done}/${options.tasks.length} segments ready)...`,
-      );
-    }
+  // Fast batched path: send up to 6 segments per HTTP request to /v1/drama3/synthesize-batch
+  // returning lossless FLAC (~2.5x smaller wire transfer & 6x fewer cross-continent round-trips)
+  const BATCH_SIZE = 6;
+  const baseUrl = getIndexTtsBaseUrl();
+  const headers = {
+    "Content-Type": "application/json",
+    ...buildAuthHeaders(),
   };
 
-  await Promise.all(
-    Array.from({ length: Math.min(workers, options.tasks.length) }, () => runWorker()),
-  );
+  let batchEndpointAvailable = options.tasks.length > 1;
+  let cursor = 0;
+
+  while (cursor < options.tasks.length) {
+    if (batchEndpointAvailable && options.tasks.length - cursor >= 2) {
+      const slice = options.tasks.slice(cursor, cursor + BATCH_SIZE);
+      const batchController = new AbortController();
+      const batchTimer = setTimeout(() => batchController.abort(), 240_000);
+      try {
+        const res = await fetch(`${baseUrl}/v1/drama3/synthesize-batch`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            output_format: "flac",
+            items: slice.map((t, offset) => ({
+              id: String(cursor + offset),
+              text: t.text,
+              speaker_id: t.speakerId,
+              temperature: t.temperature ?? 0.72,
+              top_p: t.topP ?? 0.75,
+              repetition_penalty: t.repetitionPenalty ?? 1.2,
+              max_new_tokens: t.maxNewTokens ?? 1024,
+              single_chunk: true,
+            })),
+          }),
+          signal: batchController.signal,
+          cache: "no-store",
+        });
+
+        if (res.ok) {
+          const data = (await res.json()) as {
+            results?: Array<{ id: string; ok: boolean; audio_base64?: string; error?: string }>;
+          };
+          if (Array.isArray(data.results) && data.results.length === slice.length) {
+            const decoded = await Promise.all(
+              data.results.map(async (entry, offset) => {
+                if (entry.ok && entry.audio_base64) {
+                  return await ensureWavBuffer(Buffer.from(entry.audio_base64, "base64"));
+                }
+                // Retry single failed item individually
+                return await callIndexTtsSynthesize(slice[offset], options.lang);
+              }),
+            );
+            for (let i = 0; i < decoded.length; i += 1) {
+              wavs[cursor + i] = decoded[i];
+            }
+            done += decoded.length;
+            cursor += slice.length;
+            options.onProgress?.(done, options.tasks.length, studioLabel);
+            options.onStageLabel?.(
+              `Synthesizing on ${studioLabel} (${done}/${options.tasks.length} segments ready)...`,
+            );
+            continue;
+          }
+        } else if (res.status === 404 || res.status === 405) {
+          batchEndpointAvailable = false;
+        }
+      } catch {
+        // Fall back to single-segment requests below for this slice
+      } finally {
+        clearTimeout(batchTimer);
+      }
+    }
+
+    const idx = cursor;
+    cursor += 1;
+    const wav = await callIndexTtsSynthesize(options.tasks[idx], options.lang);
+    wavs[idx] = wav;
+    done += 1;
+    options.onProgress?.(done, options.tasks.length, studioLabel);
+    options.onStageLabel?.(
+      `Synthesizing on ${studioLabel} (${done}/${options.tasks.length} segments ready)...`,
+    );
+  }
 
   return {
     wavs: wavs.map((w, i) => {

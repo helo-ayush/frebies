@@ -39,7 +39,7 @@ const execFileAsync = promisify(execFile);
 
 export const UPSCALE_TOOL_SLUG = "image/upscaler";
 export const UPSCALE_SOURCE_TOOL_SLUG = "image/upscaler-source";
-const UPSCALE_MANAGER_REVISION = 2;
+const UPSCALE_MANAGER_REVISION = 3;
 
 export type CreateUpscaleJobInput = {
   ownerId: string;
@@ -675,45 +675,65 @@ class UpscaleManagerCore {
 
       const targetResolution =
         job.input.targetPreset !== "exact" ? job.input.targetPreset : null;
+      const authHeaders = buildGpuStudioAuthHeaders();
 
-      const payload = JSON.stringify({
-        image_base64: gpuInputBuffer.toString("base64"),
-        model: job.input.engineModel,
-        scale: job.input.factor,
-        target_resolution: targetResolution,
-        response_format: "b64_json",
-      });
-
-      type GpuUpscaleApiResponse = {
-        status?: string;
-        model?: string;
-        precision?: string;
-        width?: number;
-        height?: number;
-        original_resolution?: string;
-        time_taken_ms?: number;
-        image_base64?: string;
-        detail?: string;
-      };
-      let rawResText = "";
-      let parsed: GpuUpscaleApiResponse | null = null;
-      let ok = false;
+      // Fast binary path: multipart upload to /upscale/upload -> raw binary output in requested format
+      // with fast GPU-host denoise/sharpen/encoding. Eliminates +33% base64 bloat in both directions
+      // AND skips the slow 2-vCPU ffmpeg PNG-6 pass on Compiler2!
+      let rawOutputBuffer: Buffer | null = null;
+      let serverPostProcessed = false;
+      let serverMimeType = mimeForFormat(job.input.format);
 
       for (let attempt = 1; attempt <= 2; attempt += 1) {
-        const resObj = await withGpuStudioLock(
+        const binRes = await withGpuStudioLock(
           async () => {
             const controller = new AbortController();
             const timer = setTimeout(() => controller.abort(), 180_000);
             try {
-              const res = await fetch(`${baseUrl}/upscale`, {
+              const form = new FormData();
+              form.append(
+                "file",
+                new Blob([new Uint8Array(gpuInputBuffer)], {
+                  type: job.input.sourceMimeType || "image/jpeg",
+                }),
+                job.input.sourceFileName || "image.jpg",
+              );
+              form.append("model", job.input.engineModel);
+              form.append("scale", String(job.input.factor));
+              if (targetResolution) form.append("target_resolution", targetResolution);
+              form.append("output_format", job.input.format);
+              form.append("quality", String(job.input.quality));
+              form.append("denoise", String(job.input.denoise));
+              form.append("sharpen", String(job.input.sharpen));
+
+              const res = await fetch(`${baseUrl}/upscale/upload`, {
                 method: "POST",
-                headers,
-                body: payload,
+                headers: authHeaders,
+                body: form,
                 cache: "no-store",
                 signal: controller.signal,
               });
+              if (res.ok) {
+                const buf = Buffer.from(await res.arrayBuffer());
+                return {
+                  status: res.status,
+                  ok: true,
+                  buf,
+                  text: "",
+                  headers: {
+                    contentType: res.headers.get("content-type") || "",
+                    origW: res.headers.get("x-original-width") || "",
+                    origH: res.headers.get("x-original-height") || "",
+                    width: res.headers.get("x-upscale-width") || "",
+                    height: res.headers.get("x-upscale-height") || "",
+                    precision: res.headers.get("x-upscale-precision") || "",
+                    timeMs: res.headers.get("x-time-taken-ms") || "",
+                    postprocessed: res.headers.get("x-upscale-postprocessed") || "",
+                  },
+                };
+              }
               const text = await res.text().catch(() => "");
-              return { status: res.status, ok: res.ok, text };
+              return { status: res.status, ok: false, buf: Buffer.alloc(0), text, headers: null };
             } finally {
               clearTimeout(timer);
             }
@@ -722,51 +742,139 @@ class UpscaleManagerCore {
             job.stageLabel = `Waiting in line (#${pos})...`;
           },
         );
-        rawResText = resObj.text;
-        try {
-          parsed = rawResText ? (JSON.parse(rawResText) as GpuUpscaleApiResponse) : null;
-        } catch {
-          parsed = null;
-        }
-        if (resObj.ok && parsed?.status === "success" && parsed.image_base64) {
-          ok = true;
+
+        if (binRes.ok && binRes.buf.length > 128) {
+          rawOutputBuffer = binRes.buf;
+          if (binRes.headers) {
+            const ow = Number.parseInt(binRes.headers.origW, 10);
+            const oh = Number.parseInt(binRes.headers.origH, 10);
+            const w = Number.parseInt(binRes.headers.width, 10);
+            const h = Number.parseInt(binRes.headers.height, 10);
+            const ms = Number.parseInt(binRes.headers.timeMs, 10);
+            if (Number.isFinite(ow) && ow > 0) job.originalWidth = ow;
+            if (Number.isFinite(oh) && oh > 0) job.originalHeight = oh;
+            if (Number.isFinite(w) && w > 0) job.width = w;
+            if (Number.isFinite(h) && h > 0) job.height = h;
+            if (binRes.headers.precision) job.precision = binRes.headers.precision;
+            if (Number.isFinite(ms) && ms >= 0) job.timeTakenMs = ms;
+            if (binRes.headers.contentType.startsWith("image/")) {
+              serverMimeType = binRes.headers.contentType.split(";")[0].trim();
+            }
+            serverPostProcessed = binRes.headers.postprocessed === "1";
+          }
           break;
         }
-        if ((resObj.status === 502 || resObj.status === 503 || resObj.status === 504) && attempt === 1) {
+
+        if (binRes.status === 404 || binRes.status === 405) {
+          // Older GPU studio revision without /upscale/upload — fall back to JSON /upscale below
+          break;
+        }
+        if ((binRes.status === 502 || binRes.status === 503 || binRes.status === 504) && attempt === 1) {
           await ensureGpuStudioReady(120_000, { requireProUpscaler: isPro });
           continue;
         }
-        throw new Error(parsed?.detail || `GPU Upscaler error (HTTP ${resObj.status})`);
+        throw new Error(`GPU Upscaler error (HTTP ${binRes.status}): ${binRes.text.slice(0, 180)}`);
       }
 
-      if (!ok || !parsed?.image_base64) {
-        throw new Error(parsed?.detail || "Upscaler returned no output image.");
-      }
+      if (!rawOutputBuffer) {
+        const payload = JSON.stringify({
+          image_base64: gpuInputBuffer.toString("base64"),
+          model: job.input.engineModel,
+          scale: job.input.factor,
+          target_resolution: targetResolution,
+          output_format: job.input.format,
+          quality: job.input.quality,
+          denoise: job.input.denoise,
+          sharpen: job.input.sharpen,
+          response_format: "b64_json",
+        });
 
-      const rawOutputBuffer = Buffer.from(parsed.image_base64, "base64");
-      if (parsed.original_resolution && parsed.original_resolution.includes("x")) {
-        const [ow, oh] = parsed.original_resolution.split("x").map((n) => Number.parseInt(n, 10));
-        if (Number.isFinite(ow) && ow > 0) job.originalWidth = ow;
-        if (Number.isFinite(oh) && oh > 0) job.originalHeight = oh;
+        type GpuUpscaleApiResponse = {
+          status?: string;
+          model?: string;
+          precision?: string;
+          width?: number;
+          height?: number;
+          original_resolution?: string;
+          time_taken_ms?: number;
+          image_base64?: string;
+          detail?: string;
+        };
+        let rawResText = "";
+        let parsed: GpuUpscaleApiResponse | null = null;
+        let ok = false;
+
+        for (let attempt = 1; attempt <= 2; attempt += 1) {
+          const resObj = await withGpuStudioLock(
+            async () => {
+              const controller = new AbortController();
+              const timer = setTimeout(() => controller.abort(), 180_000);
+              try {
+                const res = await fetch(`${baseUrl}/upscale`, {
+                  method: "POST",
+                  headers,
+                  body: payload,
+                  cache: "no-store",
+                  signal: controller.signal,
+                });
+                const text = await res.text().catch(() => "");
+                return { status: res.status, ok: res.ok, text };
+              } finally {
+                clearTimeout(timer);
+              }
+            },
+            (pos) => {
+              job.stageLabel = `Waiting in line (#${pos})...`;
+            },
+          );
+          rawResText = resObj.text;
+          try {
+            parsed = rawResText ? (JSON.parse(rawResText) as GpuUpscaleApiResponse) : null;
+          } catch {
+            parsed = null;
+          }
+          if (resObj.ok && parsed?.status === "success" && parsed.image_base64) {
+            ok = true;
+            break;
+          }
+          if ((resObj.status === 502 || resObj.status === 503 || resObj.status === 504) && attempt === 1) {
+            await ensureGpuStudioReady(120_000, { requireProUpscaler: isPro });
+            continue;
+          }
+          throw new Error(parsed?.detail || `GPU Upscaler error (HTTP ${resObj.status})`);
+        }
+
+        if (!ok || !parsed?.image_base64) {
+          throw new Error(parsed?.detail || "Upscaler returned no output image.");
+        }
+
+        rawOutputBuffer = Buffer.from(parsed.image_base64, "base64");
+        if (parsed.original_resolution && parsed.original_resolution.includes("x")) {
+          const [ow, oh] = parsed.original_resolution.split("x").map((n) => Number.parseInt(n, 10));
+          if (Number.isFinite(ow) && ow > 0) job.originalWidth = ow;
+          if (Number.isFinite(oh) && oh > 0) job.originalHeight = oh;
+        }
+        if (parsed.width) job.width = parsed.width;
+        if (parsed.height) job.height = parsed.height;
+        if (parsed.precision) job.precision = parsed.precision;
+        if (typeof parsed.time_taken_ms === "number") job.timeTakenMs = parsed.time_taken_ms;
       }
-      if (parsed.width) job.width = parsed.width;
-      if (parsed.height) job.height = parsed.height;
-      if (parsed.precision) job.precision = parsed.precision;
-      if (typeof parsed.time_taken_ms === "number") job.timeTakenMs = parsed.time_taken_ms;
 
       job.status = "post_processing";
-      job.progress = 82;
-      job.stageLabel = `Encoding ${job.input.format.toUpperCase()} & saving to 24h cloud vault...`;
+      job.progress = 88;
+      job.stageLabel = `Saving ${job.input.format.toUpperCase()}...`;
 
-      const processed = await postProcessUpscaledImage(rawOutputBuffer, {
-        format: job.input.format,
-        quality: job.input.quality,
-        denoise: job.input.denoise,
-        sharpen: job.input.sharpen,
-        transparency: job.input.transparency,
-        backgroundColor: job.input.backgroundColor,
-        metadata: job.input.metadata,
-      });
+      const processed = serverPostProcessed
+        ? { buffer: rawOutputBuffer, mimeType: serverMimeType }
+        : await postProcessUpscaledImage(rawOutputBuffer, {
+            format: job.input.format,
+            quality: job.input.quality,
+            denoise: job.input.denoise,
+            sharpen: job.input.sharpen,
+            transparency: job.input.transparency,
+            backgroundColor: job.input.backgroundColor,
+            metadata: job.input.metadata,
+          });
 
       const finalExt = processed.mimeType === "image/png"
         ? "png"
