@@ -310,6 +310,7 @@ export type VadReferenceInfo = {
 
 export type DubJobStatus =
   | "queued"
+  | "separating"
   | "waiting_for_server"
   | "transcribing"
   | "translating"

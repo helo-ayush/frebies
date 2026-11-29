@@ -178,6 +178,8 @@ export function extractVad20sCloneReference(params: {
   wavBuffer: Buffer;
   words?: DeepgramWord[];
   targetDurationSec?: number;
+  /** Words of everyone else: a sample may never span one of them, however short. */
+  others?: DeepgramWord[];
 }): ExtractedVadReference | null {
   const { wavBuffer, words = [], targetDurationSec = TARGET_CLONE_SEC } = params;
   const parsed = parseWav(wavBuffer);
@@ -208,6 +210,21 @@ export function extractVad20sCloneReference(params: {
     // 1) Try sliding word windows of ~15s-22s on the dominant speaker with tight pause tolerance
     const domWords = words.filter((w) => (w.speaker ?? 0) === dominantSpeaker);
     const searchWords = domWords.length >= 4 ? domWords : words;
+    // Another person's words, sorted: a sample stops before any of them so it holds one voice only.
+    const foreign = (params.others ?? (searchWords === domWords ? words.filter((w) => (w.speaker ?? 0) !== dominantSpeaker) : []))
+      .map((w) => ({ start: w.start, end: w.end }))
+      .sort((a, b) => a.start - b.start);
+    const hitsForeign = (from: number, to: number) => {
+      // First word of someone else that starts at or after `from`.
+      let lo = 0;
+      let hi = foreign.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (foreign[mid].start < from) lo = mid + 1;
+        else hi = mid;
+      }
+      return (lo < foreign.length && foreign[lo].start < to) || (lo > 0 && foreign[lo - 1].end > from);
+    };
 
     let bestSingleWindow: SpeechRun | null = null;
     for (let i = 0; i < searchWords.length; i += 1) {
@@ -227,6 +244,7 @@ export function extractVad20sCloneReference(params: {
 
         const span = cur.end - searchWords[i].start;
         if (maxGap > 1.35) break; // break on long silence/music break
+        if (hitsForeign(prev.end, cur.start)) break; // someone else spoke in between
         if (span > MAX_CLONE_SEC) break;
 
         if (span >= Math.min(MIN_CLONE_SEC, totalDurSec * 0.75) || j === searchWords.length - 1) {
@@ -302,7 +320,10 @@ export function extractVad20sCloneReference(params: {
     const phraseRuns: SpeechRun[] = [];
     let runStartIdx = 0;
     for (let i = 1; i <= searchWords.length; i += 1) {
-      const isBreak = i === searchWords.length || searchWords[i].start - searchWords[i - 1].end > 0.75;
+      const isBreak =
+        i === searchWords.length ||
+        searchWords[i].start - searchWords[i - 1].end > 0.75 ||
+        hitsForeign(searchWords[i - 1].end, searchWords[i].start);
       if (!isBreak) continue;
       const runWords = searchWords.slice(runStartIdx, i);
       runStartIdx = i;
@@ -502,6 +523,7 @@ export function extractMultiSpeakerCloneReferences(params: {
       wavBuffer,
       words: spkWordList,
       targetDurationSec,
+      others: words.filter((w) => (w.speaker ?? 0) !== spk),
     });
     if (extracted) {
       extracted.info.speaker = spk;
