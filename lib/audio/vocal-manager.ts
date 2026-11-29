@@ -316,6 +316,7 @@ class VocalManagerCore {
   private readonly cacheRoot = path.join(os.tmpdir(), "frebies-vocal-cache");
   private readonly jobs = new Map<string, InternalVocalJob>();
   private readonly pendingQueue: string[] = [];
+  private readonly pendingSourceUploads = new Map<string, Promise<unknown>>();
   private activeJobs = 0;
   private readonly maxConcurrent = 1;
   private initialized = false;
@@ -484,23 +485,26 @@ class VocalManagerCore {
       metadata: rawInput.metadata ?? DEFAULT_VOCAL_SETTINGS.metadata,
     };
 
-    const sourceGenId = `${id}_src`;
-    await this.store.saveArtifact({
-      id: sourceGenId,
-      toolSlug: VOCAL_SOURCE_TOOL_SLUG,
-      ownerId: normalized.ownerId,
-      fileName: normalized.sourceFileName,
-      mimeType: normalized.sourceMimeType,
-      buffer: rawInput.audioBuffer,
-      createdAt: now,
-      completedAt: now,
-      ttlMs,
-      meta: { parentVocalJobId: id },
-    });
-
     await fsp.mkdir(path.join(this.cacheRoot, "tmp"), { recursive: true });
     const tempSourceAudioPath = path.join(this.cacheRoot, "tmp", `${id}.bin`);
     await fsp.writeFile(tempSourceAudioPath, rawInput.audioBuffer);
+
+    const sourceGenId = `${id}_src`;
+    const sourceUploadPromise = this.store
+      .saveArtifact({
+        id: sourceGenId,
+        toolSlug: VOCAL_SOURCE_TOOL_SLUG,
+        ownerId: normalized.ownerId,
+        fileName: normalized.sourceFileName,
+        mimeType: normalized.sourceMimeType,
+        buffer: rawInput.audioBuffer,
+        createdAt: now,
+        completedAt: now,
+        ttlMs,
+        meta: { parentVocalJobId: id },
+      })
+      .catch(() => null);
+    this.pendingSourceUploads.set(id, sourceUploadPromise);
 
     const job: InternalVocalJob = {
       id,
@@ -608,9 +612,41 @@ class VocalManagerCore {
       const wantDirectMp3 = job.input.format === "mp3";
       const remoteFormat = wantDirectMp3 ? "mp3" : "flac";
       const canTryFastSinglePass = sourceBuffer.length <= 22 * 1024 * 1024;
+      let directVocalsTarget: Awaited<ReturnType<typeof this.store.prepareDirectUploadTarget>> = null;
+      let directInstTarget: Awaited<ReturnType<typeof this.store.prepareDirectUploadTarget>> = null;
+      let directVocalsByteLength = 0;
+      let directInstByteLength = 0;
 
       if (canTryFastSinglePass) {
         try {
+          if (wantDirectMp3) {
+            const primaryIsInstOnly = job.input.stems === "instrumental";
+            const [vTgt, iTgt] = await Promise.all([
+              returnVocals && job.vocalsGenId && job.vocalsFileName
+                ? this.store.prepareDirectUploadTarget({
+                    id: job.vocalsGenId,
+                    toolSlug: VOCAL_TOOL_SLUG,
+                    ownerId: job.ownerId,
+                    fileName: job.vocalsFileName,
+                    mimeType: "audio/mpeg",
+                    ttlMs: job.ttlMs,
+                  }).catch(() => null)
+                : Promise.resolve(null),
+              returnInstrumental && job.instrumentalGenId && job.instrumentalFileName
+                ? this.store.prepareDirectUploadTarget({
+                    id: job.instrumentalGenId,
+                    toolSlug: primaryIsInstOnly ? VOCAL_TOOL_SLUG : VOCAL_INST_TOOL_SLUG,
+                    ownerId: job.ownerId,
+                    fileName: job.instrumentalFileName,
+                    mimeType: "audio/mpeg",
+                    ttlMs: job.ttlMs,
+                  }).catch(() => null)
+                : Promise.resolve(null),
+            ]);
+            directVocalsTarget = vTgt;
+            directInstTarget = iTgt;
+          }
+
           job.status = "separating";
           job.progress = 32;
           job.stageLabel = `Separating stems with ${modelMeta.shortLabel}...`;
@@ -641,6 +677,8 @@ class VocalManagerCore {
                 form.append("compute_peaks", "true");
                 form.append("title_base", titleBase);
                 form.append("metadata", job.input.metadata ? "true" : "false");
+                if (directVocalsTarget?.putUrl) form.append("vocals_put_url", directVocalsTarget.putUrl);
+                if (directInstTarget?.putUrl) form.append("instrumental_put_url", directInstTarget.putUrl);
 
                 const res = await fetch(`${baseUrl}/separate/upload`, {
                   method: "POST",
@@ -666,11 +704,15 @@ class VocalManagerCore {
               output_format?: string;
               vocals_base64?: string | null;
               instrumental_base64?: string | null;
+              vocals_uploaded_direct?: boolean;
+              instrumental_uploaded_direct?: boolean;
+              vocals_byte_length?: number;
+              instrumental_byte_length?: number;
               vocals_peaks?: number[] | null;
               instrumental_peaks?: number[] | null;
             };
-            const hasV = !returnVocals || Boolean(payload.vocals_base64);
-            const hasI = !returnInstrumental || Boolean(payload.instrumental_base64);
+            const hasV = !returnVocals || Boolean(payload.vocals_uploaded_direct && payload.vocals_byte_length) || Boolean(payload.vocals_base64);
+            const hasI = !returnInstrumental || Boolean(payload.instrumental_uploaded_direct && payload.instrumental_byte_length) || Boolean(payload.instrumental_base64);
             if (hasV && hasI) {
               if (typeof payload.duration_sec === "number" && payload.duration_sec > 0) {
                 job.durationSec = Math.round(payload.duration_sec * 10) / 10;
@@ -680,11 +722,29 @@ class VocalManagerCore {
               job.progress = 88;
               job.stageLabel = `Saving ${job.input.format.toUpperCase()} stems...`;
 
-              const rawV = returnVocals && payload.vocals_base64 ? Buffer.from(payload.vocals_base64, "base64") : null;
-              const rawI =
-                returnInstrumental && payload.instrumental_base64
-                  ? Buffer.from(payload.instrumental_base64, "base64")
-                  : null;
+              if (payload.vocals_uploaded_direct && payload.vocals_byte_length) {
+                directVocalsByteLength = payload.vocals_byte_length;
+                vocalsOut = {
+                  buffer: Buffer.alloc(0),
+                  mimeType: "audio/mpeg",
+                  peaks: Array.isArray(payload.vocals_peaks) ? payload.vocals_peaks : [],
+                };
+              }
+              if (payload.instrumental_uploaded_direct && payload.instrumental_byte_length) {
+                directInstByteLength = payload.instrumental_byte_length;
+                instOut = {
+                  buffer: Buffer.alloc(0),
+                  mimeType: "audio/mpeg",
+                  peaks: Array.isArray(payload.instrumental_peaks) ? payload.instrumental_peaks : [],
+                };
+              }
+
+              const rawV = !payload.vocals_uploaded_direct && returnVocals && payload.vocals_base64
+                ? Buffer.from(payload.vocals_base64, "base64")
+                : null;
+              const rawI = !payload.instrumental_uploaded_direct && returnInstrumental && payload.instrumental_base64
+                ? Buffer.from(payload.instrumental_base64, "base64")
+                : null;
 
               const [finalV, finalI] = await Promise.all([
                 rawV
@@ -872,12 +932,18 @@ class VocalManagerCore {
         instOut = iEncoded;
       }
 
+      const pendingSrc = this.pendingSourceUploads.get(job.id);
+      if (pendingSrc) {
+        await pendingSrc;
+        this.pendingSourceUploads.delete(job.id);
+      }
+
       const completedAt = Date.now();
       const stageLabel = `Ready (${modelMeta.shortLabel} · ${job.input.sampleRate / 1000} kHz ${job.input.format.toUpperCase()})`;
 
-      job.vocalsByteLength = vocalsOut?.buffer.length ?? null;
+      job.vocalsByteLength = directVocalsByteLength > 0 ? directVocalsByteLength : vocalsOut?.buffer.length ?? null;
       job.vocalsPeaks = vocalsOut?.peaks ?? [];
-      job.instrumentalByteLength = instOut?.buffer.length ?? null;
+      job.instrumentalByteLength = directInstByteLength > 0 ? directInstByteLength : instOut?.buffer.length ?? null;
       job.instrumentalPeaks = instOut?.peaks ?? [];
 
       const commonMeta: VocalStoredMeta = {
@@ -912,33 +978,65 @@ class VocalManagerCore {
       const primaryFileName = primaryIsInstrumentalOnly
         ? job.instrumentalFileName!
         : job.vocalsFileName!;
+      const primaryDirectTarget = primaryIsInstrumentalOnly ? directInstTarget : directVocalsTarget;
+      const primaryDirectBytes = primaryIsInstrumentalOnly ? directInstByteLength : directVocalsByteLength;
 
       const [storedPrimary] = await Promise.all([
-        this.store.saveArtifact<VocalStoredMeta>({
-          id: job.id,
-          toolSlug: VOCAL_TOOL_SLUG,
-          ownerId: job.ownerId,
-          fileName: primaryFileName,
-          mimeType: primaryMime,
-          buffer: primaryBuffer,
-          createdAt: job.createdAt,
-          completedAt,
-          ttlMs: job.ttlMs,
-          meta: commonMeta,
-        }),
-        job.input.stems === "both" && instOut && job.instrumentalGenId && job.instrumentalFileName
-          ? this.store.saveArtifact({
-              id: job.instrumentalGenId,
-              toolSlug: VOCAL_INST_TOOL_SLUG,
+        primaryDirectBytes > 0 && primaryDirectTarget
+          ? this.store.commitDirectArtifact<VocalStoredMeta>({
+              id: job.id,
+              toolSlug: VOCAL_TOOL_SLUG,
               ownerId: job.ownerId,
-              fileName: job.instrumentalFileName,
-              mimeType: instOut.mimeType,
-              buffer: instOut.buffer,
+              fileName: primaryDirectTarget.safeFileName,
+              mimeType: primaryMime,
+              byteLength: primaryDirectBytes,
+              storageKey: primaryDirectTarget.storageKey,
+              metaKey: primaryDirectTarget.metaKey,
               createdAt: job.createdAt,
               completedAt,
               ttlMs: job.ttlMs,
-              meta: { parentVocalJobId: job.id },
+              meta: commonMeta,
             })
+          : this.store.saveArtifact<VocalStoredMeta>({
+              id: job.id,
+              toolSlug: VOCAL_TOOL_SLUG,
+              ownerId: job.ownerId,
+              fileName: primaryFileName,
+              mimeType: primaryMime,
+              buffer: primaryBuffer,
+              createdAt: job.createdAt,
+              completedAt,
+              ttlMs: job.ttlMs,
+              meta: commonMeta,
+            }),
+        job.input.stems === "both" && instOut && job.instrumentalGenId && job.instrumentalFileName
+          ? directInstByteLength > 0 && directInstTarget
+            ? this.store.commitDirectArtifact({
+                id: job.instrumentalGenId,
+                toolSlug: VOCAL_INST_TOOL_SLUG,
+                ownerId: job.ownerId,
+                fileName: directInstTarget.safeFileName,
+                mimeType: instOut.mimeType,
+                byteLength: directInstByteLength,
+                storageKey: directInstTarget.storageKey,
+                metaKey: directInstTarget.metaKey,
+                createdAt: job.createdAt,
+                completedAt,
+                ttlMs: job.ttlMs,
+                meta: { parentVocalJobId: job.id },
+              })
+            : this.store.saveArtifact({
+                id: job.instrumentalGenId,
+                toolSlug: VOCAL_INST_TOOL_SLUG,
+                ownerId: job.ownerId,
+                fileName: job.instrumentalFileName,
+                mimeType: instOut.mimeType,
+                buffer: instOut.buffer,
+                createdAt: job.createdAt,
+                completedAt,
+                ttlMs: job.ttlMs,
+                meta: { parentVocalJobId: job.id },
+              })
           : Promise.resolve(null),
       ]);
 

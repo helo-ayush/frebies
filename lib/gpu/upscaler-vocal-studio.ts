@@ -273,6 +273,16 @@ export async function ensureGpuStudioReady(
   timeoutMs = 240_000,
   options?: { requireProUpscaler?: boolean },
 ): Promise<GpuStudioStatusSnapshot> {
+  // Use recent cached "ready" snapshot (<= 45s) to skip a redundant ~2.7s cross-continent /health hop
+  if (
+    cachedSnapshot &&
+    cachedSnapshot.state === "ready" &&
+    Date.now() - lastCheckedAt < 45_000 &&
+    (!options?.requireProUpscaler || cachedSnapshot.proUpscalerReady)
+  ) {
+    return cachedSnapshot;
+  }
+
   const deadline = Date.now() + timeoutMs;
   let first = true;
 
