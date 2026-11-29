@@ -383,7 +383,7 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
   }, [fetchStatus, fetchJobs, isLoaded, isSignedIn]);
 
   useEffect(() => {
-    const intervalMs = hasActiveJobs ? 2500 : gpuStatus?.state === "booting" ? 4000 : 25000;
+    const intervalMs = hasActiveJobs ? 1000 : gpuStatus?.state === "booting" ? 4000 : 25000;
     if (!hasActiveJobs && gpuStatus?.state !== "booting" && !isSignedIn) return;
     const timer = window.setInterval(() => {
       if (isSignedIn) {

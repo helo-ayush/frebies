@@ -257,6 +257,7 @@ class UpscaleManagerCore {
   private readonly cacheRoot = path.join(os.tmpdir(), "frebies-upscale-cache");
   private readonly jobs = new Map<string, InternalUpscaleJob>();
   private readonly pendingQueue: string[] = [];
+  private readonly pendingSourceUploads = new Map<string, Promise<unknown>>();
   private activeJobs = 0;
   private readonly maxConcurrent = 1;
   private initialized = false;
@@ -527,24 +528,27 @@ class UpscaleManagerCore {
       metadata: rawInput.metadata ?? DEFAULT_UPSCALE_SETTINGS.metadata,
     };
 
-    // Persist original source image to GenerationStore so Before/After Compare and Retry survive 24h & server restarts
-    const sourceGenId = `${id}_src`;
-    await this.store.saveArtifact({
-      id: sourceGenId,
-      toolSlug: UPSCALE_SOURCE_TOOL_SLUG,
-      ownerId: normalized.ownerId,
-      fileName: normalized.sourceFileName,
-      mimeType: normalized.sourceMimeType,
-      buffer: rawInput.imageBuffer,
-      createdAt: now,
-      completedAt: now,
-      ttlMs,
-      meta: { parentUpscaleJobId: id },
-    });
-
+    // Write local temp file immediately (<5ms) and upload original source to Tigris in parallel with GPU work
     await fsp.mkdir(path.join(this.cacheRoot, "tmp"), { recursive: true });
     const tempSourceImagePath = path.join(this.cacheRoot, "tmp", `${id}.bin`);
     await fsp.writeFile(tempSourceImagePath, rawInput.imageBuffer);
+
+    const sourceGenId = `${id}_src`;
+    const sourceUploadPromise = this.store
+      .saveArtifact({
+        id: sourceGenId,
+        toolSlug: UPSCALE_SOURCE_TOOL_SLUG,
+        ownerId: normalized.ownerId,
+        fileName: normalized.sourceFileName,
+        mimeType: normalized.sourceMimeType,
+        buffer: rawInput.imageBuffer,
+        createdAt: now,
+        completedAt: now,
+        ttlMs,
+        meta: { parentUpscaleJobId: id },
+      })
+      .catch(() => null);
+    this.pendingSourceUploads.set(id, sourceUploadPromise);
 
     const job: InternalUpscaleJob = {
       id,
@@ -676,13 +680,25 @@ class UpscaleManagerCore {
       const targetResolution =
         job.input.targetPreset !== "exact" ? job.input.targetPreset : null;
       const authHeaders = buildGpuStudioAuthHeaders();
+      const targetMimeType = mimeForFormat(job.input.format);
+      const outFileName = buildOutputFileName(job.input.sourceFileName, job.input.factor, job.input.format);
+      const directTarget = await this.store
+        .prepareDirectUploadTarget({
+          id: job.id,
+          toolSlug: UPSCALE_TOOL_SLUG,
+          ownerId: job.ownerId,
+          fileName: outFileName,
+          mimeType: targetMimeType,
+          ttlMs: job.ttlMs,
+        })
+        .catch(() => null);
 
-      // Fast binary path: multipart upload to /upscale/upload -> raw binary output in requested format
-      // with fast GPU-host denoise/sharpen/encoding. Eliminates +33% base64 bloat in both directions
-      // AND skips the slow 2-vCPU ffmpeg PNG-6 pass on Compiler2!
+      // Fast binary path: multipart upload to /upscale/upload -> direct Tigris S3 PUT (or raw binary fallback)
+      // Eliminates +33% base64 bloat AND eliminates downloading/re-uploading 4K PNGs through Compiler2!
       let rawOutputBuffer: Buffer | null = null;
+      let directUploadedByteLength = 0;
       let serverPostProcessed = false;
-      let serverMimeType = mimeForFormat(job.input.format);
+      let serverMimeType = targetMimeType;
 
       for (let attempt = 1; attempt <= 2; attempt += 1) {
         const binRes = await withGpuStudioLock(
@@ -705,6 +721,9 @@ class UpscaleManagerCore {
               form.append("quality", String(job.input.quality));
               form.append("denoise", String(job.input.denoise));
               form.append("sharpen", String(job.input.sharpen));
+              if (directTarget?.putUrl) {
+                form.append("presigned_put_url", directTarget.putUrl);
+              }
 
               const res = await fetch(`${baseUrl}/upscale/upload`, {
                 method: "POST",
@@ -714,10 +733,16 @@ class UpscaleManagerCore {
                 signal: controller.signal,
               });
               if (res.ok) {
+                const ct = (res.headers.get("content-type") || "").toLowerCase();
+                if (ct.includes("application/json")) {
+                  const text = await res.text();
+                  return { status: res.status, ok: true, isJson: true, buf: Buffer.alloc(0), text, headers: null };
+                }
                 const buf = Buffer.from(await res.arrayBuffer());
                 return {
                   status: res.status,
                   ok: true,
+                  isJson: false,
                   buf,
                   text: "",
                   headers: {
@@ -733,7 +758,7 @@ class UpscaleManagerCore {
                 };
               }
               const text = await res.text().catch(() => "");
-              return { status: res.status, ok: false, buf: Buffer.alloc(0), text, headers: null };
+              return { status: res.status, ok: false, isJson: false, buf: Buffer.alloc(0), text, headers: null };
             } finally {
               clearTimeout(timer);
             }
@@ -742,6 +767,32 @@ class UpscaleManagerCore {
             job.stageLabel = `Waiting in line (#${pos})...`;
           },
         );
+
+        if (binRes.ok && binRes.isJson && binRes.text) {
+          const j = JSON.parse(binRes.text) as {
+            uploaded_direct?: boolean;
+            orig_w?: number;
+            orig_h?: number;
+            width?: number;
+            height?: number;
+            precision?: string;
+            mime_type?: string;
+            byte_length?: number;
+            time_taken_ms?: number;
+          };
+          if (j.uploaded_direct && j.byte_length && j.byte_length > 128) {
+            if (j.orig_w && j.orig_w > 0) job.originalWidth = j.orig_w;
+            if (j.orig_h && j.orig_h > 0) job.originalHeight = j.orig_h;
+            if (j.width && j.width > 0) job.width = j.width;
+            if (j.height && j.height > 0) job.height = j.height;
+            if (j.precision) job.precision = j.precision;
+            if (typeof j.time_taken_ms === "number") job.timeTakenMs = j.time_taken_ms;
+            if (j.mime_type) serverMimeType = j.mime_type;
+            directUploadedByteLength = j.byte_length;
+            serverPostProcessed = true;
+            break;
+          }
+        }
 
         if (binRes.ok && binRes.buf.length > 128) {
           rawOutputBuffer = binRes.buf;
@@ -776,7 +827,7 @@ class UpscaleManagerCore {
         throw new Error(`GPU Upscaler error (HTTP ${binRes.status}): ${binRes.text.slice(0, 180)}`);
       }
 
-      if (!rawOutputBuffer) {
+      if (directUploadedByteLength === 0 && !rawOutputBuffer) {
         const payload = JSON.stringify({
           image_base64: gpuInputBuffer.toString("base64"),
           model: job.input.engineModel,
@@ -864,61 +915,110 @@ class UpscaleManagerCore {
       job.progress = 88;
       job.stageLabel = `Saving ${job.input.format.toUpperCase()}...`;
 
-      const processed = serverPostProcessed
-        ? { buffer: rawOutputBuffer, mimeType: serverMimeType }
-        : await postProcessUpscaledImage(rawOutputBuffer, {
-            format: job.input.format,
-            quality: job.input.quality,
-            denoise: job.input.denoise,
-            sharpen: job.input.sharpen,
-            transparency: job.input.transparency,
-            backgroundColor: job.input.backgroundColor,
-            metadata: job.input.metadata,
-          });
-
-      const finalExt = processed.mimeType === "image/png"
-        ? "png"
-        : processed.mimeType === "image/webp"
-          ? "webp"
-          : "jpg";
-      job.fileName = buildOutputFileName(job.input.sourceFileName, job.input.factor, finalExt);
-
       const completedAt = Date.now();
       const stageLabel = `Ready (${job.width || "?"}×${job.height || "?"} · ${modelMeta.shortLabel})`;
 
-      const stored = await this.store.saveArtifact<UpscaleStoredMeta>({
-        id: job.id,
-        toolSlug: UPSCALE_TOOL_SLUG,
-        ownerId: job.ownerId,
-        fileName: job.fileName,
-        mimeType: processed.mimeType,
-        buffer: processed.buffer,
-        createdAt: job.createdAt,
-        completedAt,
-        meta: {
-          sourceGenId: job.sourceGenId,
-          sourceFileName: job.input.sourceFileName,
-          originalWidth: job.originalWidth,
-          originalHeight: job.originalHeight,
-          width: job.width,
-          height: job.height,
-          factor: job.input.factor,
-          targetPreset: job.input.targetPreset,
-          tier: job.input.tier,
-          engineModel: job.input.engineModel,
-          modelLabel: modelMeta.shortLabel,
-          precision: job.precision,
-          profile: job.input.profile,
-          format: finalExt,
-          quality: job.input.quality,
-          denoise: job.input.denoise,
-          sharpen: job.input.sharpen,
-          face: job.input.face,
-          colorFix: job.input.colorFix,
-          timeTakenMs: job.timeTakenMs,
-          stageLabel,
-        },
-      });
+      // Ensure background source upload completed before finalizing Compare/Retry metadata
+      const pendingSrc = this.pendingSourceUploads.get(job.id);
+      if (pendingSrc) {
+        await pendingSrc;
+        this.pendingSourceUploads.delete(job.id);
+      }
+
+      let stored;
+      if (directUploadedByteLength > 0 && directTarget) {
+        job.fileName = directTarget.safeFileName;
+        const finalExt = serverMimeType === "image/png" ? "png" : serverMimeType === "image/webp" ? "webp" : "jpg";
+        stored = await this.store.commitDirectArtifact<UpscaleStoredMeta>({
+          id: job.id,
+          toolSlug: UPSCALE_TOOL_SLUG,
+          ownerId: job.ownerId,
+          fileName: job.fileName,
+          mimeType: serverMimeType,
+          byteLength: directUploadedByteLength,
+          storageKey: directTarget.storageKey,
+          metaKey: directTarget.metaKey,
+          createdAt: job.createdAt,
+          completedAt,
+          ttlMs: job.ttlMs,
+          meta: {
+            sourceGenId: job.sourceGenId,
+            sourceFileName: job.input.sourceFileName,
+            originalWidth: job.originalWidth,
+            originalHeight: job.originalHeight,
+            width: job.width,
+            height: job.height,
+            factor: job.input.factor,
+            targetPreset: job.input.targetPreset,
+            tier: job.input.tier,
+            engineModel: job.input.engineModel,
+            modelLabel: modelMeta.shortLabel,
+            precision: job.precision,
+            profile: job.input.profile,
+            format: finalExt,
+            quality: job.input.quality,
+            denoise: job.input.denoise,
+            sharpen: job.input.sharpen,
+            face: job.input.face,
+            colorFix: job.input.colorFix,
+            timeTakenMs: job.timeTakenMs,
+            stageLabel,
+          },
+        });
+      } else {
+        const processed = serverPostProcessed
+          ? { buffer: rawOutputBuffer!, mimeType: serverMimeType }
+          : await postProcessUpscaledImage(rawOutputBuffer!, {
+              format: job.input.format,
+              quality: job.input.quality,
+              denoise: job.input.denoise,
+              sharpen: job.input.sharpen,
+              transparency: job.input.transparency,
+              backgroundColor: job.input.backgroundColor,
+              metadata: job.input.metadata,
+            });
+
+        const finalExt = processed.mimeType === "image/png"
+          ? "png"
+          : processed.mimeType === "image/webp"
+            ? "webp"
+            : "jpg";
+        job.fileName = buildOutputFileName(job.input.sourceFileName, job.input.factor, finalExt);
+
+        stored = await this.store.saveArtifact<UpscaleStoredMeta>({
+          id: job.id,
+          toolSlug: UPSCALE_TOOL_SLUG,
+          ownerId: job.ownerId,
+          fileName: job.fileName,
+          mimeType: processed.mimeType,
+          buffer: processed.buffer,
+          createdAt: job.createdAt,
+          completedAt,
+          meta: {
+            sourceGenId: job.sourceGenId,
+            sourceFileName: job.input.sourceFileName,
+            originalWidth: job.originalWidth,
+            originalHeight: job.originalHeight,
+            width: job.width,
+            height: job.height,
+            factor: job.input.factor,
+            targetPreset: job.input.targetPreset,
+            tier: job.input.tier,
+            engineModel: job.input.engineModel,
+            modelLabel: modelMeta.shortLabel,
+            precision: job.precision,
+            profile: job.input.profile,
+            format: finalExt,
+            quality: job.input.quality,
+            denoise: job.input.denoise,
+            sharpen: job.input.sharpen,
+            face: job.input.face,
+            colorFix: job.input.colorFix,
+            timeTakenMs: job.timeTakenMs,
+            stageLabel,
+          },
+        });
+      }
 
       job.storageProvider = stored.record.storageProvider;
       job.expiresAt = stored.record.expiresAt;

@@ -347,7 +347,7 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
   useEffect(() => {
     const shouldFastPoll =
       hasActiveJobs || gpuStatus?.state === "booting" || Boolean(jobs.length && !gpuStatus);
-    const intervalMs = hasActiveJobs ? 2500 : gpuStatus?.state === "booting" ? 4000 : 25000;
+    const intervalMs = hasActiveJobs ? 1000 : gpuStatus?.state === "booting" ? 4000 : 25000;
     if (!shouldFastPoll && !isSignedIn) return;
     const timer = window.setInterval(() => {
       if (isSignedIn) {

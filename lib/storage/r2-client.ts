@@ -264,6 +264,27 @@ export async function r2CreateSignedDownloadUrl(
   return getSignedUrl(client, command, { expiresIn });
 }
 
+export async function r2CreateSignedUploadUrl(params: {
+  key: string;
+  contentType: string;
+  cacheControl?: string;
+  expiresInSeconds?: number;
+}): Promise<string | null> {
+  const cfg = getR2Config();
+  if (!cfg.configured || !params.key) return null;
+
+  const client = getS3Client(cfg);
+  const command = new PutObjectCommand({
+    Bucket: cfg.bucketName,
+    Key: params.key,
+    ContentType: params.contentType,
+    CacheControl: params.cacheControl ?? "private, max-age=86400",
+  });
+
+  const expiresIn = Math.min(3600, Math.max(60, params.expiresInSeconds ?? 900));
+  return getSignedUrl(client, command, { expiresIn });
+}
+
 export async function r2CheckHealth(): Promise<{ ok: boolean; error?: string }> {
   const cfg = getR2Config();
   if (!cfg.configured) {

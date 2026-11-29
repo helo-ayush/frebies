@@ -6,6 +6,7 @@ import { toSafeOwnerSegment } from "@/lib/auth/owner";
 import {
   getR2Config,
   r2CreateSignedDownloadUrl,
+  r2CreateSignedUploadUrl,
   r2DeleteObjects,
   r2GetObjectBuffer,
   r2GetObjectText,
@@ -576,6 +577,150 @@ export class GenerationStore {
 
       this.records.set(record.id, record as StoredGenerationRecord);
 
+      if (evictedIds.length > 0) {
+        this.emitRemoved(evictedIds, "quota");
+      }
+
+      return { record, evictedIds, expiredIds };
+    });
+  }
+
+  /**
+   * Generate a short-lived presigned PUT URL so an external GPU studio (e.g. ModelScope)
+   * can upload a large result straight to Tigris S3 without bouncing it through Compiler2.
+   */
+  public async prepareDirectUploadTarget(params: {
+    id: string;
+    toolSlug: string;
+    ownerId: string;
+    fileName: string;
+    mimeType: string;
+    ttlMs?: number;
+  }): Promise<{ storageKey: string; metaKey: string; putUrl: string; safeFileName: string } | null> {
+    await this.ensureInitialized();
+    if (this.currentProvider() !== "r2") return null;
+
+    const ownerSeg = toSafeOwnerSegment(params.ownerId);
+    const toolSeg = sanitizeSegment(params.toolSlug.replace(/\//g, "_"), "tool");
+    const safeId = sanitizeSegment(params.id, "gen");
+    const safeFileName = sanitizeSegment(params.fileName, "output.bin");
+    const storageKey = `gen/${ownerSeg}/${toolSeg}/${safeId}/${safeFileName}`;
+    const metaKey = `meta/${safeId}.json`;
+    const ttlMs = params.ttlMs ?? resolveTtlMs();
+
+    const putUrl = await r2CreateSignedUploadUrl({
+      key: storageKey,
+      contentType: params.mimeType,
+      cacheControl: `private, max-age=${Math.max(60, Math.round(ttlMs / 1000))}`,
+      expiresInSeconds: 900,
+    });
+    if (!putUrl) return null;
+    return { storageKey, metaKey, putUrl, safeFileName };
+  }
+
+  /**
+   * Commit metadata and run FIFO quota eviction for an artifact already uploaded directly to Tigris S3.
+   */
+  public async commitDirectArtifact<TMeta = Record<string, unknown>>(input: {
+    id: string;
+    toolSlug: string;
+    ownerId: string;
+    fileName: string;
+    mimeType: string;
+    byteLength: number;
+    storageKey: string;
+    metaKey: string;
+    createdAt?: number;
+    completedAt?: number;
+    ttlMs?: number;
+    durationSeconds?: number | null;
+    meta?: TMeta;
+  }): Promise<{
+    record: StoredGenerationRecord<TMeta>;
+    evictedIds: string[];
+    expiredIds: string[];
+  }> {
+    await this.ensureInitialized();
+
+    return this.withWriteLock(async () => {
+      const now = Date.now();
+      const expiredIds = await this.pruneExpiredLocked(now);
+      const evictedIds: string[] = [];
+      const maxBytes = resolveMaxStorageBytes();
+      const ownerMaxBytes = resolveOwnerMaxStorageBytes();
+      const incomingBytes = Math.max(0, Math.round(input.byteLength));
+
+      const existingSameId = this.records.get(input.id);
+      if (existingSameId) {
+        this.records.delete(input.id);
+        await this.deleteBackendRecord(existingSameId);
+      }
+
+      if (ownerMaxBytes > 0) {
+        const ownerQueue = Array.from(this.records.values())
+          .filter((r) => r.ownerId === input.ownerId)
+          .sort((a, b) => a.createdAt - b.createdAt || a.completedAt - b.completedAt || a.id.localeCompare(b.id));
+        let ownerUsed = ownerQueue.reduce((sum, r) => sum + r.byteLength, 0);
+        const r2Batch: string[] = [];
+        for (const victim of ownerQueue) {
+          if (ownerUsed + incomingBytes <= ownerMaxBytes) break;
+          this.records.delete(victim.id);
+          ownerUsed -= victim.byteLength;
+          this.evictedCount += 1;
+          this.lastEvictedAt = now;
+          evictedIds.push(victim.id);
+          if (victim.storageProvider === "r2") r2Batch.push(victim.storageKey, victim.metaKey);
+        }
+        if (r2Batch.length > 0) await r2DeleteObjects(r2Batch).catch(() => {});
+      }
+
+      const globalQueue = Array.from(this.records.values()).sort(
+        (a, b) => a.createdAt - b.createdAt || a.completedAt - b.completedAt || a.id.localeCompare(b.id),
+      );
+      let totalUsed = this.computeTotalUsedBytes();
+      const globalR2Batch: string[] = [];
+      for (const victim of globalQueue) {
+        if (totalUsed + incomingBytes <= maxBytes) break;
+        this.records.delete(victim.id);
+        totalUsed -= victim.byteLength;
+        this.evictedCount += 1;
+        this.lastEvictedAt = now;
+        evictedIds.push(victim.id);
+        if (victim.storageProvider === "r2") globalR2Batch.push(victim.storageKey, victim.metaKey);
+      }
+      if (globalR2Batch.length > 0) await r2DeleteObjects(globalR2Batch).catch(() => {});
+
+      const ttlMs = input.ttlMs ?? resolveTtlMs();
+      const completedAt = input.completedAt ?? now;
+      const createdAt = input.createdAt ?? completedAt;
+      const expiresAt = completedAt + ttlMs;
+
+      const record: StoredGenerationRecord<TMeta> = {
+        id: input.id,
+        toolSlug: input.toolSlug,
+        ownerId: input.ownerId,
+        fileName: input.fileName,
+        mimeType: input.mimeType,
+        byteLength: incomingBytes,
+        storageProvider: "r2",
+        storageKey: input.storageKey,
+        metaKey: input.metaKey,
+        createdAt,
+        completedAt,
+        expiresAt,
+        ttlMs,
+        durationSeconds: input.durationSeconds ?? null,
+        meta: input.meta,
+      };
+
+      await r2PutObject({
+        key: input.metaKey,
+        body: JSON.stringify(record),
+        contentType: "application/json",
+        cacheControl: "private, no-store",
+      });
+
+      this.records.set(record.id, record as StoredGenerationRecord);
       if (evictedIds.length > 0) {
         this.emitRemoved(evictedIds, "quota");
       }
