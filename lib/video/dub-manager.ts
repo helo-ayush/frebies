@@ -703,19 +703,19 @@ class VideoDubManagerCore {
         const tasks: IndexTtsSegmentTask[] = activeSegments.map((seg) => {
           const cleanLine = prepareIndexTtsLine(seg) || seg.sourceText.trim();
           const sid = spkIdByNumber.get(seg.speaker ?? 0) ?? fallbackSpeakerId;
-          const emoAudioBase64 = cleanVocalsWav24k
-            ? sliceSegmentEmotionAudio(cleanVocalsWav24k, seg.startSec, seg.endSec)
-            : null;
-          const slotSec = Math.max(0.5, seg.endSec - seg.startSec);
+          const strongEmoVec =
+            Array.isArray(seg.emoVector) && seg.emoVector.length === 8 && Math.max(...seg.emoVector) >= 0.45
+              ? seg.emoVector
+              : undefined;
 
           return {
             text: cleanLine,
             speakerId: sid,
             fallbackSpeakerAudioBase64: fallbackSpeakerAudio,
-            emoAudioBase64,
-            emoAlpha: useCustom ? 0.72 : 0.6,
-            emoVector: !emoAudioBase64 ? seg.emoVector : undefined,
-            targetDurationSec: job.input.syncToTimeline && slotSec >= 0.75 ? slotSec : undefined,
+            emoAudioBase64: undefined,
+            emoAlpha: 0.35,
+            emoVector: strongEmoVec,
+            targetDurationSec: undefined,
           };
         });
 
@@ -796,7 +796,7 @@ class VideoDubManagerCore {
         rawWavs: wavs,
         totalDurationSec: job.durationSeconds,
         syncToTimeline: job.input.syncToTimeline,
-        nativeDurationSynced: dubEngine === "indextts",
+        nativeDurationSynced: false,
         voiceLabel: job.voiceLabel,
         title: `${job.input.sourceVideoName} (${getDubLanguageLabel(job.input.targetLanguage)})`,
         keepBackground: job.input.keepBackground,
