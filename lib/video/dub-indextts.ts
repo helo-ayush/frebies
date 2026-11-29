@@ -80,32 +80,46 @@ export async function ensureIndexTtsReady(
     };
   };
 
+  let healthResponded = false;
   try {
     const quick = await fetchJsonWithTimeout<Record<string, unknown>>(
       `${baseUrl}/health`,
       { method: "GET", headers },
-      8_000,
+      15_000,
     );
     const parsed = parseHealth(quick.data);
-    if (quick.ok && parsed?.ready) {
-      return parsed;
-    }
-    if (parsed) {
+    if (quick.ok && parsed) {
+      healthResponded = true;
+      if (parsed.ready) {
+        return parsed;
+      }
       onWaiting?.(studioLabel, parsed.phase);
     }
   } catch {
     // Sleeping or booting
   }
 
-  // Wake via ModelScope OpenAPI /deploy if needed
+  // Wake via ModelScope OpenAPI /deploy ONLY if studio is genuinely stopped/offline
   const [owner, repo] = studioSlug.split("/");
-  if (owner && repo && getModelScopeToken()) {
-    onWaiting?.(studioLabel, "Waking ModelScope GPU container");
-    await fetchJsonWithTimeout(
-      `${getOpenApiEndpoint()}/openapi/v1/studios/${owner}/${repo}/deploy`,
-      { method: "POST", headers },
-      15_000,
-    ).catch(() => null);
+  if (!healthResponded && owner && repo && getModelScopeToken()) {
+    const studioMeta = await fetchJsonWithTimeout<{
+      data?: { status?: string; runtime?: { status?: string } };
+    }>(`${getOpenApiEndpoint()}/openapi/v1/studios/${owner}/${repo}`, { method: "GET", headers }, 12_000).catch(
+      () => null,
+    );
+    const s1 = String(studioMeta?.data?.data?.status || "").toLowerCase();
+    const s2 = String(studioMeta?.data?.data?.runtime?.status || "").toLowerCase();
+    const activeStates = new Set(["running", "deploying", "building", "starting", "pending"]);
+    if (!activeStates.has(s1) && !activeStates.has(s2)) {
+      onWaiting?.(studioLabel, "Waking ModelScope GPU container");
+      await fetchJsonWithTimeout(
+        `${getOpenApiEndpoint()}/openapi/v1/studios/${owner}/${repo}/deploy`,
+        { method: "POST", headers },
+        15_000,
+      ).catch(() => null);
+    } else {
+      onWaiting?.(studioLabel, `Studio ${s2 || s1 || "starting"} — waiting for ready`);
+    }
   }
 
   while (Date.now() < deadline) {
