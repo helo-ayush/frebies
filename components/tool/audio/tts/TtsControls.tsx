@@ -6,6 +6,7 @@ import { Field, Note, Segmented, ToolIcon, ToolText } from "@/components/tool/ki
 import { PaidSlider, PaidToggle } from "@/components/tool/paid/PaidControls";
 import { RailCards, RailMark, RailReset } from "@/components/tool/studio/RailControls";
 import { buttonClasses } from "@/components/ui/Button";
+import { savedVoiceSampleUrl } from "./voice-clone-utils";
 import {
   DEFAULT_TTS_SETTINGS,
   DRAMA_EXPRESSION_TAGS,
@@ -431,7 +432,7 @@ export function VoicePanel({
                       name={entry.name}
                       playing={isClonePlaying}
                       loading={loadingKey === cloneSampleKey}
-                      onToggle={() => toggleSample(cloneSampleKey, entry.audioBase64)}
+                      onToggle={() => toggleSample(cloneSampleKey, savedVoiceSampleUrl(entry))}
                     />
                   ) : (
                     <span className="grid h-8 w-8 shrink-0 place-items-center bg-canvas text-ink">

@@ -335,20 +335,6 @@ export function VideoDeck({
           <span className="fb-num text-[13px] text-white/55">/ {formatTime(total)}</span>
         </span>
         <span className="flex items-stretch border-white/15 max-sm:w-full max-sm:border-t">
-          <button type="button" onClick={() => seek(time - 5)} aria-label="Back 5 seconds" className={`${key} min-w-[56px] flex-1 sm:border-l sm:border-white/15`}>
-            −5 s
-          </button>
-          <button type="button" onClick={() => seek(time + 5)} aria-label="Forward 5 seconds" className={`${key} min-w-[56px] flex-1 border-l border-white/15`}>
-            +5 s
-          </button>
-          <button
-            type="button"
-            onClick={cycleRate}
-            aria-label={`Playback speed ${rate}×`}
-            className={`${key} fb-num min-w-[52px] flex-1 border-l border-white/15`}
-          >
-            {rate}×
-          </button>
           <span className="flex items-center border-l border-white/15">
             <button
               type="button"

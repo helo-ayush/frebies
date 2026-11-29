@@ -170,6 +170,18 @@ export async function normalizeReferenceAudio(
   };
 }
 
+/** The kind of audio a stored sample really is: saved voices are WAV, but a raw upload may be MP3, M4A or OGG. */
+function sniffAudioType(bytes: Uint8Array): string {
+  const tag = String.fromCharCode(...bytes.subarray(0, 12));
+  if (tag.startsWith("RIFF")) return "audio/wav";
+  if (tag.startsWith("ID3") || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)) return "audio/mpeg";
+  if (tag.startsWith("OggS")) return "audio/ogg";
+  if (tag.startsWith("fLaC")) return "audio/flac";
+  if (tag.slice(4, 8) === "ftyp") return "audio/mp4";
+  if (bytes[0] === 0x1a && bytes[1] === 0x45) return "audio/webm";
+  return "audio/wav";
+}
+
 export function wavBase64ToPreviewUrl(audioBase64: string): string {
   const clean = audioBase64.replace(/^data:[^,]+,/, "");
   const binary = atob(clean);
@@ -177,8 +189,20 @@ export function wavBase64ToPreviewUrl(audioBase64: string): string {
   for (let i = 0; i < binary.length; i += 1) {
     bytes[i] = binary.charCodeAt(i);
   }
-  const blob = new Blob([bytes], { type: "audio/wav" });
+  const blob = new Blob([bytes], { type: sniffAudioType(bytes) });
   return URL.createObjectURL(blob);
+}
+
+const sampleUrls = new Map<string, string>();
+
+/** A playable address for a saved voice, made once per voice and reused. */
+export function savedVoiceSampleUrl(voice: { id: string; audioBase64: string }): string {
+  let url = sampleUrls.get(voice.id);
+  if (!url) {
+    url = wavBase64ToPreviewUrl(voice.audioBase64);
+    sampleUrls.set(voice.id, url);
+  }
+  return url;
 }
 
 function storageKeyForUser(userId?: string | null): string | null {
