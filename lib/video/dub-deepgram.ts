@@ -118,7 +118,7 @@ export async function prepareAudioForDeepgramAndVad(
         "-ac",
         "2",
         "-ar",
-        "24000",
+        "44100",
         "-c:a",
         "pcm_s16le",
         outStereoWavPath,

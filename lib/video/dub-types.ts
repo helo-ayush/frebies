@@ -147,7 +147,7 @@ export const DUB_TARGET_LANGUAGES: {
   iso639_2: string;
   indexttsSupported?: boolean;
 }[] = [
-  { code: "en", label: "English", nativeName: "English", charsPerSec: 12.5, iso639_2: "eng", indexttsSupported: true },
+  { code: "en", label: "English", nativeName: "English", charsPerSec: 14.2, iso639_2: "eng", indexttsSupported: true },
   { code: "hi", label: "Hindi", nativeName: "हिन्दी", charsPerSec: 11.5, iso639_2: "hin", indexttsSupported: true },
   { code: "es", label: "Spanish", nativeName: "Español", charsPerSec: 13, iso639_2: "spa", indexttsSupported: true },
   { code: "ja", label: "Japanese", nativeName: "日本語", charsPerSec: 5.5, iso639_2: "jpn", indexttsSupported: true },
@@ -236,7 +236,7 @@ export const DEFAULT_DUB_SETTINGS: DubSettings = {
   voiceId: "aria",
   tone: "natural",
   keepBackground: true,
-  backgroundLevel: 0.32,
+  backgroundLevel: 0.55,
   syncToTimeline: true,
   embedSubtitles: true,
   preferredStudio: "auto",

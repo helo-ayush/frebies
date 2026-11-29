@@ -153,8 +153,8 @@ function levelSegmentSpeechRms(pcm16Mono: Buffer, sampleRate: number): void {
   const activeRms = Math.sqrt(activeRmsSqSum / activeWinCount);
   if (activeRms < 120) return;
 
-  const targetActiveRms = 4300;
-  const gain = Math.max(0.55, Math.min(2.35, targetActiveRms / activeRms));
+  const targetActiveRms = 5600;
+  const gain = Math.max(0.55, Math.min(2.6, targetActiveRms / activeRms));
   if (Math.abs(gain - 1) <= 0.06) return;
 
   for (let i = 0; i < totalSamples; i += 1) {
@@ -396,21 +396,24 @@ async function mixSpeechAndBackgroundToMp3(params: {
   await fsp.writeFile(bgPath, preparedBg);
 
   const bgGain = Math.max(0.05, Math.min(0.85, params.backgroundLevel));
+  // For clean BS-RoFormer stereo stems, preserve true 1:1 original loudness (default 0.55 -> ~1.16x,
+  // compensating BS-RoFormer's ~0.8 dB separation attenuation) with transparent sidechain pocket (-1 to -1.5 dB).
   const bgVolume = params.isInstrumentalStem
-    ? Math.min(1.65, Math.max(0.55, bgGain * 2.8))
-    : Math.max(0.2, bgGain * 1.35);
-  const scRatio = params.isInstrumentalStem ? 1.8 : 5.0;
-  const scThreshold = params.isInstrumentalStem ? 0.048 : 0.022;
-  const scAttack = params.isInstrumentalStem ? 45 : 30;
-  const scRelease = params.isInstrumentalStem ? 400 : 280;
+    ? Math.min(1.55, Math.max(0.35, 0.25 + bgGain * 1.65))
+    : Math.max(0.22, bgGain * 1.35);
+  const scRatio = params.isInstrumentalStem ? 1.35 : 4.5;
+  const scThreshold = params.isInstrumentalStem ? 0.14 : 0.025;
+  const scAttack = params.isInstrumentalStem ? 35 : 30;
+  const scRelease = params.isInstrumentalStem ? 320 : 280;
 
-  // Gentle studio polish on dubbed voice + musical stereo sidechain ducking on the instrumental bed.
+  // Transparent vocal polish + musical stereo sidechain ducking on the instrumental bed.
+  // Use duration=longest so speech extending slightly past the background bed is NEVER truncated.
   const filterComplex =
-    `[0:a]aresample=${OUTPUT_SAMPLE_RATE},highpass=f=75,acompressor=threshold=-18dB:ratio=2.2:attack=15:release=140:makeup=1.5,aformat=sample_fmts=fltp:channel_layouts=stereo[sp];` +
+    `[0:a]aresample=${OUTPUT_SAMPLE_RATE},highpass=f=75,acompressor=threshold=-16dB:ratio=2.0:attack=15:release=140:makeup=1.25,aformat=sample_fmts=fltp:channel_layouts=stereo[sp];` +
     `[sp]asplit=2[sp_sc][sp_mix];` +
     `[1:a]aresample=${OUTPUT_SAMPLE_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${bgVolume.toFixed(2)}[bg];` +
     `[bg][sp_sc]sidechaincompress=threshold=${scThreshold}:ratio=${scRatio}:attack=${scAttack}:release=${scRelease}:makeup=1[bg_ducked];` +
-    `[bg_ducked][sp_mix]amix=inputs=2:duration=first:dropout_transition=0.25:normalize=0,alimiter=limit=0.96[aout]`;
+    `[bg_ducked][sp_mix]amix=inputs=2:duration=longest:dropout_transition=0.25:normalize=0,alimiter=limit=0.96[aout]`;
 
   try {
     await execFileAsync(params.ffmpeg, [
@@ -445,7 +448,7 @@ async function mixSpeechAndBackgroundToMp3(params: {
     const simpleFilter =
       `[1:a]aresample=${OUTPUT_SAMPLE_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${bgVolume.toFixed(2)}[bg];` +
       `[0:a]aresample=${OUTPUT_SAMPLE_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo[sp];` +
-      `[bg][sp]amix=inputs=2:duration=first:normalize=0[aout]`;
+      `[bg][sp]amix=inputs=2:duration=longest:normalize=0[aout]`;
     await execFileAsync(params.ffmpeg, [
       "-y",
       "-hide_banner",
@@ -740,7 +743,7 @@ export async function assembleDubbedSpeechTrack(options: {
       const mp3Buffer = await mixSpeechAndBackgroundToMp3({
         speechWavPath,
         backgroundWavBuffer: options.backgroundWavBuffer,
-        backgroundLevel: options.backgroundLevel ?? 0.18,
+        backgroundLevel: options.backgroundLevel ?? 0.55,
         isInstrumentalStem: options.isInstrumentalStem,
         title: options.title.slice(0, 64) || "frebies dubbed audio",
         voiceLabel: options.voiceLabel,

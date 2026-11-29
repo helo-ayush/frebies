@@ -173,6 +173,39 @@ function encodeMonoWav(samples: Float32Array, sampleRate: number): Uint8Array {
   return new Uint8Array(buf);
 }
 
+function encodeStereoWav(left: Float32Array, right: Float32Array, sampleRate: number): Uint8Array {
+  const frames = Math.min(left.length, right.length);
+  const dataBytes = frames * 4;
+  const buf = new ArrayBuffer(44 + dataBytes);
+  const view = new DataView(buf);
+  const writeStr = (offset: number, s: string) => {
+    for (let i = 0; i < s.length; i += 1) view.setUint8(offset + i, s.charCodeAt(i));
+  };
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + dataBytes, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 2, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 4, true);
+  view.setUint16(32, 4, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, "data");
+  view.setUint32(40, dataBytes, true);
+
+  let pos = 44;
+  for (let i = 0; i < frames; i += 1) {
+    const l = Math.max(-1, Math.min(1, left[i]));
+    const r = Math.max(-1, Math.min(1, right[i]));
+    view.setInt16(pos, l < 0 ? l * 0x8000 : l * 0x7fff, true);
+    view.setInt16(pos + 2, r < 0 ? r * 0x8000 : r * 0x7fff, true);
+    pos += 4;
+  }
+  return new Uint8Array(buf);
+}
+
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = "";
   const chunk = 0x8000;
@@ -298,11 +331,18 @@ export async function extractAndNormalizeAudioForServer(
           };
         }
 
-        if (decoded.duration <= 6 * 60) {
-          onProgress?.("Normalizing extracted audio waveform in browser...", 28);
-          const mono = mixAudioBufferToMono(decoded, 0, decoded.duration);
-          const resampled = resampleLinear(mono, decoded.sampleRate, 24_000);
-          const wavBytes = encodeMonoWav(resampled, 24_000);
+        if (decoded.duration <= 125) {
+          onProgress?.("Extracting full-bandwidth 44.1 kHz stereo audio in browser...", 28);
+          const targetSr = 44_100;
+          let wavBytes: Uint8Array;
+          if (decoded.numberOfChannels >= 2) {
+            const left = resampleLinear(decoded.getChannelData(0), decoded.sampleRate, targetSr);
+            const right = resampleLinear(decoded.getChannelData(1), decoded.sampleRate, targetSr);
+            wavBytes = encodeStereoWav(left, right, targetSr);
+          } else {
+            const mono = resampleLinear(decoded.getChannelData(0), decoded.sampleRate, targetSr);
+            wavBytes = encodeMonoWav(mono, targetSr);
+          }
           if (wavBytes.byteLength <= 22 * 1024 * 1024) {
             const safeBuf = new Uint8Array(wavBytes).buffer;
             const uploadBlob = new Blob([safeBuf], { type: "audio/wav" });
@@ -403,13 +443,13 @@ export async function extractAndNormalizeAudioForServer(
             inName,
             "-vn",
             "-ac",
-            "1",
+            "2",
             "-ar",
-            "16000",
+            "44100",
             "-c:a",
             "libmp3lame",
             "-b:a",
-            "48k",
+            "128k",
             tripFile,
           ]);
           if (exitCode !== 0) {
@@ -491,13 +531,13 @@ export async function extractAndNormalizeAudioForServer(
         inName,
         "-vn",
         "-ac",
-        "1",
+        "2",
         "-ar",
-        "24000",
+        "44100",
         "-c:a",
         "libmp3lame",
         "-b:a",
-        "64k",
+        "160k",
         outMp3Name,
       ]);
 

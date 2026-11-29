@@ -41,7 +41,7 @@ export function estimateMaxNewTokens(text: string): number {
     .replace(/<[^>]+>/g, " ")
     .trim();
   const words = spokenOnly ? spokenOnly.split(/\s+/).length : 0;
-  return Math.min(900, Math.max(220, Math.round(words * 13) + 110));
+  return Math.min(1500, Math.max(360, Math.round(words * 18) + 200));
 }
 
 function splitParagraphToSentences(paragraph: string): string[] {
