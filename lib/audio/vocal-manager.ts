@@ -17,7 +17,13 @@ import {
   type VocalSampleRate,
   type VocalStemOutputMode,
 } from "@/components/tool/audio/vocal/model";
-import { buildWav, computeWavPeaks, parseWav, resolveFfmpegPath } from "@/lib/audio/wav-utils";
+import {
+  buildWav,
+  computeWavPeaks,
+  ensureWavBuffer,
+  parseWav,
+  resolveFfmpegPath,
+} from "@/lib/audio/wav-utils";
 import {
   buildGpuStudioAuthHeaders,
   ensureGpuStudioReady,
@@ -38,7 +44,7 @@ const execFileAsync = promisify(execFile);
 export const VOCAL_TOOL_SLUG = "audio/vocal-remover";
 export const VOCAL_INST_TOOL_SLUG = "audio/vocal-inst";
 export const VOCAL_SOURCE_TOOL_SLUG = "audio/vocal-source";
-const VOCAL_MANAGER_REVISION = 2;
+const VOCAL_MANAGER_REVISION = 3;
 const CHUNK_SECONDS = 240; // 4-minute slices for reliable GPU separation
 
 export type CreateVocalJobInput = {
@@ -576,162 +582,295 @@ class VocalManagerCore {
       }
 
       const modelMeta = getVocalEngineMeta(job.input.engineModel);
-
-      job.status = "extracting";
-      job.progress = 12;
-      job.stageLabel = `Decoding ${job.input.sampleRate / 1000} kHz ${job.input.channelMode} audio...`;
-
-      const workingWav = await decodeToWorkingWav(
-        sourceBuffer,
-        job.input.sampleRate,
-        job.input.channelMode,
-      );
-      const parsed = parseWav(workingWav);
-      const bytesPerSec = parsed.sampleRate * parsed.numChannels * 2;
-      const durationSec = bytesPerSec > 0 ? parsed.pcmData.length / bytesPerSec : 0;
-      job.durationSec = Math.round(durationSec * 10) / 10;
+      const returnVocals = job.input.stems !== "instrumental";
+      const returnInstrumental = job.input.stems !== "vocals";
+      const baseUrl = getGpuStudioBaseUrl();
+      const authHeaders = buildGpuStudioAuthHeaders();
+      const highpassHz = job.input.keepBacking ? 70 : 95;
+      const titleBase = sanitizeStemBase(job.input.sourceFileName);
 
       job.status = "waiting_for_server";
-      job.progress = 20;
-      job.stageLabel = `Preparing ${modelMeta.shortLabel} on NVIDIA L20...`;
+      job.progress = 15;
+      job.stageLabel = `Getting ${modelMeta.shortLabel} ready...`;
 
       const gpuSnap = await ensureGpuStudioReady(240_000, { requireProUpscaler: false });
       if (gpuSnap.state !== "ready") {
         throw new Error(gpuSnap.lastError || "GPU Vocal Separation Studio did not become ready in time.");
       }
 
-      // Cap each WAV chunk so request AND dual-stem JSON payloads stay safely under
-      // ModelScope API gateway's 32 MB (33,554,432 byte) body limit even at 48 kHz Stereo.
-      const frameAlign = Math.max(2, parsed.numChannels * 2);
-      const maxRawChunkBytes =
-        job.input.stems === "both" ? 8 * 1024 * 1024 : 14 * 1024 * 1024;
-      const rawChunkBytes = Math.min(CHUNK_SECONDS * bytesPerSec, maxRawChunkBytes);
-      const chunkBytes = Math.max(frameAlign, Math.floor(rawChunkBytes / frameAlign) * frameAlign);
-      const totalChunks = Math.max(1, Math.ceil(parsed.pcmData.length / chunkBytes));
-      job.chunkCount = totalChunks;
+      // Fast single-pass path: send compressed source directly via multipart to /separate/upload
+      // and let the L20 host encode final MP3 (or lossless FLAC for WAV) + compute peaks in parallel.
+      // Eliminates 4x uncompressed base64 WAV round-trips AND slow 2-vCPU FFmpeg encoding on Compiler2!
+      let vocalsOut: { buffer: Buffer; mimeType: string; peaks: number[] } | null = null;
+      let instOut: { buffer: Buffer; mimeType: string; peaks: number[] } | null = null;
+      let usedFastSinglePass = false;
 
-      const returnVocals = job.input.stems !== "instrumental";
-      const returnInstrumental = job.input.stems !== "vocals";
-      const baseUrl = getGpuStudioBaseUrl();
-      const headers = {
-        "Content-Type": "application/json",
-        ...buildGpuStudioAuthHeaders(),
-      };
+      const wantDirectMp3 = job.input.format === "mp3";
+      const remoteFormat = wantDirectMp3 ? "mp3" : "flac";
+      const canTryFastSinglePass = sourceBuffer.length <= 22 * 1024 * 1024;
 
-      const vocalPcmParts: Buffer[] = [];
-      const instPcmParts: Buffer[] = [];
+      if (canTryFastSinglePass) {
+        try {
+          job.status = "separating";
+          job.progress = 32;
+          job.stageLabel = `Separating stems with ${modelMeta.shortLabel}...`;
 
-      for (let i = 0; i < totalChunks; i++) {
-        const startByte = i * chunkBytes;
-        const endByte = Math.min(parsed.pcmData.length, (i + 1) * chunkBytes);
-        const frameAlign = parsed.numChannels * 2;
-        const alignedEnd = Math.floor(endByte / frameAlign) * frameAlign;
-        if (alignedEnd <= startByte) continue;
+          const fastRes = await withGpuStudioLock(
+            async () => {
+              const controller = new AbortController();
+              const timer = setTimeout(() => controller.abort(), 300_000);
+              try {
+                const form = new FormData();
+                form.append(
+                  "file",
+                  new Blob([new Uint8Array(sourceBuffer!)], {
+                    type: job.input.sourceMimeType || "audio/mpeg",
+                  }),
+                  job.input.sourceFileName || "audio.mp3",
+                );
+                form.append("model", job.input.engineModel);
+                form.append("sample_rate", String(job.input.sampleRate));
+                form.append("mono", job.input.channelMode === "mono" ? "true" : "false");
+                form.append("return_vocals", returnVocals ? "true" : "false");
+                form.append("return_instrumental", returnInstrumental ? "true" : "false");
+                form.append("output_format", remoteFormat);
+                form.append("bitrate", String(job.input.bitrate));
+                form.append("apply_debleed_highpass", job.input.debleed ? "true" : "false");
+                form.append("highpass_hz", String(highpassHz));
+                form.append("normalize", job.input.normalize ? "true" : "false");
+                form.append("compute_peaks", "true");
+                form.append("title_base", titleBase);
+                form.append("metadata", job.input.metadata ? "true" : "false");
 
-        job.status = "separating";
-        const pctBase = 26 + Math.round((i / totalChunks) * 54);
-        job.progress = pctBase;
-        job.stageLabel =
-          totalChunks > 1
-            ? `Separating stems (${modelMeta.shortLabel}) · chunk ${i + 1}/${totalChunks}...`
-            : `Separating stems with ${modelMeta.shortLabel}...`;
+                const res = await fetch(`${baseUrl}/separate/upload`, {
+                  method: "POST",
+                  headers: authHeaders,
+                  body: form,
+                  signal: controller.signal,
+                  cache: "no-store",
+                });
+                const text = await res.text();
+                return { status: res.status, text };
+              } finally {
+                clearTimeout(timer);
+              }
+            },
+            (pos) => {
+              job.stageLabel = `Waiting in line (#${pos})...`;
+            },
+          );
 
-        const chunkWav = buildWav(
-          parsed.pcmData.subarray(startByte, alignedEnd),
-          parsed.sampleRate,
-          parsed.numChannels,
-          16,
-          1,
-        );
+          if (fastRes.status >= 200 && fastRes.status < 300) {
+            const payload = JSON.parse(fastRes.text) as {
+              duration_sec?: number;
+              output_format?: string;
+              vocals_base64?: string | null;
+              instrumental_base64?: string | null;
+              vocals_peaks?: number[] | null;
+              instrumental_peaks?: number[] | null;
+            };
+            const hasV = !returnVocals || Boolean(payload.vocals_base64);
+            const hasI = !returnInstrumental || Boolean(payload.instrumental_base64);
+            if (hasV && hasI) {
+              if (typeof payload.duration_sec === "number" && payload.duration_sec > 0) {
+                job.durationSec = Math.round(payload.duration_sec * 10) / 10;
+              }
+              job.chunkCount = 1;
+              job.status = "post_processing";
+              job.progress = 88;
+              job.stageLabel = `Saving ${job.input.format.toUpperCase()} stems...`;
 
-        const sepResult = await withGpuStudioLock(
-          async () => {
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 300_000);
-            try {
-              const res = await fetch(`${baseUrl}/separate`, {
-                method: "POST",
-                headers,
-                body: JSON.stringify({
-                  audio_base64: chunkWav.toString("base64"),
-                  model: job.input.engineModel,
-                  sample_rate: parsed.sampleRate,
-                  mono: job.input.channelMode === "mono",
-                  return_vocals: returnVocals,
-                  return_instrumental: returnInstrumental,
-                }),
-                signal: controller.signal,
-                cache: "no-store",
-              });
-              const text = await res.text();
-              return { status: res.status, text };
-            } finally {
-              clearTimeout(timer);
+              const rawV = returnVocals && payload.vocals_base64 ? Buffer.from(payload.vocals_base64, "base64") : null;
+              const rawI =
+                returnInstrumental && payload.instrumental_base64
+                  ? Buffer.from(payload.instrumental_base64, "base64")
+                  : null;
+
+              const [finalV, finalI] = await Promise.all([
+                rawV
+                  ? wantDirectMp3
+                    ? Promise.resolve(rawV)
+                    : ensureWavBuffer(rawV)
+                  : Promise.resolve(null),
+                rawI
+                  ? wantDirectMp3
+                    ? Promise.resolve(rawI)
+                    : ensureWavBuffer(rawI)
+                  : Promise.resolve(null),
+              ]);
+
+              if (finalV) {
+                vocalsOut = {
+                  buffer: finalV,
+                  mimeType: wantDirectMp3 ? "audio/mpeg" : "audio/wav",
+                  peaks: Array.isArray(payload.vocals_peaks) ? payload.vocals_peaks : [],
+                };
+              }
+              if (finalI) {
+                instOut = {
+                  buffer: finalI,
+                  mimeType: wantDirectMp3 ? "audio/mpeg" : "audio/wav",
+                  peaks: Array.isArray(payload.instrumental_peaks) ? payload.instrumental_peaks : [],
+                };
+              }
+              usedFastSinglePass = true;
             }
-          },
-          (pos) => {
-            job.stageLabel = `Waiting in line (#${pos})...`;
-          },
-        );
-        const httpStatus = sepResult.status;
-        const rawText = sepResult.text;
-
-        if (httpStatus < 200 || httpStatus >= 300) {
-          throw new Error(`GPU Studio /separate HTTP ${httpStatus}: ${rawText.slice(0, 220)}`);
-        }
-
-        const payload = JSON.parse(rawText) as {
-          vocals_base64?: string;
-          instrumental_base64?: string;
-          detail?: string;
-          error?: string;
-        };
-
-        if (returnVocals) {
-          if (!payload.vocals_base64) {
-            throw new Error(payload.detail || payload.error || "GPU Studio returned empty vocals stem.");
           }
-          vocalPcmParts.push(parseWav(Buffer.from(payload.vocals_base64, "base64")).pcmData);
-        }
-
-        if (returnInstrumental) {
-          if (!payload.instrumental_base64) {
-            throw new Error(
-              payload.detail || payload.error || "GPU Studio returned empty instrumental stem.",
-            );
-          }
-          instPcmParts.push(parseWav(Buffer.from(payload.instrumental_base64, "base64")).pcmData);
+        } catch {
+          // Fall back cleanly to chunked WAV path below (e.g. if single response exceeded 32 MB gateway limit)
+          usedFastSinglePass = false;
         }
       }
 
-      job.status = "post_processing";
-      job.progress = 85;
-      job.stageLabel = `Applying DSP & encoding ${job.input.format.toUpperCase()} stems...`;
+      if (!usedFastSinglePass) {
+        job.status = "extracting";
+        job.progress = 18;
+        job.stageLabel = `Decoding ${job.input.sampleRate / 1000} kHz ${job.input.channelMode} audio...`;
 
-      const highpassHz = job.input.keepBacking ? 70 : 95;
-      const vocalsOut = returnVocals
-        ? await applyHighpassAndEncode(Buffer.concat(vocalPcmParts), parsed.sampleRate, parsed.numChannels, {
-            applyDebleedHighpass: job.input.debleed,
-            highpassHz,
-            normalize: job.input.normalize,
-            format: job.input.format,
-            bitrate: job.input.bitrate,
-            metadata: job.input.metadata,
-            title: `${sanitizeStemBase(job.input.sourceFileName)} (Vocals)`,
-          })
-        : null;
+        const workingWav = await decodeToWorkingWav(
+          sourceBuffer,
+          job.input.sampleRate,
+          job.input.channelMode,
+        );
+        const parsed = parseWav(workingWav);
+        const bytesPerSec = parsed.sampleRate * parsed.numChannels * 2;
+        const durationSec = bytesPerSec > 0 ? parsed.pcmData.length / bytesPerSec : 0;
+        job.durationSec = Math.round(durationSec * 10) / 10;
 
-      const instOut = returnInstrumental
-        ? await applyHighpassAndEncode(Buffer.concat(instPcmParts), parsed.sampleRate, parsed.numChannels, {
-            applyDebleedHighpass: false,
-            highpassHz,
-            normalize: job.input.normalize,
-            format: job.input.format,
-            bitrate: job.input.bitrate,
-            metadata: job.input.metadata,
-            title: `${sanitizeStemBase(job.input.sourceFileName)} (Instrumental)`,
-          })
-        : null;
+        // Cap each WAV chunk so request AND dual-stem JSON payloads stay safely under
+        // ModelScope API gateway's 32 MB (33,554,432 byte) body limit even at 48 kHz Stereo.
+        const frameAlign = Math.max(2, parsed.numChannels * 2);
+        const maxRawChunkBytes =
+          job.input.stems === "both" ? 8 * 1024 * 1024 : 14 * 1024 * 1024;
+        const rawChunkBytes = Math.min(CHUNK_SECONDS * bytesPerSec, maxRawChunkBytes);
+        const chunkBytes = Math.max(frameAlign, Math.floor(rawChunkBytes / frameAlign) * frameAlign);
+        const totalChunks = Math.max(1, Math.ceil(parsed.pcmData.length / chunkBytes));
+        job.chunkCount = totalChunks;
+
+        const headers = {
+          "Content-Type": "application/json",
+          ...authHeaders,
+        };
+
+        const vocalPcmParts: Buffer[] = [];
+        const instPcmParts: Buffer[] = [];
+
+        for (let i = 0; i < totalChunks; i++) {
+          const startByte = i * chunkBytes;
+          const endByte = Math.min(parsed.pcmData.length, (i + 1) * chunkBytes);
+          const alignedEnd = Math.floor(endByte / frameAlign) * frameAlign;
+          if (alignedEnd <= startByte) continue;
+
+          job.status = "separating";
+          const pctBase = 26 + Math.round((i / totalChunks) * 54);
+          job.progress = pctBase;
+          job.stageLabel =
+            totalChunks > 1
+              ? `Separating stems (${modelMeta.shortLabel}) · chunk ${i + 1}/${totalChunks}...`
+              : `Separating stems with ${modelMeta.shortLabel}...`;
+
+          const chunkWav = buildWav(
+            parsed.pcmData.subarray(startByte, alignedEnd),
+            parsed.sampleRate,
+            parsed.numChannels,
+            16,
+            1,
+          );
+
+          const sepResult = await withGpuStudioLock(
+            async () => {
+              const controller = new AbortController();
+              const timer = setTimeout(() => controller.abort(), 300_000);
+              try {
+                const res = await fetch(`${baseUrl}/separate`, {
+                  method: "POST",
+                  headers,
+                  body: JSON.stringify({
+                    audio_base64: chunkWav.toString("base64"),
+                    model: job.input.engineModel,
+                    sample_rate: parsed.sampleRate,
+                    mono: job.input.channelMode === "mono",
+                    return_vocals: returnVocals,
+                    return_instrumental: returnInstrumental,
+                    output_format: "flac",
+                  }),
+                  signal: controller.signal,
+                  cache: "no-store",
+                });
+                const text = await res.text();
+                return { status: res.status, text };
+              } finally {
+                clearTimeout(timer);
+              }
+            },
+            (pos) => {
+              job.stageLabel = `Waiting in line (#${pos})...`;
+            },
+          );
+          const httpStatus = sepResult.status;
+          const rawText = sepResult.text;
+
+          if (httpStatus < 200 || httpStatus >= 300) {
+            throw new Error(`GPU Studio /separate HTTP ${httpStatus}: ${rawText.slice(0, 220)}`);
+          }
+
+          const payload = JSON.parse(rawText) as {
+            vocals_base64?: string;
+            instrumental_base64?: string;
+            detail?: string;
+            error?: string;
+          };
+
+          if (returnVocals) {
+            if (!payload.vocals_base64) {
+              throw new Error(payload.detail || payload.error || "GPU Studio returned empty vocals stem.");
+            }
+            const vWav = await ensureWavBuffer(Buffer.from(payload.vocals_base64, "base64"));
+            vocalPcmParts.push(parseWav(vWav).pcmData);
+          }
+
+          if (returnInstrumental) {
+            if (!payload.instrumental_base64) {
+              throw new Error(
+                payload.detail || payload.error || "GPU Studio returned empty instrumental stem.",
+              );
+            }
+            const iWav = await ensureWavBuffer(Buffer.from(payload.instrumental_base64, "base64"));
+            instPcmParts.push(parseWav(iWav).pcmData);
+          }
+        }
+
+        job.status = "post_processing";
+        job.progress = 85;
+        job.stageLabel = `Applying DSP & encoding ${job.input.format.toUpperCase()} stems...`;
+
+        const [vEncoded, iEncoded] = await Promise.all([
+          returnVocals
+            ? applyHighpassAndEncode(Buffer.concat(vocalPcmParts), parsed.sampleRate, parsed.numChannels, {
+                applyDebleedHighpass: job.input.debleed,
+                highpassHz,
+                normalize: job.input.normalize,
+                format: job.input.format,
+                bitrate: job.input.bitrate,
+                metadata: job.input.metadata,
+                title: `${titleBase} (Vocals)`,
+              })
+            : Promise.resolve(null),
+          returnInstrumental
+            ? applyHighpassAndEncode(Buffer.concat(instPcmParts), parsed.sampleRate, parsed.numChannels, {
+                applyDebleedHighpass: false,
+                highpassHz,
+                normalize: job.input.normalize,
+                format: job.input.format,
+                bitrate: job.input.bitrate,
+                metadata: job.input.metadata,
+                title: `${titleBase} (Instrumental)`,
+              })
+            : Promise.resolve(null),
+        ]);
+        vocalsOut = vEncoded;
+        instOut = iEncoded;
+      }
 
       const completedAt = Date.now();
       const stageLabel = `Ready (${modelMeta.shortLabel} · ${job.input.sampleRate / 1000} kHz ${job.input.format.toUpperCase()})`;
@@ -774,33 +913,34 @@ class VocalManagerCore {
         ? job.instrumentalFileName!
         : job.vocalsFileName!;
 
-      const storedPrimary = await this.store.saveArtifact<VocalStoredMeta>({
-        id: job.id,
-        toolSlug: VOCAL_TOOL_SLUG,
-        ownerId: job.ownerId,
-        fileName: primaryFileName,
-        mimeType: primaryMime,
-        buffer: primaryBuffer,
-        createdAt: job.createdAt,
-        completedAt,
-        ttlMs: job.ttlMs,
-        meta: commonMeta,
-      });
-
-      if (job.input.stems === "both" && instOut && job.instrumentalGenId && job.instrumentalFileName) {
-        await this.store.saveArtifact({
-          id: job.instrumentalGenId,
-          toolSlug: VOCAL_INST_TOOL_SLUG,
+      const [storedPrimary] = await Promise.all([
+        this.store.saveArtifact<VocalStoredMeta>({
+          id: job.id,
+          toolSlug: VOCAL_TOOL_SLUG,
           ownerId: job.ownerId,
-          fileName: job.instrumentalFileName,
-          mimeType: instOut.mimeType,
-          buffer: instOut.buffer,
+          fileName: primaryFileName,
+          mimeType: primaryMime,
+          buffer: primaryBuffer,
           createdAt: job.createdAt,
           completedAt,
           ttlMs: job.ttlMs,
-          meta: { parentVocalJobId: job.id },
-        });
-      }
+          meta: commonMeta,
+        }),
+        job.input.stems === "both" && instOut && job.instrumentalGenId && job.instrumentalFileName
+          ? this.store.saveArtifact({
+              id: job.instrumentalGenId,
+              toolSlug: VOCAL_INST_TOOL_SLUG,
+              ownerId: job.ownerId,
+              fileName: job.instrumentalFileName,
+              mimeType: instOut.mimeType,
+              buffer: instOut.buffer,
+              createdAt: job.createdAt,
+              completedAt,
+              ttlMs: job.ttlMs,
+              meta: { parentVocalJobId: job.id },
+            })
+          : Promise.resolve(null),
+      ]);
 
       job.storageProvider = storedPrimary.record.storageProvider;
       job.expiresAt = storedPrimary.record.expiresAt;
