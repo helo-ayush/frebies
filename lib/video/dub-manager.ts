@@ -406,8 +406,13 @@ class VideoDubManagerCore {
     const fileName = `${cleanStem}-dub-${input.targetLanguage}.mp3`;
 
     let voiceLabel = "Original speaker (VAD 20s clone)";
+    const only = input.speakerVoices && input.speakerVoices.length === 1 ? input.speakerVoices[0] : null;
     if (input.speakerVoices && input.speakerVoices.length > 1) {
       voiceLabel = `${input.speakerVoices.length} speaker voices`;
+    } else if (only?.source === "studio" && only.voiceId) {
+      voiceLabel = getPresetVoiceReference(only.voiceId)?.name ?? only.voiceId;
+    } else if (only?.source === "custom") {
+      voiceLabel = only.name || "Custom voice";
     } else if (input.voiceMode === "preset") {
       voiceLabel = getPresetVoiceReference(input.voiceId)?.name ?? input.voiceId;
     } else if (input.customVoice?.name?.trim()) {
@@ -653,7 +658,7 @@ class VideoDubManagerCore {
                 text: vadRef.info.text,
               };
               job.vadReferenceInfo = vadRef.info;
-              job.voiceLabel = customVoiceToUse.name;
+              if (!cast) job.voiceLabel = customVoiceToUse.name;
             }
           } else {
             job.stageLabel = "Finding ~20s clean vocal sample via VAD...";
@@ -669,7 +674,7 @@ class VideoDubManagerCore {
                 text: vadRef.info.text,
               };
               job.vadReferenceInfo = vadRef.info;
-              job.voiceLabel = customVoiceToUse.name;
+              if (!cast) job.voiceLabel = customVoiceToUse.name;
             }
           }
         }
@@ -786,8 +791,9 @@ class VideoDubManagerCore {
 
       job.status = "synthesizing";
       job.progress = Math.max(job.progress, 45);
-      // Registering voices and the first lines take a while before any line is counted.
-      const stopWarming = creepProgress(job, 45, 52, 40_000);
+      // Voices are registered and lines are made in batches, so counts can arrive all at once:
+      // the bar keeps moving by an estimate of about six seconds a line in between.
+      const stopWarming = creepProgress(job, 45, 88, Math.max(20_000, activeSegments.length * 6_000));
 
       let wavs: Buffer[];
       let studioLabel: string | null = null;
@@ -935,7 +941,6 @@ class VideoDubManagerCore {
             job.segmentsDone = done;
             job.segmentsTotal = total;
             if (sLabel) job.assignedStudioLabel = sLabel;
-            if (done > 0) stopWarming();
             job.progress = Math.max(job.progress, 45 + Math.round((done / Math.max(1, total)) * 45));
           },
           onStageLabel: (label) => {
@@ -973,7 +978,6 @@ class VideoDubManagerCore {
             job.segmentsDone = done;
             job.segmentsTotal = total;
             if (sLabel) job.assignedStudioLabel = sLabel;
-            if (done > 0) stopWarming();
             job.progress = Math.max(job.progress, 45 + Math.round((done / Math.max(1, total)) * 45));
           },
           onStageLabel: (label) => {
