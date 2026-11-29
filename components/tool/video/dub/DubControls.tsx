@@ -1,13 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowRight, Loader2, SlidersHorizontal, X } from "lucide-react";
-import { RailMark } from "@/components/tool/studio/RailControls";
-import type { SavedCustomVoice, VoiceId } from "@/components/tool/audio/tts/model";
-import { VOICES } from "@/components/tool/audio/tts/model";
-import { savedVoiceSampleUrl } from "@/components/tool/audio/tts/voice-clone-utils";
-import { formatTime } from "@/components/tool/audio/format";
-import { ToolIcon } from "@/components/tool/kit";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { ArrowRight, SlidersHorizontal } from "lucide-react";
+import type { SavedCustomVoice } from "@/components/tool/audio/tts/model";
 import { PaidSlider, PaidToggle } from "@/components/tool/paid/PaidControls";
 import { RailSection } from "@/components/tool/studio/RailSection";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
@@ -21,27 +16,23 @@ import {
   type DubTargetLanguageCode,
   type DubTone,
 } from "@/lib/video/dub-types";
-import type { ExtractedSpeakerRef } from "./video-audio-utils";
+import { DubCast, type CastEntry, type ScriptSpeaker } from "./DubCast";
 
 export type DubControlsProps = {
   /** The primary action (run / download). Docked at the top of the rail. */
   action: ReactNode;
   settings: DubSettings;
   onChange: (patch: Partial<DubSettings>) => void;
-  speakerRef: ExtractedSpeakerRef | null;
-  customUploadRef: ExtractedSpeakerRef | null;
-  customUploadFileName: string | null;
-  customUploadLoading: boolean;
-  onUploadCustomVoiceFile: (file: File) => void;
-  onClearCustomVoiceUpload: () => void;
+  /** One voice per speaker, in the order they first talk. */
+  cast: CastEntry[];
+  onCast: (cast: CastEntry[]) => void;
   savedCustomVoices: SavedCustomVoice[];
-  activeCustomVoiceId: string | null;
-  onSelectCustomVoice: (voiceId: string | null) => void;
+  /** Speakers found in the script, when there is one. */
+  scriptSpeakers: ScriptSpeaker[];
+  onSeek?: (sec: number) => void;
   /** Kept for callers; the server state is no longer shown. */
   pool?: PoolStatusSnapshot | null;
 };
-
-type VoiceTab = "original" | "mine" | "studio";
 
 const RECENT_TARGET_STORAGE_KEY = "frebies.dub.recentTargetLangs.v1";
 const DEFAULT_RECENT_TARGETS: DubTargetLanguageCode[] = ["en", "hi", "es"];
@@ -133,100 +124,18 @@ function Tabs<T extends string>({
   );
 }
 
-/** The round play key used for every voice in the panel. */
-function PlayKey({ playing, label, onClick }: { playing: boolean; label: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      data-sound="none"
-      aria-label={playing ? `Stop ${label}` : `Play ${label}`}
-      data-playing={playing || undefined}
-      onClick={onClick}
-      className="fb-play fb-play-sm h-8 w-8 shrink-0"
-    >
-      {playing ? (
-        <svg aria-hidden width="10" height="10" viewBox="0 0 10 10" fill="currentColor">
-          <path d="M1 1h8v8H1z" />
-        </svg>
-      ) : (
-        <svg aria-hidden width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
-          <path d="M3 .8 11 6l-8 5.2z" />
-        </svg>
-      )}
-    </button>
-  );
-}
-
-/** A voice in a list: play it, pick it. */
-function VoiceRow({
-  name,
-  detail,
-  selected,
-  playing,
-  onPlay,
-  onPick,
-  end,
-}: {
-  name: string;
-  detail: string;
-  selected: boolean;
-  playing: boolean;
-  onPlay: () => void;
-  onPick?: () => void;
-  end?: ReactNode;
-}) {
-  return (
-    <div
-      className={`flex items-center border-b border-line pl-3 transition-colors last:border-b-0 ${
-        selected ? "fb-ed-row-on" : "hover:bg-hover"
-      }`}
-    >
-      <PlayKey playing={playing} label={name} onClick={onPlay} />
-      {onPick ? (
-        <button
-          type="button"
-          aria-pressed={selected}
-          onClick={onPick}
-          className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-3 pr-3 text-left"
-        >
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-[14px] font-semibold">{name}</span>
-            <span className="block truncate text-[12.5px] font-normal text-muted">{detail}</span>
-          </span>
-          <RailMark on={selected} />
-        </button>
-      ) : (
-        <span className="min-w-0 flex-1 py-2.5 pl-3 pr-2">
-          <span className="block truncate text-[14px] font-semibold">{name}</span>
-          <span className="block truncate text-[12.5px] text-muted">{detail}</span>
-        </span>
-      )}
-      {end}
-    </div>
-  );
-}
-
 export function DubControls({
   action,
   settings,
   onChange,
-  speakerRef,
-  customUploadRef,
-  customUploadFileName,
-  customUploadLoading,
-  onUploadCustomVoiceFile,
-  onClearCustomVoiceUpload,
+  cast,
+  onCast,
   savedCustomVoices,
-  activeCustomVoiceId,
-  onSelectCustomVoice,
+  scriptSpeakers,
+  onSeek,
 }: DubControlsProps) {
-  const fileInput = useRef<HTMLInputElement>(null);
-  const audio = useRef<HTMLAudioElement | null>(null);
-  const [playing, setPlaying] = useState<string | null>(null);
   const [recentTargets, setRecentTargets] = useState<DubTargetLanguageCode[]>(DEFAULT_RECENT_TARGETS);
-
   useEffect(() => setRecentTargets(readRecentTargets()), []);
-  useEffect(() => () => audio.current?.pause(), []);
 
   const { topTargets, otherTargets } = useMemo(() => {
     const recent = new Set(recentTargets);
@@ -237,62 +146,10 @@ export function DubControls({
       otherTargets: DUB_TARGET_LANGUAGES.filter((l) => !recent.has(l.code)),
     };
   }, [recentTargets]);
-
-  function play(key: string, url: string) {
-    audio.current?.pause();
-    if (playing === key) {
-      setPlaying(null);
-      return;
-    }
-    const next = new Audio(url);
-    next.onended = () => setPlaying(null);
-    next.onerror = () => setPlaying(null);
-    void next.play().catch(() => setPlaying(null));
-    audio.current = next;
-    setPlaying(key);
-  }
-
-  const tab: VoiceTab = activeCustomVoiceId ? "mine" : settings.voiceMode === "preset" ? "studio" : "original";
-  const usingUpload = settings.cloneSource === "custom_upload";
-  const tabs = [
-    { value: "original" as const, label: "Original" },
-    ...(savedCustomVoices.length > 0 ? [{ value: "mine" as const, label: "My voices" }] : []),
-    { value: "studio" as const, label: "Studio" },
-  ];
-  const pickTab = (next: VoiceTab) => {
-    if (next === "original") {
-      onSelectCustomVoice(null);
-      onChange({ voiceMode: "clone", cloneSource: customUploadRef ? "custom_upload" : "auto_vad" });
-    } else if (next === "mine") {
-      const first = savedCustomVoices[0];
-      if (!first) return;
-      onSelectCustomVoice(first.id);
-      onChange({ voiceMode: "clone", cloneSource: "saved_voice" });
-    } else {
-      onSelectCustomVoice(null);
-      onChange({ voiceMode: "preset" });
-    }
-  };
   const style = DUB_TONES.find((tone) => tone.value === settings.tone);
-  const studioVoice = VOICES.find((v) => v.id === settings.voiceId);
-  const savedVoice = savedCustomVoices.find((v) => v.id === activeCustomVoiceId);
 
   return (
     <StudioRail sticky label="Dubbing settings" className="lg:col-start-2 lg:row-span-2 lg:row-start-1" action={action}>
-      <input
-        ref={fileInput}
-        type="file"
-        accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.webm"
-        tabIndex={-1}
-        aria-label="Choose a voice sample"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          e.target.value = "";
-          if (f) onUploadCustomVoiceFile(f);
-        }}
-        className="sr-only"
-      />
-
       <Step n={1} title="Languages">
         <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
           <select
@@ -343,89 +200,14 @@ export function DubControls({
         </div>
       </Step>
 
-      <Step
-        n={2}
-        title="Voice"
-        aside={tab === "studio" ? studioVoice?.name : tab === "mine" ? savedVoice?.name : "Speaker's own voice"}
-      >
-        <Tabs label="Voice" options={tabs} value={tab} onChange={(value) => pickTab(value)} />
-
-        <div className="mt-3 border border-line-strong bg-white">
-          {tab === "original" ? (
-            customUploadLoading ? (
-              <p className="flex items-center gap-2 px-3 py-3.5 text-[13.5px] text-muted" role="status">
-                <Loader2 size={15} className="animate-spin text-accent-deep" aria-hidden />
-                Preparing your recording…
-              </p>
-            ) : usingUpload && customUploadRef ? (
-              <VoiceRow
-                name={customUploadFileName || "Your recording"}
-                detail={`${customUploadRef.durationSeconds}s of clear speech`}
-                selected
-                playing={playing === "upload"}
-                onPlay={() => play("upload", customUploadRef.previewUrl)}
-                end={
-                  <ToolIcon label="Remove the recording" slot="sample-remove" className="!border-0" onClick={onClearCustomVoiceUpload}>
-                    <X size={15} aria-hidden />
-                  </ToolIcon>
-                }
-              />
-            ) : speakerRef ? (
-              <VoiceRow
-                name="From your file"
-                detail={`${formatTime(speakerRef.startSec, true)} – ${formatTime(speakerRef.endSec, true)} · ${speakerRef.durationSeconds}s`}
-                selected
-                playing={playing === "file"}
-                onPlay={() => play("file", speakerRef.previewUrl)}
-              />
-            ) : (
-              <p className="px-3 py-3.5 text-[13.5px] leading-snug text-muted">
-                The clearest 20 seconds of speech in your file become the voice.
-              </p>
-            )
-          ) : tab === "mine" ? (
-            savedCustomVoices.map((voice) => (
-              <VoiceRow
-                key={voice.id}
-                name={voice.name}
-                detail={voice.durationSeconds ? `Cloned · ${voice.durationSeconds.toFixed(1)}s sample` : "Cloned voice"}
-                selected={voice.id === activeCustomVoiceId}
-                playing={playing === voice.id}
-                onPlay={() => play(voice.id, savedVoiceSampleUrl(voice))}
-                onPick={() => {
-                  onSelectCustomVoice(voice.id);
-                  onChange({ voiceMode: "clone", cloneSource: "saved_voice" });
-                }}
-              />
-            ))
-          ) : (
-            <div className="studio-main max-h-[clamp(200px,32vh,340px)] overflow-y-auto">
-              {VOICES.map((voice) => (
-                <VoiceRow
-                  key={voice.id}
-                  name={voice.name}
-                  detail={voice.descriptor}
-                  selected={settings.voiceId === voice.id}
-                  playing={playing === `preset-${voice.id}`}
-                  onPlay={() => play(`preset-${voice.id}`, `/api/audio/tts/voices/${voice.id}/sample`)}
-                  onPick={() => onChange({ voiceId: voice.id as VoiceId })}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-
-        {tab === "original" && !customUploadLoading ? (
-          <button
-            type="button"
-            onClick={() =>
-              usingUpload ? onChange({ cloneSource: "auto_vad" }) : fileInput.current?.click()
-            }
-            className="mt-2.5 text-[13px] font-semibold text-accent-deep hover:underline"
-          >
-            {usingUpload ? "Use the voice from the file instead" : "Use a recording of my own instead"}
-          </button>
-        ) : null}
+      <Step n={2} title="Voices" aside={cast.length === 1 ? "1 speaker" : `${cast.length} speakers`}>
+        <DubCast
+          cast={cast}
+          onCast={onCast}
+          saved={savedCustomVoices}
+          scriptSpeakers={scriptSpeakers}
+          onSeek={onSeek}
+        />
       </Step>
 
       <Step n={3} title="Style" aside={style?.hint}>

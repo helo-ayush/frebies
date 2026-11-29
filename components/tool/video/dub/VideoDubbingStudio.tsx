@@ -73,6 +73,7 @@ import {
 } from "@/lib/video/dub-types";
 import { BindVideoModal } from "./BindVideoModal";
 import { DubControls } from "./DubControls";
+import { castToSpeakerVoices, newCastEntry, type CastEntry, type ScriptSpeaker } from "./DubCast";
 import {
   buildVad20sReferenceFromBuffer,
   detectMediaKind,
@@ -86,6 +87,7 @@ import {
 
 const ACTIVE_DUB_STATUSES = new Set([
   "queued",
+  "separating",
   "waiting_for_server",
   "transcribing",
   "translating",
@@ -110,11 +112,19 @@ type OverlayCaptionMode = "translated" | "original" | "dual" | "off";
 function dubStatusLabel(job: DubJobSnapshot): string {
   switch (job.status) {
     case "queued":
-      return /waiting in line/i.test(job.stageLabel || "") ? job.stageLabel.replace(/\.+$/, "") : "Queued";
+      return /waiting in line/i.test(job.stageLabel || "") ? job.stageLabel.replace(/\.+$/, "") : "Starting";
+    case "separating": {
+      const part = /\((\d+)\/(\d+)\)/.exec(job.stageLabel || "");
+      return part && Number(part[2]) > 1
+        ? `Separating voice and music · part ${part[1]} of ${part[2]}`
+        : "Separating voice and music";
+    }
     case "waiting_for_server":
-      return "Getting things ready";
-    case "transcribing":
-      return "Transcribing";
+      return "Starting the voice server";
+    case "transcribing": {
+      const part = /Trip (\d+)\/(\d+)/i.exec(job.stageLabel || "");
+      return part && Number(part[2]) > 1 ? `Transcribing · part ${part[1]} of ${part[2]}` : "Transcribing";
+    }
     case "translating":
       return "Translating";
     case "synthesizing":
@@ -165,6 +175,8 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
 
   const [savedClones, setSavedClones] = useState<SavedCustomVoice[]>([]);
   const [activeCloneId, setActiveCloneId] = useState<string | null>(null);
+  // One voice per speaker, matched in the order they first talk.
+  const [cast, setCast] = useState<CastEntry[]>(() => [newCastEntry()]);
 
   const [browserStage, setBrowserStage] = useState<{ label: string; percent: number } | null>(null);
   const [transcribing, setTranscribing] = useState(false);
@@ -688,8 +700,10 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
         }
       }
 
-      // Send normalized audio when we need server Deepgram/VAD/OpenRouter pipeline OR background ducking
-      const needServerSourceAudio = segments.length === 0 || settings.keepBackground;
+      // The audio always goes along: anyone not on the cast is cloned from it, and it carries the background.
+      const needServerSourceAudio = true;
+      const speakerVoices = castToSpeakerVoices(cast, savedClones);
+      const firstStudio = cast.find((c) => c.voice.kind === "studio")?.voice;
 
       let res: Response;
       const payload = {
@@ -698,18 +712,21 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
         durationSeconds: effectiveDuration,
         sourceLanguage: settings.sourceLanguage,
         targetLanguage: settings.targetLanguage,
-        voiceMode: settings.voiceMode,
-        cloneSource: settings.cloneSource,
-        voiceId: settings.voiceId,
-        customVoice: refToSend,
+        voiceMode: speakerVoices.every((v) => v.source === "studio") ? "preset" : "clone",
+        cloneSource: "auto_vad",
+        voiceId: firstStudio && firstStudio.kind === "studio" ? firstStudio.voiceId : settings.voiceId,
+        customVoice: null,
+        speakerVoices,
         tone: settings.tone,
         keepBackground: settings.keepBackground,
         backgroundLevel: settings.backgroundLevel,
         syncToTimeline: settings.syncToTimeline,
         preferredStudio: settings.preferredStudio,
         segments,
-        vadReferenceInfo: vadInfoToSend,
+        vadReferenceInfo: null,
       };
+      void refToSend;
+      void vadInfoToSend;
 
       if (needServerSourceAudio) {
         setBrowserStage({ label: "Uploading compact audio to dubbing pipeline...", percent: 88 });
@@ -854,39 +871,49 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
   /** The dub started (or opened) from the file on the stage. */
   const stageJob = activeDubJobId ? (jobs.find((j) => j.id === activeDubJobId) ?? null) : null;
   const runningJob = stageJob && ACTIVE_DUB_STATUSES.has(stageJob.status) ? stageJob : null;
+  const scriptSpeakers: ScriptSpeaker[] = (() => {
+    const by = new Map<number, ScriptSpeaker>();
+    for (const seg of segments) {
+      if (typeof seg.speaker !== "number") continue;
+      const cur = by.get(seg.speaker);
+      if (cur) cur.lines += 1;
+      else by.set(seg.speaker, { speaker: seg.speaker, firstSec: seg.startSec, lines: 1 });
+    }
+    return Array.from(by.values()).sort((a, b) => a.speaker - b.speaker);
+  })();
   const resultJob =
     stageJob && stageJob.status === "completed" && stageJob.audioUrl ? stageJob : null;
   const failedJob = stageJob && stageJob.status === "failed" ? stageJob : null;
 
-  // One pipeline: extract (0) → transcribe (1) → translate (2) → dub (3).
+  // One pipeline: upload (0) → separate (1) → transcribe (2) → translate (3) → voices (4) → mix (5).
   const uploadingAudio = submitting && Boolean(browserStage) && (browserStage?.percent ?? 0) >= 88;
   let activeStep: number | null = null;
   let stepLabel = "";
   if (customUploadLoading) {
     stepLabel = "Preparing voice sample";
   } else if (transcribing) {
-    activeStep = 1;
+    activeStep = 2;
     stepLabel = "Transcribing and translating";
   } else if (translating) {
-    activeStep = 2;
+    activeStep = 3;
     stepLabel = "Translating";
   } else if (browserStage) {
-    activeStep = uploadingAudio ? 3 : 0;
+    activeStep = 0;
     stepLabel = uploadingAudio ? "Uploading audio" : "Extracting audio on your device";
   } else if (submitting) {
-    activeStep = 3;
+    activeStep = 0;
     stepLabel = "Starting the dub";
   } else if (runningJob) {
-    activeStep =
-      runningJob.status === "transcribing"
-        ? 1
-        : runningJob.status === "translating"
-          ? 2
-          : runningJob.status === "synthesizing" || runningJob.status === "mixing"
-            ? 3
-            : runningJob.segments.length > 0
-              ? 3
-              : 1;
+    const byStatus: Record<string, number> = {
+      queued: 0,
+      separating: 1,
+      transcribing: 2,
+      translating: 3,
+      waiting_for_server: 4,
+      synthesizing: 4,
+      mixing: 5,
+    };
+    activeStep = byStatus[runningJob.status] ?? 0;
     stepLabel = dubStatusLabel(runningJob);
   }
   const stepPercent = browserStage
@@ -897,11 +924,11 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
   const stepDetail = browserStage ? plainStageDetail(browserStage.label) : "";
   const stepTitle = browserStage?.label ?? runningJob?.stageLabel;
   const stepsDone = resultJob
-    ? 4
+    ? 6
     : segments.length > 0
       ? translatedCount === segments.length
-        ? 3
-        : 2
+        ? 4
+        : 3
       : 0;
 
   const pipelineBusy = submitting || transcribing || translating || Boolean(browserStage);
@@ -1344,33 +1371,6 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                                     Speaker {seg.speaker + 1}
                                   </span>
                                 )}
-                                {settings.voiceMode === "clone" &&
-                                  settings.cloneSource !== "custom_upload" &&
-                                  normalizedAudioRef.current?.audioBuffer && (
-                                    <button
-                                      type="button"
-                                      aria-pressed={Boolean(isRefSource)}
-                                      onClick={() => {
-                                        const buf = normalizedAudioRef.current?.audioBuffer;
-                                        if (!buf) return;
-                                        const refClip = buildVad20sReferenceFromBuffer(buf, segments, seg.id, 20);
-                                        if (refClip) {
-                                          setSpeakerRef((prev) => {
-                                            if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
-                                            return refClip;
-                                          });
-                                        }
-                                      }}
-                                      title="Take the voice sample starting at this line"
-                                      className={`border px-2 py-1 text-[12.5px] transition-colors ${
-                                        isRefSource
-                                          ? "border-accent-deep bg-accent-deep text-white"
-                                          : "border-line-strong text-muted hover:border-ink hover:text-ink"
-                                      }`}
-                                    >
-                                      {isRefSource ? "Voice sample" : "Use as sample"}
-                                    </button>
-                                  )}
                                 <ToolIcon
                                   label={`Remove segment ${idx + 1}`}
                                   slot="line-remove"
@@ -1456,22 +1456,16 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
           action={railAction}
           settings={settings}
           onChange={patchSettings}
-          speakerRef={speakerRef}
-          customUploadRef={customUploadRef}
-          customUploadFileName={customUploadFileName}
-          customUploadLoading={customUploadLoading}
-          onUploadCustomVoiceFile={(file) => void handleCustomVoiceUpload(file)}
-          onClearCustomVoiceUpload={() => {
-            setCustomUploadRef((prev) => {
-              if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
-              return null;
-            });
-            setCustomUploadFileName(null);
-            patchSettings({ cloneSource: "auto_vad" });
-          }}
+          cast={cast}
+          onCast={setCast}
           savedCustomVoices={savedClones}
-          activeCustomVoiceId={activeCloneId}
-          onSelectCustomVoice={setActiveCloneId}
+          scriptSpeakers={scriptSpeakers}
+          onSeek={(sec) => {
+            const el = videoElRef.current;
+            if (!el) return;
+            el.currentTime = sec;
+            void el.play().catch(() => {});
+          }}
           pool={pool}
         />
 
@@ -1699,7 +1693,7 @@ function StageNotes({
   );
 }
 
-const DUB_STEPS = ["Extract", "Transcribe", "Translate", "Dub"] as const;
+const DUB_STEPS = ["Upload", "Separate", "Transcribe", "Translate", "Voices", "Mix"] as const;
 
 /** The whole pipeline in one place: four cells, and one progress line for the active one. */
 function DubStepper({
@@ -1719,7 +1713,7 @@ function DubStepper({
 }) {
   return (
     <div className="shrink-0 border-b border-line bg-panel">
-      <ol className="grid grid-cols-4" aria-label="Dubbing steps">
+      <ol className="grid grid-cols-6" aria-label="Dubbing steps">
         {DUB_STEPS.map((name, index) => {
           const active = activeStep === index;
           const done = !active && ((activeStep !== null && index < activeStep) || index < stepsDone);
@@ -1727,8 +1721,8 @@ function DubStepper({
             <li
               key={name}
               aria-current={active ? "step" : undefined}
-              className={`flex min-h-[52px] min-w-0 items-center gap-2.5 border-l border-line px-2 first:border-l-0 max-xl:justify-center xl:px-5 ${
-                active ? "bg-ink text-white" : ""
+              className={`relative flex min-h-[52px] min-w-0 items-center gap-2 border-l border-line px-2 first:border-l-0 max-xl:justify-center xl:px-3.5 ${
+                active ? "bg-white" : ""
               }`}
             >
               <span
@@ -1744,10 +1738,11 @@ function DubStepper({
                   index + 1
                 )}
               </span>
-              <span className={`truncate text-[11.5px] uppercase xl:text-[13px] ${active || done ? "font-semibold" : "text-muted"}`}>
+              <span className={`truncate text-[11.5px] uppercase xl:text-[12.5px] ${active || done ? "font-semibold" : "text-muted"}`}>
                 {name}
                 {done ? <span className="sr-only"> (done)</span> : null}
               </span>
+              {active ? <span aria-hidden className="absolute inset-x-0 bottom-0 h-[2px] bg-accent" /> : null}
             </li>
           );
         })}
@@ -1766,7 +1761,7 @@ function DubStepper({
           </div>
           <div className="mt-2 h-[6px] overflow-hidden bg-line-strong/50">
             <div
-              className={`h-full bg-accent transition-[width] duration-300 ${percent === null ? "fb-blink" : ""}`}
+              className={`h-full bg-accent transition-[width] duration-[1200ms] ease-linear ${percent === null ? "fb-blink" : ""}`}
               style={{ width: percent === null ? "100%" : `${Math.max(4, Math.min(100, percent))}%` }}
             />
           </div>

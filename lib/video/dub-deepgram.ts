@@ -386,6 +386,19 @@ async function transcribeSinglePayloadWithDeepgram(params: {
  * Automatically slices media longer than 30 minutes into sequential 30-minute trips
  * (e.g., 2 hours = 4 trips) so payloads stay compact and fast without timeouts.
  */
+/**
+ * Renumbers diarized speakers in the order they first talk: speaker 0 is the first voice heard,
+ * speaker 1 the second, and so on. The cast the user sets up ("Speaker 1", "Speaker 2") follows this order.
+ */
+export function orderSpeakersByAppearance<T extends { speaker?: number }>(items: T[]): T[] {
+  const order = new Map<number, number>();
+  for (const item of items) {
+    const spk = item.speaker ?? 0;
+    if (!order.has(spk)) order.set(spk, order.size);
+  }
+  return items.map((item) => ({ ...item, speaker: order.get(item.speaker ?? 0) ?? 0 }));
+}
+
 export async function transcribeAudioWithDeepgram(params: {
   audioBuffer: Buffer;
   mimeType?: string;
@@ -458,7 +471,7 @@ export async function transcribeAudioWithDeepgram(params: {
 
       return {
         transcript: transcriptParts.join(" ").trim(),
-        words: mergedWords,
+        words: orderSpeakersByAppearance(mergedWords),
         detectedLanguage,
         durationSeconds: Number(totalDurationSec.toFixed(2)),
         modelUsed,
@@ -478,7 +491,8 @@ export async function transcribeAudioWithDeepgram(params: {
     mimeType,
     sourceLanguage,
   });
-  return offsetDeepgramResult(single, baseOffsetSec);
+  const result = offsetDeepgramResult(single, baseOffsetSec);
+  return { ...result, words: orderSpeakersByAppearance(result.words) };
 }
 
 /**
