@@ -462,3 +462,122 @@ function extractPurePcmVad20sWindow(
     },
   };
 }
+
+/**
+ * Extract one clean 12–15s reference WAV per diarized speaker (up to maxSpeakers) so multi-speaker
+ * videos automatically clone every distinct speaker instead of forcing one voice on everyone.
+ */
+export function extractMultiSpeakerCloneReferences(params: {
+  wavBuffer: Buffer;
+  words: DeepgramWord[];
+  targetDurationSec?: number;
+  maxSpeakers?: number;
+}): {
+  dominantSpeaker: number;
+  bySpeaker: Map<number, ExtractedVadReference>;
+} {
+  const { wavBuffer, words, targetDurationSec = 14, maxSpeakers = 8 } = params;
+  const bySpeaker = new Map<number, ExtractedVadReference>();
+
+  const speakerWords = new Map<number, DeepgramWord[]>();
+  const speakerDur = new Map<number, number>();
+  for (const w of words) {
+    const spk = w.speaker ?? 0;
+    const arr = speakerWords.get(spk) ?? [];
+    arr.push(w);
+    speakerWords.set(spk, arr);
+    speakerDur.set(spk, (speakerDur.get(spk) ?? 0) + Math.max(0.05, w.end - w.start));
+  }
+
+  const orderedSpeakers = Array.from(speakerDur.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, maxSpeakers);
+
+  const dominantSpeaker = orderedSpeakers[0]?.[0] ?? 0;
+
+  for (const [spk] of orderedSpeakers) {
+    const spkWordList = speakerWords.get(spk) ?? [];
+    if (spkWordList.length < 2) continue;
+    const extracted = extractVad20sCloneReference({
+      wavBuffer,
+      words: spkWordList,
+      targetDurationSec,
+    });
+    if (extracted) {
+      extracted.info.speaker = spk;
+      bySpeaker.set(spk, extracted);
+    }
+  }
+
+  // Ensure at least the dominant speaker has a fallback VAD clip
+  if (!bySpeaker.has(dominantSpeaker)) {
+    const fallback = extractVad20sCloneReference({
+      wavBuffer,
+      words,
+      targetDurationSec,
+    });
+    if (fallback) {
+      fallback.info.speaker = dominantSpeaker;
+      bySpeaker.set(dominantSpeaker, fallback);
+    }
+  }
+
+  return { dominantSpeaker, bySpeaker };
+}
+
+/**
+ * Slice [startSec, endSec] from isolated 24 kHz vocals so IndexTTS 2.5 can directly transfer
+ * the original actor's emotional delivery into the dubbed line via emo_audio_prompt.
+ */
+export function sliceSegmentEmotionAudio(
+  wavBuffer: Buffer,
+  startSec: number,
+  endSec: number,
+): string | null {
+  let parsed: ReturnType<typeof parseWav>;
+  try {
+    parsed = parseWav(wavBuffer);
+  } catch {
+    return null;
+  }
+
+  if (parsed.bitsPerSample !== 16 || parsed.sampleRate <= 0) return null;
+  const cappedEnd = Math.min(endSec, startSec + 12.0);
+  if (cappedEnd - startSec < 0.75) return null;
+
+  const sliced = slicePcm16Mono(
+    parsed.pcmData,
+    parsed.sampleRate,
+    parsed.numChannels,
+    parsed.bitsPerSample,
+    Math.max(0, startSec - 0.04),
+    cappedEnd + 0.04,
+  );
+  if (sliced.length < parsed.sampleRate * 0.8) return null;
+
+  // Trim pure edge silence while keeping expressive onset/breath
+  const threshold = 180;
+  let lo = 0;
+  while (lo < sliced.length - 1 && Math.abs(sliced[lo]) < threshold) lo += 1;
+  let hi = sliced.length - 1;
+  while (hi > lo && Math.abs(sliced[hi]) < threshold) hi -= 1;
+
+  lo = Math.max(0, lo - Math.round(parsed.sampleRate * 0.04));
+  hi = Math.min(sliced.length - 1, hi + Math.round(parsed.sampleRate * 0.05));
+  const trimmed = sliced.subarray(lo, hi + 1);
+  if (trimmed.length < parsed.sampleRate * 0.8) return null;
+
+  let sumSq = 0;
+  const stride = Math.max(1, Math.floor(trimmed.length / 4000));
+  let cnt = 0;
+  for (let i = 0; i < trimmed.length; i += stride) {
+    const v = trimmed[i] / 32768;
+    sumSq += v * v;
+    cnt += 1;
+  }
+  const rms = Math.sqrt(sumSq / Math.max(1, cnt));
+  if (rms < 0.012) return null;
+
+  const wav24 = normalizeAndEncode24kWav(trimmed, parsed.sampleRate);
+  return wav24.toString("base64");
+}

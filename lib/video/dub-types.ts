@@ -64,6 +64,16 @@ export type DubLanguageCode =
 
 export type DubTargetLanguageCode = Exclude<DubLanguageCode, "auto">;
 
+export type DubTtsEngine = "indextts" | "drama3";
+
+export const INDEXTTS_SUPPORTED_LANGS = new Set<DubTargetLanguageCode>([
+  "en",
+  "es",
+  "ja",
+  "zh",
+  "ar",
+]);
+
 export type DubTone = "natural" | "conversational" | "narration" | "cheerful";
 
 export type DubVoiceMode = "clone" | "preset";
@@ -128,19 +138,20 @@ export const DUB_TARGET_LANGUAGES: {
   nativeName: string;
   charsPerSec: number;
   iso639_2: string;
+  indexttsSupported?: boolean;
 }[] = [
-  { code: "hi", label: "Hindi", nativeName: "हिन्दी", charsPerSec: 11.5, iso639_2: "hin" },
-  { code: "en", label: "English", nativeName: "English", charsPerSec: 12.5, iso639_2: "eng" },
-  { code: "es", label: "Spanish", nativeName: "Español", charsPerSec: 13, iso639_2: "spa" },
-  { code: "fr", label: "French", nativeName: "Français", charsPerSec: 12.5, iso639_2: "fra" },
-  { code: "de", label: "German", nativeName: "Deutsch", charsPerSec: 12.5, iso639_2: "deu" },
-  { code: "pt", label: "Portuguese", nativeName: "Português", charsPerSec: 13, iso639_2: "por" },
-  { code: "it", label: "Italian", nativeName: "Italiano", charsPerSec: 13, iso639_2: "ita" },
-  { code: "ja", label: "Japanese", nativeName: "日本語", charsPerSec: 5.5, iso639_2: "jpn" },
-  { code: "ko", label: "Korean", nativeName: "한국어", charsPerSec: 6.5, iso639_2: "kor" },
-  { code: "zh", label: "Chinese (Mandarin)", nativeName: "中文", charsPerSec: 4.5, iso639_2: "zho" },
-  { code: "ar", label: "Arabic", nativeName: "العربية", charsPerSec: 11.5, iso639_2: "ara" },
-  { code: "ru", label: "Russian", nativeName: "Русский", charsPerSec: 12.5, iso639_2: "rus" },
+  { code: "en", label: "English", nativeName: "English", charsPerSec: 12.5, iso639_2: "eng", indexttsSupported: true },
+  { code: "es", label: "Spanish", nativeName: "Español", charsPerSec: 13, iso639_2: "spa", indexttsSupported: true },
+  { code: "ja", label: "Japanese", nativeName: "日本語", charsPerSec: 5.5, iso639_2: "jpn", indexttsSupported: true },
+  { code: "zh", label: "Chinese (Mandarin)", nativeName: "中文", charsPerSec: 4.5, iso639_2: "zho", indexttsSupported: true },
+  { code: "ar", label: "Arabic", nativeName: "العربية", charsPerSec: 11.5, iso639_2: "ara", indexttsSupported: true },
+  { code: "hi", label: "Hindi", nativeName: "हिन्दी", charsPerSec: 11.5, iso639_2: "hin", indexttsSupported: false },
+  { code: "fr", label: "French", nativeName: "Français", charsPerSec: 12.5, iso639_2: "fra", indexttsSupported: false },
+  { code: "de", label: "German", nativeName: "Deutsch", charsPerSec: 12.5, iso639_2: "deu", indexttsSupported: false },
+  { code: "pt", label: "Portuguese", nativeName: "Português", charsPerSec: 13, iso639_2: "por", indexttsSupported: false },
+  { code: "it", label: "Italian", nativeName: "Italiano", charsPerSec: 13, iso639_2: "ita", indexttsSupported: false },
+  { code: "ko", label: "Korean", nativeName: "한국어", charsPerSec: 6.5, iso639_2: "kor", indexttsSupported: false },
+  { code: "ru", label: "Russian", nativeName: "Русский", charsPerSec: 12.5, iso639_2: "rus", indexttsSupported: false },
 ];
 
 export const DUB_TONES: { value: DubTone; label: string; hint: string; ttsStyle: TtsStyle }[] = [
@@ -167,6 +178,8 @@ export type DubSegment = {
   translatedText: string;
   speaker?: number;
   speakerLabel?: string;
+  emotion?: string;
+  emoVector?: number[];
 };
 
 export type DubAlignedSegment = DubSegment & {
@@ -210,7 +223,7 @@ export type DubSettings = {
 
 export const DEFAULT_DUB_SETTINGS: DubSettings = {
   sourceLanguage: "auto",
-  targetLanguage: "hi",
+  targetLanguage: "en",
   voiceMode: "clone",
   cloneSource: "auto_vad",
   voiceId: "aria",

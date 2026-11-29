@@ -399,14 +399,14 @@ async function mixSpeechAndBackgroundToMp3(params: {
   const bgVolume = params.isInstrumentalStem
     ? Math.min(1.65, Math.max(0.55, bgGain * 2.8))
     : Math.max(0.2, bgGain * 1.35);
-  const scRatio = params.isInstrumentalStem ? 2.0 : 5.0;
-  const scThreshold = params.isInstrumentalStem ? 0.045 : 0.022;
+  const scRatio = params.isInstrumentalStem ? 1.8 : 5.0;
+  const scThreshold = params.isInstrumentalStem ? 0.048 : 0.022;
   const scAttack = params.isInstrumentalStem ? 45 : 30;
-  const scRelease = params.isInstrumentalStem ? 380 : 280;
+  const scRelease = params.isInstrumentalStem ? 400 : 280;
 
-  // sidechaincompress gently tucks instrumental/ambient bed during speech while keeping stereo clarity.
+  // Gentle studio polish on dubbed voice + musical stereo sidechain ducking on the instrumental bed.
   const filterComplex =
-    `[0:a]aresample=${OUTPUT_SAMPLE_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo[sp];` +
+    `[0:a]aresample=${OUTPUT_SAMPLE_RATE},highpass=f=75,acompressor=threshold=-18dB:ratio=2.2:attack=15:release=140:makeup=1.5,aformat=sample_fmts=fltp:channel_layouts=stereo[sp];` +
     `[sp]asplit=2[sp_sc][sp_mix];` +
     `[1:a]aresample=${OUTPUT_SAMPLE_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${bgVolume.toFixed(2)}[bg];` +
     `[bg][sp_sc]sidechaincompress=threshold=${scThreshold}:ratio=${scRatio}:attack=${scAttack}:release=${scRelease}:makeup=1[bg_ducked];` +
@@ -482,6 +482,7 @@ export async function assembleDubbedSpeechTrack(options: {
   rawWavs: Buffer[];
   totalDurationSec: number;
   syncToTimeline: boolean;
+  nativeDurationSynced?: boolean;
   voiceLabel: string;
   title: string;
   keepBackground?: boolean;
@@ -571,12 +572,15 @@ export async function assembleDubbedSpeechTrack(options: {
     const availableWindowSec = Math.max(0.55, slotEndLimit - Math.min(seg.startSec, targetStartSec));
 
     // Layer 3 (Wide 1.00x Natural Speed Deadband + Damped Tempo Curve):
-    // Keep 1.00x normal speech speed across [0.85 * originalSlotSec, 1.08 * availableWindowSec].
+    // For IndexTTS 2.5 (nativeDurationSynced), keep an extra-wide 1.00x deadband so BigVGAN audio stays untouched.
+    const highDeadband = options.nativeDurationSynced ? 1.12 : 1.08;
+    const lowDeadband = options.nativeDurationSynced ? 0.82 : 0.85;
+    const tempoCeiling = options.nativeDurationSynced ? 1.14 : MAX_ATEMPO;
     let desiredTempo = 1;
-    if (syncToTimeline && spokenSec > availableWindowSec * 1.08) {
+    if (syncToTimeline && spokenSec > availableWindowSec * highDeadband) {
       const rawTempo = spokenSec / availableWindowSec;
-      desiredTempo = Math.min(MAX_ATEMPO, 1 + (rawTempo - 1) * 0.7);
-    } else if (syncToTimeline && spokenSec < originalSlotSec * 0.85) {
+      desiredTempo = Math.min(tempoCeiling, 1 + (rawTempo - 1) * 0.7);
+    } else if (syncToTimeline && spokenSec < originalSlotSec * lowDeadband) {
       desiredTempo = Math.max(MIN_ATEMPO, spokenSec / (originalSlotSec * 0.92));
     }
 

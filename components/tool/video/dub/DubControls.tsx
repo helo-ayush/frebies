@@ -141,8 +141,13 @@ export function DubControls({
                 className="fb-input mt-1.5 cursor-pointer !pl-3"
               >
                 {DUB_TARGET_LANGUAGES.map((lang) => (
-                  <option key={lang.code} value={lang.code}>
+                  <option
+                    key={lang.code}
+                    value={lang.code}
+                    disabled={lang.indexttsSupported === false}
+                  >
                     {lang.label}
+                    {lang.indexttsSupported === false ? " (Coming soon)" : ""}
                   </option>
                 ))}
               </select>

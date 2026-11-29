@@ -3,7 +3,7 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { CustomVoiceInput, VoiceId } from "@/components/tool/audio/tts/model";
-import { getPresetVoiceReference } from "@/lib/audio/voice-presets";
+import { getPresetVoiceReference, getPresetVoiceReferenceAsync } from "@/lib/audio/voice-presets";
 import { getTtsManager } from "@/lib/audio/tts-manager";
 import { estimateMaxNewTokens } from "@/lib/audio/tts-text";
 import { getGenerationStore } from "@/lib/storage/generation-store";
@@ -14,14 +14,21 @@ import {
   prepareAudioForDeepgramAndVad,
   transcribeAudioWithDeepgram,
 } from "./dub-deepgram";
+import { synthesizeWithIndexTtsPool, type IndexTtsSegmentTask } from "./dub-indextts";
 import {
   chunkAndTranslateWordsWithOpenRouter,
   translateDubSegments,
 } from "./dub-translate";
-import { extractVad20sCloneReference } from "./dub-vad";
+import {
+  extractMultiSpeakerCloneReferences,
+  extractVad20sCloneReference,
+  sliceSegmentEmotionAudio,
+  type ExtractedVadReference,
+} from "./dub-vad";
 import { separateAudioStemsWithGpu } from "./dub-vocal-separator";
 import {
   DUB_TONES,
+  INDEXTTS_SUPPORTED_LANGS,
   MAX_DUB_DURATION_SEC,
   buildDualSrtFromSegments,
   buildSrtFromSegments,
@@ -35,12 +42,23 @@ import {
   type DubSegment,
   type DubTargetLanguageCode,
   type DubTone,
+  type DubTtsEngine,
   type DubVoiceMode,
   type VadReferenceInfo,
 } from "./dub-types";
 
 export const DUB_TOOL_SLUG = "video/dubbing";
-const DUB_MANAGER_REVISION = 3;
+const DUB_MANAGER_REVISION = 4;
+
+function prepareIndexTtsLine(seg: DubSegment): string {
+  const raw = (seg.translatedText || seg.sourceText || "").trim();
+  if (!raw) return "";
+  return raw
+    .replace(/\[[^\]]*\]/g, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 function estimateSourceWords(text: string): number {
   const clean = text.replace(/\[[^\]]*\]/g, " ").replace(/<[^>]+>/g, " ").trim();
@@ -407,16 +425,24 @@ class VideoDubManagerCore {
 
   private async executeJob(job: InternalDubJob): Promise<void> {
     const ttsManager = getTtsManager();
+    const dubEngine: DubTtsEngine =
+      process.env.DUB_TTS_ENGINE === "drama3" ||
+      !INDEXTTS_SUPPORTED_LANGS.has(job.input.targetLanguage)
+        ? "drama3"
+        : "indextts";
     let backgroundWavBuffer: Buffer | null = null;
     let backgroundIsCleanStem = false;
 
     try {
       let workingSegments = job.input.segments.map((s) => ({ ...s }));
       let customVoiceToUse = job.input.customVoice ? { ...job.input.customVoice } : null;
+      let multiSpeakerRefs: Map<number, ExtractedVadReference> | null = null;
+      let dominantSpeakerId = 0;
 
-      // Prepare source audio on disk if provided (used for Deepgram ASR, VAD 20s clone, or background mix)
+      // Prepare source audio on disk if provided (used for Deepgram ASR, VAD clone, or background mix)
       let preparedAudio: {
         wav24kBuffer: Buffer;
+        wav24kStereoBuffer: Buffer;
         deepgramPayload: Buffer;
         deepgramMimeType: string;
         durationSeconds: number;
@@ -441,17 +467,23 @@ class VideoDubManagerCore {
 
         if (needVocals || needInstrumental) {
           job.progress = 6;
-          job.stageLabel = "Separating clean vocals & instrumental BGM on L20 GPU...";
-          const sep = await separateAudioStemsWithGpu(preparedAudio.wav24kBuffer, {
-            model: "bs_roformer",
-            returnVocals: needVocals,
-            returnInstrumental: needInstrumental,
-            onProgress: (done, total) => {
-              if (total > 1) {
-                job.stageLabel = `Separating vocals & BGM on L20 GPU (${done}/${total})...`;
-              }
+          job.stageLabel = needInstrumental
+            ? "Separating clean vocals & stereo BGM on L20 GPU..."
+            : "Separating clean vocals on L20 GPU...";
+          const sep = await separateAudioStemsWithGpu(
+            needInstrumental ? preparedAudio.wav24kStereoBuffer : preparedAudio.wav24kBuffer,
+            {
+              model: "bs_roformer",
+              returnVocals: needVocals || dubEngine === "indextts",
+              returnInstrumental: needInstrumental,
+              keepStereoInstrumental: true,
+              onProgress: (done, total) => {
+                if (total > 1) {
+                  job.stageLabel = `Separating vocals & stereo BGM on L20 GPU (${done}/${total})...`;
+                }
+              },
             },
-          });
+          );
 
           if (sep.separated) {
             if (sep.vocalsWav24k) {
@@ -461,10 +493,10 @@ class VideoDubManagerCore {
               backgroundWavBuffer = sep.instrumentalWav24k;
               backgroundIsCleanStem = true;
             } else if (needInstrumental) {
-              backgroundWavBuffer = preparedAudio.wav24kBuffer;
+              backgroundWavBuffer = preparedAudio.wav24kStereoBuffer;
             }
           } else if (needInstrumental) {
-            backgroundWavBuffer = preparedAudio.wav24kBuffer;
+            backgroundWavBuffer = preparedAudio.wav24kStereoBuffer;
           }
         }
       }
@@ -505,39 +537,67 @@ class VideoDubManagerCore {
           job.input.durationSeconds = job.durationSeconds;
         }
 
-        // Step 1b: Extract ~20s VAD continuous speech sample from isolated vocals
+        // Step 1b: Extract clean speaker reference(s) via VAD + diarization
         if (job.input.voiceMode === "clone" && !customVoiceToUse?.audioBase64) {
           job.progress = 14;
-          job.stageLabel = "Finding ~20s clean vocal sample via VAD...";
-          const vadRef = extractVad20sCloneReference({
-            wavBuffer: cleanVocalsWav24k || preparedAudio.wav24kBuffer,
-            words: dg.words,
-            targetDurationSec: 20,
-          });
-          if (vadRef) {
-            customVoiceToUse = {
-              name: `${job.input.sourceVideoName.replace(/\.[^/.]+$/, "").slice(0, 22)} (20s VAD)`,
-              audioBase64: vadRef.audioBase64,
-              text: vadRef.info.text,
-            };
-            job.vadReferenceInfo = vadRef.info;
-            job.voiceLabel = customVoiceToUse.name;
+          if (dubEngine === "indextts") {
+            job.stageLabel = "Extracting clean speaker voice profile(s) via VAD...";
+            const multi = extractMultiSpeakerCloneReferences({
+              wavBuffer: cleanVocalsWav24k || preparedAudio.wav24kBuffer,
+              words: dg.words,
+              targetDurationSec: 14,
+              maxSpeakers: 8,
+            });
+            multiSpeakerRefs = multi.bySpeaker;
+            dominantSpeakerId = multi.dominantSpeaker;
+            const vadRef = multi.bySpeaker.get(dominantSpeakerId) ?? null;
+            if (vadRef) {
+              const spkCount = multi.bySpeaker.size;
+              const baseStem = job.input.sourceVideoName.replace(/\.[^/.]+$/, "").slice(0, 20);
+              customVoiceToUse = {
+                name:
+                  spkCount > 1
+                    ? `${baseStem} (${spkCount} speakers VAD)`
+                    : `${baseStem} (14s VAD)`,
+                audioBase64: vadRef.audioBase64,
+                text: vadRef.info.text,
+              };
+              job.vadReferenceInfo = vadRef.info;
+              job.voiceLabel = customVoiceToUse.name;
+            }
+          } else {
+            job.stageLabel = "Finding ~20s clean vocal sample via VAD...";
+            const vadRef = extractVad20sCloneReference({
+              wavBuffer: cleanVocalsWav24k || preparedAudio.wav24kBuffer,
+              words: dg.words,
+              targetDurationSec: 20,
+            });
+            if (vadRef) {
+              customVoiceToUse = {
+                name: `${job.input.sourceVideoName.replace(/\.[^/.]+$/, "").slice(0, 22)} (20s VAD)`,
+                audioBase64: vadRef.audioBase64,
+                text: vadRef.info.text,
+              };
+              job.vadReferenceInfo = vadRef.info;
+              job.voiceLabel = customVoiceToUse.name;
+            }
           }
         }
 
         job.status = "translating";
         job.progress = 17;
-        job.stageLabel = `Semantic chunking & translating into ${getDubLanguageLabel(job.input.targetLanguage)} via Nemotron 3 Ultra...`;
+        job.stageLabel = `Batch semantic chunking & translating into ${getDubLanguageLabel(job.input.targetLanguage)}...`;
 
         const chunked = await chunkAndTranslateWordsWithOpenRouter({
           words: dg.words,
           sourceLanguage: dg.detectedLanguage || job.input.sourceLanguage,
           targetLanguage: job.input.targetLanguage,
           tone: job.input.tone,
+          engine: dubEngine,
           autoTranslate: true,
           onTripProgress: (idx, total, label) => {
             job.progress = 17 + Math.round(((idx + 0.5) / Math.max(1, total)) * 4);
-            job.stageLabel = `${label}: Semantic chunking & Drama 3 tags via Nemotron 3 Ultra...`;
+            job.stageLabel = `${label}: Batch chunking & translation...`;
           },
         });
 
@@ -545,7 +605,7 @@ class VideoDubManagerCore {
         job.modelUsed = chunked.modelUsed;
         job.detectedLanguage = chunked.detectedLanguage || dg.detectedLanguage;
       } else {
-        // Pre-chunked segments provided: translate any untranslated lines via OpenRouter
+        // Pre-chunked segments provided: batch-translate any untranslated lines via OpenRouter
         const needsTranslate =
           !job.input.skipTranslation &&
           workingSegments.some((s) => s.sourceText.trim() && !s.translatedText.trim());
@@ -553,15 +613,16 @@ class VideoDubManagerCore {
         if (needsTranslate) {
           job.status = "translating";
           job.progress = 12;
-          job.stageLabel = `Translating ${workingSegments.length} lines with Drama 3 expression tags via Nemotron 3 Ultra...`;
+          job.stageLabel = `Batch-translating ${workingSegments.length} lines...`;
           const translated = await translateDubSegments({
             segments: workingSegments,
             sourceLanguage: job.input.sourceLanguage,
             targetLanguage: job.input.targetLanguage,
             tone: job.input.tone,
+            engine: dubEngine,
             onTripProgress: (idx, total, label) => {
               job.progress = 12 + Math.round(((idx + 0.5) / Math.max(1, total)) * 8);
-              job.stageLabel = `${label}: Translating via Nemotron 3 Ultra...`;
+              job.stageLabel = `${label}: Batch translation...`;
             },
           });
           workingSegments = translated.segments;
@@ -576,18 +637,18 @@ class VideoDubManagerCore {
       }
       job.segmentsTotal = activeSegments.length;
 
-      // Step 2: Ensure custom reference voice is available if cloning
+      // Step 2: Ensure reference voice is available if cloning
       const toneMeta = DUB_TONES.find((t) => t.value === job.input.tone) ?? DUB_TONES[0];
       const useCustom = job.input.voiceMode === "clone" || Boolean(customVoiceToUse?.audioBase64);
 
       if (useCustom && !customVoiceToUse?.audioBase64 && preparedAudio) {
         const vadFallback = extractVad20sCloneReference({
           wavBuffer: cleanVocalsWav24k || preparedAudio.wav24kBuffer,
-          targetDurationSec: 20,
+          targetDurationSec: dubEngine === "indextts" ? 14 : 20,
         });
         if (vadFallback) {
           customVoiceToUse = {
-            name: `${job.input.sourceVideoName.replace(/\.[^/.]+$/, "").slice(0, 22)} (20s VAD)`,
+            name: `${job.input.sourceVideoName.replace(/\.[^/.]+$/, "").slice(0, 22)} (VAD)`,
             audioBase64: vadFallback.audioBase64,
             text: vadFallback.info.text,
           };
@@ -595,7 +656,7 @@ class VideoDubManagerCore {
         }
       }
 
-      if (useCustom && !customVoiceToUse?.audioBase64) {
+      if (useCustom && !customVoiceToUse?.audioBase64 && (!multiSpeakerRefs || multiSpeakerRefs.size === 0)) {
         throw new Error(
           "No clean voice reference could be extracted. Upload a custom voice sample or switch to a Studio preset voice.",
         );
@@ -603,41 +664,123 @@ class VideoDubManagerCore {
 
       job.status = "synthesizing";
       job.progress = 22;
-      job.stageLabel = `Synthesizing ${activeSegments.length} expressive lines via Drama 3...`;
 
-      const { wavs, studioLabel } = await ttsManager.synthesizeSegmentPool({
-        segments: activeSegments.map((seg) => {
-          const line = prepareDubLineForSynthesis(seg, job.input.tone);
-          return {
-            text: line,
-            maxNewTokens: estimateMaxNewTokens(line),
-          };
-        }),
-        voice: job.input.voiceId,
-        customVoice: useCustom ? customVoiceToUse : null,
-        preferredStudio: job.input.preferredStudio,
-        style: toneMeta.ttsStyle,
-        temperature:
-          toneMeta.ttsStyle === "narration" ? 0.68 : toneMeta.ttsStyle === "cheerful" ? 0.84 : 0.78,
-        topP: 0.84,
-        onWaiting: (bootingLabel, phase) => {
-          job.status = "waiting_for_server";
-          if (!job.bootStartedAt) job.bootStartedAt = Date.now();
-          job.stageLabel = `Warming up ${bootingLabel || "voice GPU"} (${phase || "booting"}) — dubbing resumes automatically...`;
-        },
-        onProgress: (done, total, sLabel) => {
-          job.status = "synthesizing";
-          job.segmentsDone = done;
-          job.segmentsTotal = total;
-          if (sLabel) job.assignedStudioLabel = sLabel;
-          job.progress = 22 + Math.round((done / Math.max(1, total)) * 60);
-        },
-        onStageLabel: (label) => {
-          if (job.status === "synthesizing") {
-            job.stageLabel = label;
+      let wavs: Buffer[];
+      let studioLabel: string | null = null;
+
+      if (dubEngine === "indextts") {
+        job.stageLabel = `Synthesizing ${activeSegments.length} expressive lines via IndexTTS 2.5...`;
+
+        const speakersToRegister: Array<{ speakerId: string; audioBase64: string }> = [];
+        const spkIdByNumber = new Map<number, string>();
+        let fallbackSpeakerId = `${job.id}_default`;
+        let fallbackSpeakerAudio = "";
+
+        if (job.input.voiceMode === "clone" && !job.input.customVoice?.audioBase64 && multiSpeakerRefs && multiSpeakerRefs.size > 0) {
+          for (const [spkNum, ref] of multiSpeakerRefs.entries()) {
+            const sid = `${job.id}_spk_${spkNum}`;
+            speakersToRegister.push({ speakerId: sid, audioBase64: ref.audioBase64 });
+            spkIdByNumber.set(spkNum, sid);
+            if (spkNum === dominantSpeakerId || !fallbackSpeakerAudio) {
+              fallbackSpeakerId = sid;
+              fallbackSpeakerAudio = ref.audioBase64;
+            }
           }
-        },
-      });
+        } else if (useCustom && customVoiceToUse?.audioBase64) {
+          fallbackSpeakerId = `${job.id}_default`;
+          fallbackSpeakerAudio = customVoiceToUse.audioBase64;
+          speakersToRegister.push({ speakerId: fallbackSpeakerId, audioBase64: fallbackSpeakerAudio });
+        } else {
+          const presetRef = await getPresetVoiceReferenceAsync(job.input.voiceId);
+          if (!presetRef?.audioBase64) {
+            throw new Error(`Preset voice reference '${job.input.voiceId}' is unavailable.`);
+          }
+          fallbackSpeakerId = `${job.id}_preset_${job.input.voiceId}`;
+          fallbackSpeakerAudio = presetRef.audioBase64;
+          speakersToRegister.push({ speakerId: fallbackSpeakerId, audioBase64: fallbackSpeakerAudio });
+        }
+
+        const tasks: IndexTtsSegmentTask[] = activeSegments.map((seg) => {
+          const cleanLine = prepareIndexTtsLine(seg) || seg.sourceText.trim();
+          const sid = spkIdByNumber.get(seg.speaker ?? 0) ?? fallbackSpeakerId;
+          const emoAudioBase64 = cleanVocalsWav24k
+            ? sliceSegmentEmotionAudio(cleanVocalsWav24k, seg.startSec, seg.endSec)
+            : null;
+          const slotSec = Math.max(0.5, seg.endSec - seg.startSec);
+
+          return {
+            text: cleanLine,
+            speakerId: sid,
+            fallbackSpeakerAudioBase64: fallbackSpeakerAudio,
+            emoAudioBase64,
+            emoAlpha: useCustom ? 0.72 : 0.6,
+            emoVector: !emoAudioBase64 ? seg.emoVector : undefined,
+            targetDurationSec: job.input.syncToTimeline && slotSec >= 0.75 ? slotSec : undefined,
+          };
+        });
+
+        const poolRes = await synthesizeWithIndexTtsPool({
+          tasks,
+          lang: job.input.targetLanguage,
+          speakersToRegister,
+          onWaiting: (bootLabel, phase) => {
+            job.status = "waiting_for_server";
+            if (!job.bootStartedAt) job.bootStartedAt = Date.now();
+            job.stageLabel = `Warming up ${bootLabel || "AudioEngine GPU"} (${phase || "booting"}) — dubbing resumes automatically...`;
+          },
+          onProgress: (done, total, sLabel) => {
+            job.status = "synthesizing";
+            job.segmentsDone = done;
+            job.segmentsTotal = total;
+            if (sLabel) job.assignedStudioLabel = sLabel;
+            job.progress = 22 + Math.round((done / Math.max(1, total)) * 60);
+          },
+          onStageLabel: (label) => {
+            if (job.status === "synthesizing") {
+              job.stageLabel = label;
+            }
+          },
+        });
+        wavs = poolRes.wavs;
+        studioLabel = poolRes.studioLabel;
+      } else {
+        job.stageLabel = `Synthesizing ${activeSegments.length} expressive lines via Drama 3...`;
+        const dramaRes = await ttsManager.synthesizeSegmentPool({
+          segments: activeSegments.map((seg) => {
+            const line = prepareDubLineForSynthesis(seg, job.input.tone);
+            return {
+              text: line,
+              maxNewTokens: estimateMaxNewTokens(line),
+            };
+          }),
+          voice: job.input.voiceId,
+          customVoice: useCustom ? customVoiceToUse : null,
+          preferredStudio: job.input.preferredStudio,
+          style: toneMeta.ttsStyle,
+          temperature:
+            toneMeta.ttsStyle === "narration" ? 0.68 : toneMeta.ttsStyle === "cheerful" ? 0.84 : 0.78,
+          topP: 0.84,
+          onWaiting: (bootingLabel, phase) => {
+            job.status = "waiting_for_server";
+            if (!job.bootStartedAt) job.bootStartedAt = Date.now();
+            job.stageLabel = `Warming up ${bootingLabel || "voice GPU"} (${phase || "booting"}) — dubbing resumes automatically...`;
+          },
+          onProgress: (done, total, sLabel) => {
+            job.status = "synthesizing";
+            job.segmentsDone = done;
+            job.segmentsTotal = total;
+            if (sLabel) job.assignedStudioLabel = sLabel;
+            job.progress = 22 + Math.round((done / Math.max(1, total)) * 60);
+          },
+          onStageLabel: (label) => {
+            if (job.status === "synthesizing") {
+              job.stageLabel = label;
+            }
+          },
+        });
+        wavs = dramaRes.wavs;
+        studioLabel = dramaRes.studioLabel;
+      }
 
       if (studioLabel) {
         job.assignedStudioLabel = studioLabel;
@@ -646,13 +789,14 @@ class VideoDubManagerCore {
       // Step 3: Time-align segments cleanly & assemble unified dubbed MP3 (streaming disk writer for up to 2h)
       job.status = "mixing";
       job.progress = 85;
-      job.stageLabel = "Time-aligning dialogue cadence & mastering audio...";
+      job.stageLabel = "Time-aligning dialogue cadence & mastering stereo mix...";
 
       const assembled = await assembleDubbedSpeechTrack({
         segments: activeSegments,
         rawWavs: wavs,
         totalDurationSec: job.durationSeconds,
         syncToTimeline: job.input.syncToTimeline,
+        nativeDurationSynced: dubEngine === "indextts",
         voiceLabel: job.voiceLabel,
         title: `${job.input.sourceVideoName} (${getDubLanguageLabel(job.input.targetLanguage)})`,
         keepBackground: job.input.keepBackground,
@@ -667,7 +811,7 @@ class VideoDubManagerCore {
       const sourceVttText = buildVttFromSegments(assembled.alignedSegments, false);
       const dualSrtText = buildDualSrtFromSegments(assembled.alignedSegments);
       const completedAt = Date.now();
-      const stageLabel = `Ready (${getDubLanguageLabel(job.input.targetLanguage)} via ${job.assignedStudioLabel || "Drama 3"})`;
+      const stageLabel = `Ready (${getDubLanguageLabel(job.input.targetLanguage)} via ${job.assignedStudioLabel || (dubEngine === "indextts" ? "IndexTTS 2.5" : "Drama 3")})`;
 
       const outExt = assembled.mimeType === "audio/wav" ? "wav" : "mp3";
       job.fileName = job.fileName.replace(/\.(mp3|wav)$/i, `.${outExt}`);
