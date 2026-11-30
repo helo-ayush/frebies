@@ -60,7 +60,7 @@ import {
 } from "./dub-types";
 
 export const DUB_TOOL_SLUG = "video/dubbing";
-const DUB_MANAGER_REVISION = 5;
+const DUB_MANAGER_REVISION = 6;
 
 function prepareIndexTtsLine(seg: DubSegment): string {
   const raw = (seg.translatedText || seg.sourceText || "").trim();
@@ -172,9 +172,26 @@ export type CreateDubJobInput = {
   sourceAudioExt?: string;
 };
 
+/**
+ * One upload dubbed into several languages. The first dub separates the voice and music and transcribes
+ * the speech; the others reuse both from disk and only translate, voice and mix.
+ */
+type DubGroup = {
+  dir: string;
+  /** Dubs of the group that still need the shared files. */
+  remaining: number;
+  sourcePath: string | null;
+  stems: { vocals: string | null; background: string | null; backgroundIsCleanStem: boolean } | null;
+  transcript: string | null;
+};
+
 type InternalDubJob = {
   id: string;
   ownerId: string;
+  groupId?: string | null;
+  groupOrder?: number;
+  /** Set once this dub let go of its uploaded audio (its share of it, in a multi-language run). */
+  sourceReleased?: boolean;
   input: Omit<CreateDubJobInput, "sourceAudioBuffer">;
   tempSourceAudioPath: string | null;
   status: DubJobStatus;
@@ -229,6 +246,8 @@ type DubStoredMeta = {
   modelUsed?: string | null;
   segments?: DubAlignedSegment[];
   videoGenId?: string | null;
+  groupId?: string | null;
+  groupOrder?: number;
   stageLabel?: string;
   assignedStudioLabel?: string | null;
   startedAt?: number;
@@ -264,6 +283,7 @@ class VideoDubManagerCore {
   private readonly store = getGenerationStore();
   private readonly cacheRoot = path.join(os.tmpdir(), "frebies-dub-cache");
   private readonly jobs = new Map<string, InternalDubJob>();
+  private readonly groups = new Map<string, DubGroup>();
   private readonly pendingQueue: string[] = [];
   private activeJobs = 0;
   private readonly maxConcurrent = 1;
@@ -276,6 +296,8 @@ class VideoDubManagerCore {
 
     this.initPromise = (async () => {
       await fsp.mkdir(path.join(this.cacheRoot, "jobs"), { recursive: true });
+      // Shared files of multi-language runs a restart cut short: their dubs are marked failed below.
+      await fsp.rm(path.join(this.cacheRoot, "groups"), { recursive: true, force: true }).catch(() => {});
       await this.restoreRecentJobs();
       this.initialized = true;
     })();
@@ -329,6 +351,8 @@ class VideoDubManagerCore {
       this.jobs.set(rec.id, {
         id: rec.id,
         ownerId: rec.ownerId,
+        groupId: meta.groupId ?? null,
+        groupOrder: meta.groupOrder ?? 0,
         input: {
           ownerId: rec.ownerId,
           sourceVideoName: meta.sourceVideoName || rec.fileName,
@@ -408,6 +432,72 @@ class VideoDubManagerCore {
   public async enqueueJob(input: CreateDubJobInput): Promise<DubJobSnapshot> {
     await this.ensureInitialized();
     const id = `dub_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    let tempSourceAudioPath: string | null = null;
+    if (input.sourceAudioBuffer && input.sourceAudioBuffer.length > 0) {
+      await fsp.mkdir(path.join(this.cacheRoot, "tmp"), { recursive: true });
+      const ext = (input.sourceAudioExt || "wav").replace(/[^a-z0-9]/gi, "") || "wav";
+      tempSourceAudioPath = path.join(this.cacheRoot, "tmp", `${id}.${ext}`);
+      await fsp.writeFile(tempSourceAudioPath, input.sourceAudioBuffer);
+    }
+    const job = this.buildJob(id, input, tempSourceAudioPath, null, 0);
+    this.jobs.set(id, job);
+    this.pendingQueue.push(id);
+    this.refreshQueueLabels();
+    await this.persistPendingJob(job);
+    this.pumpQueue();
+    return this.toSnapshot(job);
+  }
+
+  /**
+   * Dubs one upload into several languages. The audio is stored once; the dubs run one after another,
+   * and every dub after the first reuses the first one's voice separation and transcript.
+   */
+  public async enqueueJobs(
+    input: CreateDubJobInput,
+    targetLanguages: DubTargetLanguageCode[],
+  ): Promise<DubJobSnapshot[]> {
+    const languages = Array.from(new Set(targetLanguages));
+    if (languages.length <= 1) {
+      return [await this.enqueueJob({ ...input, targetLanguage: languages[0] ?? input.targetLanguage })];
+    }
+    await this.ensureInitialized();
+    const groupId = `grp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    const dir = path.join(this.cacheRoot, "groups", groupId);
+    await fsp.mkdir(dir, { recursive: true });
+    let sourcePath: string | null = null;
+    if (input.sourceAudioBuffer && input.sourceAudioBuffer.length > 0) {
+      const ext = (input.sourceAudioExt || "wav").replace(/[^a-z0-9]/gi, "") || "wav";
+      sourcePath = path.join(dir, `source.${ext}`);
+      await fsp.writeFile(sourcePath, input.sourceAudioBuffer);
+    }
+    this.groups.set(groupId, { dir, remaining: languages.length, sourcePath, stems: null, transcript: null });
+
+    const created: InternalDubJob[] = [];
+    languages.forEach((language, order) => {
+      const id = `dub_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+      // A script translated in the page is in one language only: the other dubs translate it themselves.
+      const segments =
+        language === input.targetLanguage
+          ? input.segments
+          : input.segments.map((s) => ({ ...s, translatedText: "" }));
+      const job = this.buildJob(id, { ...input, targetLanguage: language, segments }, sourcePath, groupId, order);
+      this.jobs.set(id, job);
+      this.pendingQueue.push(id);
+      created.push(job);
+    });
+    this.refreshQueueLabels();
+    for (const job of created) await this.persistPendingJob(job);
+    this.pumpQueue();
+    return created.map((job) => this.toSnapshot(job));
+  }
+
+  private buildJob(
+    id: string,
+    input: CreateDubJobInput,
+    tempSourceAudioPath: string | null,
+    groupId: string | null,
+    groupOrder: number,
+  ): InternalDubJob {
     const now = Date.now();
     const ttlMs = DEFAULT_GENERATION_TTL_MS;
 
@@ -432,20 +522,14 @@ class VideoDubManagerCore {
       voiceLabel = input.customVoice.name.trim();
     }
 
-    let tempSourceAudioPath: string | null = null;
-    if (input.sourceAudioBuffer && input.sourceAudioBuffer.length > 0) {
-      await fsp.mkdir(path.join(this.cacheRoot, "tmp"), { recursive: true });
-      const ext = (input.sourceAudioExt || "wav").replace(/[^a-z0-9]/gi, "") || "wav";
-      tempSourceAudioPath = path.join(this.cacheRoot, "tmp", `${id}.${ext}`);
-      await fsp.writeFile(tempSourceAudioPath, input.sourceAudioBuffer);
-    }
-
     const { sourceAudioBuffer: _discard, ...restInput } = input;
     void _discard;
 
-    const job: InternalDubJob = {
+    return {
       id,
       ownerId: input.ownerId,
+      groupId,
+      groupOrder,
       input: restInput,
       tempSourceAudioPath,
       status: "queued",
@@ -481,13 +565,27 @@ class VideoDubManagerCore {
       alignedSegments: [],
       error: null,
     };
+  }
 
-    this.jobs.set(id, job);
-    this.pendingQueue.push(id);
-    this.refreshQueueLabels();
-    await this.persistPendingJob(job);
-    this.pumpQueue();
-    return this.toSnapshot(job);
+  /**
+   * Lets go of a dub's uploaded audio. A dub of a multi-language run only lets go of its share:
+   * the shared audio, stems and transcript are removed once the last dub of the run is done with them.
+   */
+  private async releaseSource(job: InternalDubJob): Promise<void> {
+    const group = job.groupId ? this.groups.get(job.groupId) : undefined;
+    if (!group) {
+      if (job.tempSourceAudioPath) await fsp.unlink(job.tempSourceAudioPath).catch(() => {});
+      job.tempSourceAudioPath = null;
+      return;
+    }
+    if (job.sourceReleased) return;
+    job.sourceReleased = true;
+    job.tempSourceAudioPath = null;
+    group.remaining -= 1;
+    if (group.remaining <= 0) {
+      this.groups.delete(job.groupId!);
+      await fsp.rm(group.dir, { recursive: true, force: true }).catch(() => {});
+    }
   }
 
   private refreshQueueLabels(): void {
@@ -571,8 +669,22 @@ class VideoDubManagerCore {
 
         const needVocals = workingSegments.length === 0 || wantsAuto;
         const needInstrumental = job.input.keepBackground;
+        const group = job.groupId ? (this.groups.get(job.groupId) ?? null) : null;
+        const sharedStems = group?.stems ?? null;
 
-        if (needVocals || needInstrumental) {
+        if ((needVocals || needInstrumental) && sharedStems) {
+          // An earlier language of this run already separated the voice and music.
+          job.status = "separating";
+          job.stageLabel = "Reusing the separated voice and music...";
+          if (sharedStems.vocals) cleanVocalsWav24k = await fsp.readFile(sharedStems.vocals);
+          if (needInstrumental) {
+            backgroundWavBuffer = sharedStems.background
+              ? await fsp.readFile(sharedStems.background)
+              : preparedAudio.wav24kStereoBuffer;
+            backgroundIsCleanStem = sharedStems.backgroundIsCleanStem;
+          }
+          job.progress = Math.max(job.progress, 20);
+        } else if (needVocals || needInstrumental) {
           job.status = "separating";
           job.progress = 4;
           const stopSeparating = creepProgress(job, 4, 20, Math.max(30_000, job.durationSeconds * 1400));
@@ -609,6 +721,21 @@ class VideoDubManagerCore {
           } else if (needInstrumental) {
             backgroundWavBuffer = preparedAudio.wav24kStereoBuffer;
           }
+
+          // Kept for the other languages of this run.
+          if (group) {
+            const vocalsPath =
+              cleanVocalsWav24k && cleanVocalsWav24k !== preparedAudio.wav24kBuffer ? path.join(group.dir, "vocals.wav") : null;
+            const backgroundPath =
+              backgroundWavBuffer && backgroundIsCleanStem ? path.join(group.dir, "background.wav") : null;
+            try {
+              if (vocalsPath) await fsp.writeFile(vocalsPath, cleanVocalsWav24k!);
+              if (backgroundPath) await fsp.writeFile(backgroundPath, backgroundWavBuffer!);
+              group.stems = { vocals: vocalsPath, background: backgroundPath, backgroundIsCleanStem };
+            } catch {
+              // The other languages separate again; slower, never wrong.
+            }
+          }
         }
       }
 
@@ -624,21 +751,40 @@ class VideoDubManagerCore {
         const stopTranscribing = creepProgress(job, 20, 30, Math.max(6_000, job.durationSeconds * 60));
         job.stageLabel = "Transcribing clean vocal stem word timestamps via Deepgram...";
 
-        const dgAudio =
-          cleanVocalsWav24k && cleanVocalsWav24k !== preparedAudio.wav24kBuffer
-            ? await encodeWav24kToDeepgramMp3(cleanVocalsWav24k)
-            : { payload: preparedAudio.deepgramPayload, mimeType: preparedAudio.deepgramMimeType };
+        const group = job.groupId ? (this.groups.get(job.groupId) ?? null) : null;
+        type Transcript = Awaited<ReturnType<typeof transcribeAudioWithDeepgram>>;
+        let dg: Transcript | null = null;
+        if (group?.transcript) {
+          // An earlier language of this run already transcribed the speech.
+          job.stageLabel = "Reusing the transcript...";
+          dg = (JSON.parse(await fsp.readFile(group.transcript, "utf8")) as Transcript | null) ?? null;
+        }
+        if (!dg) {
+          const dgAudio =
+            cleanVocalsWav24k && cleanVocalsWav24k !== preparedAudio.wav24kBuffer
+              ? await encodeWav24kToDeepgramMp3(cleanVocalsWav24k)
+              : { payload: preparedAudio.deepgramPayload, mimeType: preparedAudio.deepgramMimeType };
 
-        const dg = await transcribeAudioWithDeepgram({
-          audioBuffer: dgAudio.payload,
-          mimeType: dgAudio.mimeType,
-          sourceLanguage: job.input.sourceLanguage,
-          durationSeconds: preparedAudio.durationSeconds,
-          onTripProgress: (idx, total, label) => {
-            job.progress = Math.max(job.progress, 20 + Math.round(((idx + 0.5) / Math.max(1, total)) * 10));
-            job.stageLabel = `Deepgram ASR ${label}...`;
-          },
-        });
+          dg = await transcribeAudioWithDeepgram({
+            audioBuffer: dgAudio.payload,
+            mimeType: dgAudio.mimeType,
+            sourceLanguage: job.input.sourceLanguage,
+            durationSeconds: preparedAudio.durationSeconds,
+            onTripProgress: (idx, total, label) => {
+              job.progress = Math.max(job.progress, 20 + Math.round(((idx + 0.5) / Math.max(1, total)) * 10));
+              job.stageLabel = `Deepgram ASR ${label}...`;
+            },
+          });
+          if (group && dg.words.length > 0) {
+            const transcriptPath = path.join(group.dir, "transcript.json");
+            await fsp
+              .writeFile(transcriptPath, JSON.stringify(dg), "utf8")
+              .then(() => {
+                group.transcript = transcriptPath;
+              })
+              .catch(() => {});
+          }
+        }
 
         stopTranscribing();
         job.progress = Math.max(job.progress, 30);
@@ -1249,6 +1395,8 @@ class VideoDubManagerCore {
           stageLabel,
           assignedStudioLabel: job.assignedStudioLabel,
           startedAt: job.createdAt,
+          groupId: job.groupId ?? null,
+          groupOrder: job.groupOrder ?? 0,
         },
       });
 
@@ -1279,10 +1427,7 @@ class VideoDubManagerCore {
       // A cancelled job was already removed: nothing of it is kept.
       if (!job.cancelled) await this.persistPendingJob(job);
     } finally {
-      if (job.tempSourceAudioPath) {
-        await fsp.unlink(job.tempSourceAudioPath).catch(() => {});
-        job.tempSourceAudioPath = null;
-      }
+      await this.releaseSource(job);
     }
   }
 
@@ -1338,14 +1483,14 @@ class VideoDubManagerCore {
     if (!job || job.ownerId !== ownerId) return false;
     const qIdx = this.pendingQueue.indexOf(id);
     if (qIdx !== -1) this.pendingQueue.splice(qIdx, 1);
+    const neverStarted = qIdx !== -1 && job.status === "queued";
     // Still running: it stops at its next step instead of finishing for nobody.
     if (job.status !== "completed" && job.status !== "failed") job.cancelled = true;
     this.jobs.delete(id);
     this.refreshQueueLabels();
     await fsp.unlink(path.join(this.cacheRoot, "jobs", `${id}.json`)).catch(() => {});
-    if (job.tempSourceAudioPath) {
-      await fsp.unlink(job.tempSourceAudioPath).catch(() => {});
-    }
+    // A running dub lets go of its audio when it stops; one that never started does it now.
+    if (neverStarted || (job.status !== "queued" && !job.groupId)) await this.releaseSource(job);
     if (job.videoGenId) {
       await this.store.deleteGeneration(job.videoGenId, ownerId);
     }
@@ -1364,6 +1509,8 @@ class VideoDubManagerCore {
     return {
       id: job.id,
       ownerId: job.ownerId,
+      groupId: job.groupId ?? null,
+      groupOrder: job.groupOrder ?? 0,
       status: job.status,
       progress: job.progress,
       stageLabel: job.stageLabel,

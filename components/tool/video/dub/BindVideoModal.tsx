@@ -14,6 +14,7 @@ import {
 } from "@/lib/video/dub-types";
 import {
   bindDubbedAudioToVideoInBrowser,
+  bindManyDubsToVideoInBrowser,
   detectMediaKind,
   verifyVideoMatchesDubDuration,
   type DurationMatchCheck,
@@ -21,6 +22,8 @@ import {
 
 export type BindVideoModalProps = {
   job: DubJobSnapshot | null;
+  /** Every finished language of a multi-language dub: all of them go into the video at once. */
+  groupJobs?: DubJobSnapshot[] | null;
   loadedVideoFile: File | null;
   workerAuth?: { url: string; token: string; expiresAt: number } | null;
   onClose: () => void;
@@ -68,6 +71,7 @@ const SECTION_LABEL = "text-[13px] font-semibold uppercase";
 
 export function BindVideoModal({
   job,
+  groupJobs,
   loadedVideoFile,
   workerAuth,
   onClose,
@@ -83,6 +87,8 @@ export function BindVideoModal({
 
   const [audioMode, setAudioMode] = useState<DubBindAudioMode>("keep_both");
   const [subtitleMode, setSubtitleMode] = useState<DubBindSubtitleMode>("soft_both");
+  /** All-languages mode: one switchable subtitle track per language, or none. */
+  const [withSubs, setWithSubs] = useState<"all" | "none">("all");
 
   const [binding, setBinding] = useState(false);
   const [bindStage, setBindStage] = useState<string | null>(null);
@@ -147,7 +153,10 @@ export function BindVideoModal({
   if (!job) return null;
 
   const currentJob = job;
-  const targetLabel = getDubLanguageLabel(currentJob.targetLanguage);
+  const multi = groupJobs && groupJobs.length > 1 ? groupJobs.filter((j) => j.audioUrl) : null;
+  const targetLabel = multi
+    ? multi.map((j) => getDubLanguageLabel(j.targetLanguage)).join(", ")
+    : getDubLanguageLabel(currentJob.targetLanguage);
   const sourceLabel = getDubLanguageLabel(currentJob.sourceLanguage);
   const stem = currentJob.sourceVideoName.replace(/\.[^/.]+$/, "") || "video";
 
@@ -157,7 +166,21 @@ export function BindVideoModal({
     setBindError(null);
     setBindStage("Preparing dubbed audio…");
     try {
-      const res = await bindDubbedAudioToVideoInBrowser({
+      const res = multi
+        ? await bindManyDubsToVideoInBrowser({
+            sourceVideo: selectedVideo,
+            tracks: multi.map((j) => ({
+              audioUrl: j.audioUrl!,
+              languageCode: j.targetLanguage,
+              languageLabel: getDubLanguageLabel(j.targetLanguage),
+              srtText: j.srtText || "",
+            })),
+            withSubtitles: withSubs === "all",
+            sourceSrtText: currentJob.sourceSrtText || "",
+            sourceLanguageLabel: sourceLabel === "Auto-detect" ? "Original" : sourceLabel,
+            onProgress: setBindStage,
+          })
+        : await bindDubbedAudioToVideoInBrowser({
         sourceVideo: selectedVideo,
         dubbedAudioUrl: currentJob.audioUrl,
         segments: currentJob.segments,
@@ -234,7 +257,7 @@ export function BindVideoModal({
         <div className="flex items-stretch justify-between bg-ink text-white">
           <div className="min-w-0 px-5 py-4 sm:px-6">
             <h3 id="bind-modal-title" className="fb-wide text-[clamp(18px,2.2vw,24px)]">
-              Add the dub to your video
+              {multi ? `Add all ${multi.length} languages to your video` : "Add the dub to your video"}
             </h3>
             <p className="fb-num mt-2 truncate text-[13.5px] text-white/60">
               {currentJob.sourceVideoName} · {formatTime(currentJob.durationSeconds, false)} · {targetLabel}
@@ -391,6 +414,26 @@ export function BindVideoModal({
             )}
           </div>
 
+          {multi ? (
+            <div>
+              <p className={`mb-2 ${SECTION_LABEL}`}>Tracks</p>
+              <p className="mb-3 text-[14px] leading-relaxed text-muted">
+                Each language becomes its own audio track ({targetLabel}), followed by the original audio. Your
+                player lets you switch between them; {getDubLanguageLabel(multi[0].targetLanguage)} plays first.
+              </p>
+              <RailCards
+                label="Subtitles"
+                columns={2}
+                value={withSubs}
+                options={[
+                  { value: "all", label: "Subtitles for every language", note: "Switchable tracks, plus the original" },
+                  { value: "none", label: "No subtitles", note: "Audio tracks only" },
+                ]}
+                onChange={setWithSubs}
+              />
+            </div>
+          ) : (
+          <>
           <div>
             <p className={`mb-2 ${SECTION_LABEL}`}>Audio</p>
             <div className="grid gap-px border border-line-strong bg-line-strong sm:grid-cols-3">
@@ -449,6 +492,8 @@ export function BindVideoModal({
               onChange={setSubtitleMode}
             />
           </div>
+          </>
+          )}
 
           {bindStage && (
             <p role="status" className="flex items-center gap-2.5 text-[14.5px] font-semibold">

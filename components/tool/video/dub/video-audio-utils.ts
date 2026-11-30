@@ -1417,6 +1417,141 @@ export async function bindDubbedAudioToVideoInBrowser(
   }
 }
 
+/** One finished language of a multi-language dub, as it goes into the video. */
+export type DubTrackForVideo = {
+  audioUrl: string;
+  languageCode: string;
+  languageLabel: string;
+  srtText: string;
+};
+
+/**
+ * Puts every dubbed language into one MP4 on this device: the picture is copied as it is, each language
+ * becomes its own audio track (the first is the default) followed by the original audio, and with
+ * subtitles on, each language gets its own switchable subtitle track, then the original's.
+ */
+export async function bindManyDubsToVideoInBrowser(options: {
+  sourceVideo: File;
+  tracks: DubTrackForVideo[];
+  withSubtitles: boolean;
+  sourceSrtText: string;
+  sourceLanguageLabel?: string;
+  onProgress?: (label: string) => void;
+}): Promise<{ blob: Blob; url: string; fileName: string }> {
+  const { sourceVideo, tracks, withSubtitles, sourceSrtText, sourceLanguageLabel = "Original", onProgress } = options;
+  if (tracks.length === 0) throw new Error("No finished languages to add.");
+
+  const audioBytes: Uint8Array[] = [];
+  for (let i = 0; i < tracks.length; i += 1) {
+    onProgress?.(`Downloading the ${tracks[i].languageLabel} audio (${i + 1} of ${tracks.length})...`);
+    const res = await fetch(tracks[i].audioUrl);
+    if (!res.ok) throw new Error(`Could not download the ${tracks[i].languageLabel} audio.`);
+    audioBytes.push(new Uint8Array(await res.arrayBuffer()));
+  }
+
+  const ff = await getSharedBrowserFfmpeg(onProgress);
+  const srcExt = sourceVideo.name.split(".").pop()?.toLowerCase() || "mp4";
+  const inVideoName = `multi_src.${srcExt}`;
+  const outName = "multi_output.mp4";
+  const written: string[] = [inVideoName, outName];
+  await ff.writeFile(inVideoName, new Uint8Array(await sourceVideo.arrayBuffer()));
+
+  const inputs: string[] = ["-i", inVideoName];
+  for (let i = 0; i < tracks.length; i += 1) {
+    const name = `multi_dub_${i}.mp3`;
+    await ff.writeFile(name, audioBytes[i]);
+    written.push(name);
+    inputs.push("-i", name);
+  }
+
+  // Subtitle files come after the audio inputs.
+  const subs: { input: number; code: string; title: string }[] = [];
+  if (withSubtitles) {
+    let next = 1 + tracks.length;
+    for (let i = 0; i < tracks.length; i += 1) {
+      if (!tracks[i].srtText.trim()) continue;
+      const name = `multi_sub_${i}.srt`;
+      await ff.writeFile(name, new TextEncoder().encode(tracks[i].srtText));
+      written.push(name);
+      inputs.push("-i", name);
+      subs.push({ input: next, code: getIso639_2Code(tracks[i].languageCode), title: tracks[i].languageLabel });
+      next += 1;
+    }
+    if (sourceSrtText.trim()) {
+      const name = "multi_sub_original.srt";
+      await ff.writeFile(name, new TextEncoder().encode(sourceSrtText));
+      written.push(name);
+      inputs.push("-i", name);
+      subs.push({
+        input: next,
+        code: "und",
+        title: sourceLanguageLabel === "Original" ? "Original" : `${sourceLanguageLabel} (Original)`,
+      });
+    }
+  }
+
+  const audioArgs = (withOriginal: boolean): string[] => {
+    const args: string[] = ["-map", "0:v:0"];
+    for (let i = 0; i < tracks.length; i += 1) args.push("-map", `${i + 1}:a:0`);
+    if (withOriginal) args.push("-map", "0:a:0?");
+    for (let i = 0; i < tracks.length; i += 1) {
+      args.push(
+        `-metadata:s:a:${i}`,
+        `language=${getIso639_2Code(tracks[i].languageCode)}`,
+        `-metadata:s:a:${i}`,
+        `title=${tracks[i].languageLabel}`,
+        `-disposition:a:${i}`,
+        i === 0 ? "default" : "0",
+      );
+    }
+    if (withOriginal) {
+      args.push(`-metadata:s:a:${tracks.length}`, `title=${sourceLanguageLabel}`, `-disposition:a:${tracks.length}`, "0");
+    }
+    return args;
+  };
+  const subArgs = (): string[] => {
+    const args: string[] = [];
+    subs.forEach((sub) => args.push("-map", `${sub.input}:s:0`));
+    if (subs.length === 0) return args;
+    args.push("-c:s", "mov_text");
+    subs.forEach((sub, k) => {
+      args.push(
+        `-metadata:s:s:${k}`,
+        `language=${sub.code}`,
+        `-metadata:s:s:${k}`,
+        `title=${sub.title}`,
+        `-disposition:s:${k}`,
+        k === 0 ? "default" : "0",
+      );
+    });
+    return args;
+  };
+  const common = ["-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-shortest", outName];
+
+  try {
+    onProgress?.(`Putting ${tracks.length} languages into one video...`);
+    let exit = await ff.exec(["-y", ...inputs, ...audioArgs(true), ...subArgs(), ...common]);
+    if (exit !== 0 && subs.length > 0) {
+      // Some containers refuse the subtitle tracks: keep every audio track, drop the subtitles.
+      exit = await ff.exec(["-y", ...inputs, ...audioArgs(true), ...common]);
+    }
+    if (exit !== 0) throw new Error("Could not put the languages into the video.");
+
+    const out = await ff.readFile(outName);
+    const bytes = out instanceof Uint8Array ? out : new TextEncoder().encode(String(out));
+    const blob = new Blob([new Uint8Array(bytes).buffer], { type: "video/mp4" });
+    if (blob.size < 1024) throw new Error("The video came out empty.");
+    const stem = sourceVideo.name.replace(/\.[^/.]+$/, "") || "video";
+    return {
+      blob,
+      url: URL.createObjectURL(blob),
+      fileName: `${stem}-${tracks.map((t) => t.languageCode).join("-")}.mp4`,
+    };
+  } finally {
+    await Promise.all(written.map((name) => ff.deleteFile(name).catch(() => {})));
+  }
+}
+
 /** Backwards-compatible wrapper alias if called externally. */
 export async function remuxDubbedVideoInBrowser(options: {
   sourceVideo: File;

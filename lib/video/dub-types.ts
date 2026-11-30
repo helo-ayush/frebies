@@ -331,6 +331,8 @@ export type DubSettings = {
   syncToTimeline: boolean;
   embedSubtitles: boolean;
   preferredStudio: string;
+  /** More languages dubbed from the same upload; the voice separation and transcript are shared. */
+  extraTargetLanguages: DubTargetLanguageCode[];
 };
 
 export const DEFAULT_DUB_SETTINGS: DubSettings = {
@@ -345,11 +347,19 @@ export const DEFAULT_DUB_SETTINGS: DubSettings = {
   syncToTimeline: true,
   embedSubtitles: true,
   preferredStudio: "auto",
+  extraTargetLanguages: [],
 };
+
+/** Most languages one upload can be dubbed into at once. */
+export const MAX_DUB_LANGUAGES_PER_RUN = 8;
 
 export type DubJobSnapshot = {
   id: string;
   ownerId: string;
+  /** Dubs made from one upload into several languages share this id. */
+  groupId: string | null;
+  /** This language's place in its group, in the order it was picked. */
+  groupOrder: number;
   status: DubJobStatus;
   progress: number;
   stageLabel: string;

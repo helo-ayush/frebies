@@ -74,6 +74,7 @@ import {
 } from "@/lib/video/dub-types";
 import { BindVideoModal } from "./BindVideoModal";
 import { DubControls } from "./DubControls";
+import { DubLanguageGroupRow, downloadDubsZip, isDubRunning, sortGroup } from "./DubLanguageGroup";
 import { castToSpeakerVoices, newCastEntry, type CastEntry, type ScriptSpeaker } from "./DubCast";
 import {
   buildVad20sReferenceFromBuffer,
@@ -208,6 +209,9 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
 
   // Bind modal job
   const [bindModalJob, setBindModalJob] = useState<DubJobSnapshot | null>(null);
+  /** Every finished language of a multi-language run, when all of them go into the video at once. */
+  const [bindModalGroup, setBindModalGroup] = useState<DubJobSnapshot[] | null>(null);
+  const [groupZipping, setGroupZipping] = useState<string | null>(null);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
@@ -724,6 +728,8 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
         durationSeconds: effectiveDuration,
         sourceLanguage: settings.sourceLanguage,
         targetLanguage: settings.targetLanguage,
+        // One upload, several languages: the voice is separated and transcribed once for all of them.
+        targetLanguages: pickedLanguages,
         voiceMode: speakerVoices.every((v) => v.source === "studio") ? "preset" : "clone",
         cloneSource: "auto_vad",
         voiceId: firstStudio && firstStudio.kind === "studio" ? firstStudio.voiceId : settings.voiceId,
@@ -774,13 +780,15 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
         });
       }
 
-      const data = (await res.json()) as { job?: DubJobSnapshot; error?: string };
+      const data = (await res.json()) as { job?: DubJobSnapshot; jobs?: DubJobSnapshot[]; error?: string };
       if (!res.ok || !data.job) {
         throw new Error(data.error || "Could not start dubbing job.");
       }
 
-      setJobs((cur) => [data.job!, ...cur.filter((x) => x.id !== data.job!.id)]);
-      setActiveDubJobId(data.job.id);
+      const started = data.jobs && data.jobs.length > 0 ? data.jobs : [data.job];
+      const startedIds = new Set(started.map((j) => j.id));
+      setJobs((cur) => [...started, ...cur.filter((x) => !startedIds.has(x.id))]);
+      setActiveDubJobId(started[0].id);
       setPreviewTrack("dubbed");
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : "Failed to start AI dubbing.");
@@ -857,6 +865,12 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
     }
   }
 
+  /** Several languages of one run; the ones still waiting go first so none of them starts. */
+  async function handleDeleteJobs(list: DubJobSnapshot[]) {
+    const order = [...list].sort((a, b) => b.groupOrder - a.groupOrder);
+    for (const job of order) await handleDeleteJob(job.id);
+  }
+
   const activeCaptionSegment = useMemo(() => {
     if (captionMode === "off") return null;
     const list: DubSegment[] =
@@ -875,14 +889,32 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
     () => segments.filter((s) => s.translatedText.trim().length > 0).length,
     [segments],
   );
-  const estimatedCredits = media ? dubCredits(media.duration || 60) : 5;
+  const pickedLanguages = [
+    settings.targetLanguage,
+    ...(settings.extraTargetLanguages ?? []).filter((c) => c !== settings.targetLanguage),
+  ];
+  const creditsPerLanguage = media ? dubCredits(media.duration || 60) : 5;
+  const estimatedCredits = creditsPerLanguage * pickedLanguages.length;
 
-  const targetLabel = getDubLanguageLabel(settings.targetLanguage);
+  const targetLabel =
+    pickedLanguages.length > 1
+      ? `${pickedLanguages.length} languages`
+      : getDubLanguageLabel(settings.targetLanguage);
   const needsSignIn = isLoaded && !isSignedIn;
 
   /** The dub started (or opened) from the file on the stage. */
   const stageJob = activeDubJobId ? (jobs.find((j) => j.id === activeDubJobId) ?? null) : null;
-  const runningJob = stageJob && ACTIVE_DUB_STATUSES.has(stageJob.status) ? stageJob : null;
+  /** Every language of the run on the stage, when it was dubbed into several at once. */
+  const stageGroup = stageJob?.groupId ? sortGroup(jobs.filter((j) => j.groupId === stageJob.groupId)) : [];
+  const groupRunning = stageGroup.filter(isDubRunning);
+  const groupDone = stageGroup.filter((j) => j.status === "completed" && j.audioUrl);
+  // In a run, the language being worked on now drives the steps (the waiting ones have nothing to show).
+  const runningJob =
+    stageGroup.length > 1
+      ? (groupRunning.find((j) => j.status !== "queued") ?? groupRunning[0] ?? null)
+      : stageJob && ACTIVE_DUB_STATUSES.has(stageJob.status)
+        ? stageJob
+        : null;
   const scriptSpeakers: ScriptSpeaker[] = (() => {
     const by = new Map<number, ScriptSpeaker>();
     for (const seg of segments) {
@@ -944,7 +976,10 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
       mixing: 5,
     };
     activeStep = byStatus[runningJob.status] ?? 0;
-    stepLabel = dubStatusLabel(runningJob);
+    stepLabel =
+      stageGroup.length > 1
+        ? `${getDubLanguageLabel(runningJob.targetLanguage)} (${runningJob.groupOrder + 1} of ${stageGroup.length}) · ${dubStatusLabel(runningJob)}`
+        : dubStatusLabel(runningJob);
   }
   const stepPercent = browserStage
     ? browserStage.percent
@@ -964,14 +999,48 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
   const pipelineBusy = submitting || transcribing || translating || Boolean(browserStage);
   /** A dub into the language now selected is still running, so the button tracks it. */
   const actionJob =
-    runningJob && runningJob.targetLanguage === settings.targetLanguage ? runningJob : null;
+    runningJob && (stageGroup.length > 1 || runningJob.targetLanguage === settings.targetLanguage) ? runningJob : null;
   const downloadJob =
     !pipelineBusy && resultJob?.downloadUrl && resultJob.targetLanguage === settings.targetLanguage
       ? resultJob
       : null;
 
   const railAction =
-    downloadJob && downloadJob.downloadUrl ? (
+    stageGroup.length > 1 && groupRunning.length === 0 && groupDone.length > 0 && !pipelineBusy ? (
+      <>
+        <DownloadAction
+          onClick={() => {
+            setStatusError(null);
+            void downloadDubsZip(groupDone, setGroupZipping).catch((err) =>
+              setStatusError(err instanceof Error ? err.message : "Could not make the zip."),
+            );
+          }}
+          disabled={Boolean(groupZipping)}
+          label={groupZipping ? "Zipping…" : `Download all ${groupDone.length} languages`}
+          hint={
+            groupZipping ??
+            `${groupDone.map((j) => getDubLanguageLabel(j.targetLanguage)).join(", ")} · audio and subtitles in one zip`
+          }
+        />
+        <ActionRow>
+          <SecondaryAction
+            onClick={() => {
+              setBindModalGroup(groupDone);
+              setBindModalJob(groupDone[0]);
+            }}
+            icon={<Film size={13} aria-hidden />}
+          >
+            Add all to video
+          </SecondaryAction>
+          <SecondaryAction
+            onClick={() => setActiveDubJobId(null)}
+            icon={<RotateCcw size={13} aria-hidden />}
+          >
+            Dub again
+          </SecondaryAction>
+        </ActionRow>
+      </>
+    ) : downloadJob && downloadJob.downloadUrl && stageGroup.length <= 1 ? (
       <>
         <DownloadAction
           href={downloadJob.downloadUrl}
@@ -982,7 +1051,13 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
           }`}
         />
         <ActionRow>
-          <SecondaryAction onClick={() => setBindModalJob(downloadJob)} icon={<Film size={13} aria-hidden />}>
+          <SecondaryAction
+            onClick={() => {
+              setBindModalGroup(null);
+              setBindModalJob(downloadJob);
+            }}
+            icon={<Film size={13} aria-hidden />}
+          >
             Add to video
           </SecondaryAction>
           <SecondaryAction
@@ -1011,7 +1086,9 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
             : needsSignIn
               ? `${estimatedCredits} credits to dub into ${targetLabel}`
               : media.duration
-                ? `${estimatedCredits} credits · ${formatTime(media.duration, false)} at 5 per minute`
+                ? pickedLanguages.length > 1
+                  ? `${estimatedCredits} credits · ${pickedLanguages.length} languages × ${creditsPerLanguage}`
+                  : `${estimatedCredits} credits · ${formatTime(media.duration, false)} at 5 per minute`
                 : "5 credits per minute"
         }
       />
@@ -1023,13 +1100,23 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                 transcribeAbort.current?.abort();
                 return;
               }
+              if (stageGroup.length > 1) {
+                if (
+                  window.confirm(
+                    "Cancel the languages that are not finished? They stop now; finished languages are kept.",
+                  )
+                ) {
+                  void handleDeleteJobs(groupRunning);
+                }
+                return;
+              }
               if (actionJob && window.confirm("Cancel this dub? It stops now and nothing of it is kept.")) {
                 void handleDeleteJob(actionJob.id);
               }
             }}
             icon={<X size={13} aria-hidden />}
           >
-            {transcribing ? "Stop the script" : "Cancel dub"}
+            {transcribing ? "Stop the script" : stageGroup.length > 1 ? "Cancel the rest" : "Cancel dub"}
           </SecondaryAction>
         </ActionRow>
       ) : null}
@@ -1135,6 +1222,23 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                     <option value="original">Captions: original</option>
                     <option value="dual">Captions: both</option>
                     <option value="off">Captions: off</option>
+                  </select>
+                ) : null}
+                {groupDone.length > 1 && activeDubAudioUrl ? (
+                  <select
+                    aria-label="Dubbed language to preview"
+                    value={latestCompletedForMedia?.id ?? ""}
+                    onChange={(e) => {
+                      setActiveDubJobId(e.target.value);
+                      setPreviewTrack("dubbed");
+                    }}
+                    className="fb-input !h-9 !w-auto cursor-pointer !text-[13px]"
+                  >
+                    {groupDone.map((j) => (
+                      <option key={j.id} value={j.id}>
+                        Dub: {getDubLanguageLabel(j.targetLanguage)}
+                      </option>
+                    ))}
                   </select>
                 ) : null}
                 {activeDubAudioUrl ? (
@@ -1563,6 +1667,46 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
             ) : (
               <HistoryList>
                 {jobs.map((job) => {
+                  if (job.groupId && jobs.some((j) => j.groupId === job.groupId && j.id !== job.id)) {
+                    const members = jobs.filter((j) => j.groupId === job.groupId);
+                    // The run is shown once, where its first listed language is.
+                    if (members[0].id !== job.id) return null;
+                    return (
+                      <DubLanguageGroupRow
+                        key={job.groupId}
+                        jobs={members}
+                        active={Boolean(stageJob && stageJob.groupId === job.groupId)}
+                        nowMs={nowMs}
+                        canPlayWithVideo={Boolean(media)}
+                        statusLabel={dubStatusLabel}
+                        onPlayWithVideo={(picked) => {
+                          setActiveDubJobId(picked.id);
+                          setPreviewTrack("dubbed");
+                        }}
+                        onAddToVideo={(picked) => {
+                          setBindModalGroup(null);
+                          setBindModalJob(picked);
+                        }}
+                        onAddAllToVideo={(done) => {
+                          setBindModalGroup(done.length > 1 ? done : null);
+                          setBindModalJob(done[0]);
+                        }}
+                        onDelete={(list) => {
+                          const running = list.some(isDubRunning);
+                          if (
+                            window.confirm(
+                              running
+                                ? `Cancel and delete all ${list.length} languages? Nothing of them is kept.`
+                                : `Delete all ${list.length} languages?`,
+                            )
+                          ) {
+                            void handleDeleteJobs(list);
+                          }
+                        }}
+                        onDownloadText={downloadTextBlob}
+                      />
+                    );
+                  }
                   const isRunning = ACTIVE_DUB_STATUSES.has(job.status);
                   const stem = job.sourceVideoName.replace(/\.[^/.]+$/, "") || "media";
                   const sourceSrt =
@@ -1614,7 +1758,13 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                                   Saved video
                                 </HistoryButton>
                               ) : null}
-                              <HistoryButton onClick={() => setBindModalJob(job)} icon={<Film size={14} aria-hidden />}>
+                              <HistoryButton
+                                onClick={() => {
+                                  setBindModalGroup(null);
+                                  setBindModalJob(job);
+                                }}
+                                icon={<Film size={14} aria-hidden />}
+                              >
                                 Add to video
                               </HistoryButton>
                               {job.downloadUrl ? (
@@ -1701,9 +1851,13 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
 
       <BindVideoModal
         job={bindModalJob}
+        groupJobs={bindModalGroup}
         loadedVideoFile={media?.kind === "video" ? media.file : null}
         workerAuth={workerAuth}
-        onClose={() => setBindModalJob(null)}
+        onClose={() => {
+          setBindModalJob(null);
+          setBindModalGroup(null);
+        }}
         onDownloadText={downloadTextBlob}
         onSavedToVault={(updated) => {
           setJobs((cur) => cur.map((j) => (j.id === updated.id ? updated : j)));
