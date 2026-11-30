@@ -1128,7 +1128,7 @@ export const tools: Tool[] = [
     tier: "credits",
     creditCost: 2,
     engine: "api",
-    status: "soon",
+    status: "live",
     featured: true,
     limits: { maxSizeMB: 50, formats: ["MP3", "WAV", "M4A", "OGG"], maxDurationMin: 30 },
     resumeBehavior: "auto",
