@@ -151,22 +151,28 @@ export function OcrStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
     return () => { cancelled = true; };
   }, [activeItem, isImage]);
 
-  // ---- copy state ----
+  // ---- copy & edit state ----
   const [copied, setCopied] = useState(false);
+  const [editedText, setEditedText] = useState("");
   const copyTimer = useRef<ReturnType<typeof setTimeout>>();
-
-  useEffect(() => {
-    if (status.phase === "done") {
-      setCached(true);
-    }
-  }, [status.phase]);
 
   const formattedText =
     status.phase === "done" ? formatOcrOutput(status.lines, settings.output) : "";
 
+  useEffect(() => {
+    if (status.phase === "done") {
+      setCached(true);
+      setEditedText(formattedText);
+    } else {
+      setEditedText("");
+    }
+  }, [status.phase, formattedText]);
+
+  const isEdited = status.phase === "done" && editedText !== formattedText;
+
   function handleCopy() {
-    if (status.phase !== "done" || !formattedText) return;
-    navigator.clipboard.writeText(formattedText).then(() => {
+    if (status.phase !== "done" || !editedText) return;
+    navigator.clipboard.writeText(editedText).then(() => {
       setCopied(true);
       clearTimeout(copyTimer.current);
       copyTimer.current = setTimeout(() => setCopied(false), 2000);
@@ -174,10 +180,10 @@ export function OcrStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
   }
 
   function handleDownload() {
-    if (status.phase !== "done" || !formattedText) return;
+    if (status.phase !== "done" || !editedText) return;
     const ext  = settings.output === "markdown" ? "md" : "txt";
     const base = activeItem?.name.replace(/\.[^.]+$/, "") ?? "ocr-output";
-    downloadText(formattedText, `${base}.${ext}`);
+    downloadText(editedText, `${base}.${ext}`);
   }
 
   function handleRun() {
@@ -204,8 +210,8 @@ export function OcrStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
     : undefined;
 
   const runLabel =
-    status.phase === "downloading" ? (status.label ?? "Downloading model…")
-    : status.phase === "loading"   ? "Loading model…"
+    status.phase === "downloading" ? (status.label ?? "Downloading OCR data…")
+    : status.phase === "loading"   ? "Preparing OCR…"
     : status.phase === "running"   ? "Recognising text…"
     : "Extract text";
 
@@ -366,12 +372,23 @@ export function OcrStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                           ? `${status.lines.length} text region${status.lines.length === 1 ? "" : "s"} found`
                           : "No text detected"
                       }
-                      meta={outputLabel}
+                      meta={isEdited ? `${outputLabel} · Edited` : outputLabel}
                     >
-                      {formattedText && (
+                      {isEdited && (
+                        <ResultButton
+                          onClick={() => setEditedText(formattedText)}
+                          icon={<RotateCcw size={14} aria-hidden />}
+                          loud={false}
+                          label="Reset edits"
+                        >
+                          Reset
+                        </ResultButton>
+                      )}
+                      {(editedText || formattedText) && (
                         <>
                           <ResultButton
                             onClick={handleCopy}
+                            disabled={!editedText}
                             icon={copied ? <Check size={15} aria-hidden /> : <Clipboard size={15} aria-hidden />}
                             loud={false}
                             label={copied ? "Copied!" : "Copy text"}
@@ -380,6 +397,7 @@ export function OcrStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                           </ResultButton>
                           <ResultButton
                             onClick={handleDownload}
+                            disabled={!editedText}
                             icon={<Download size={15} aria-hidden />}
                             loud
                             label="Download text file"
@@ -390,12 +408,17 @@ export function OcrStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                       )}
                     </ResultCard>
 
-                    {/* Scrollable text output */}
-                    {formattedText ? (
-                      <div className="relative min-h-0 flex-1 overflow-auto">
-                        <pre className="whitespace-pre-wrap break-words p-5 text-[13.5px] leading-relaxed font-mono text-ink selection:bg-accent/20">
-                          {formattedText}
-                        </pre>
+                    {/* Editable text output */}
+                    {formattedText || editedText ? (
+                      <div className="relative flex min-h-0 flex-1 flex-col">
+                        <textarea
+                          value={editedText}
+                          onChange={(e) => setEditedText(e.target.value)}
+                          aria-label="Extracted text"
+                          spellCheck={false}
+                          placeholder="Edit extracted text before copying or saving…"
+                          className="min-h-0 w-full flex-1 resize-none bg-transparent p-5 text-[13.5px] leading-relaxed font-mono text-ink outline-none selection:bg-accent/20"
+                        />
                       </div>
                     ) : (
                       <div className="flex flex-1 items-center justify-center p-6 text-center">
@@ -471,7 +494,7 @@ export function OcrStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                 <button
                   type="button"
                   onClick={handleCopy}
-                  disabled={!formattedText}
+                  disabled={!editedText}
                   className="flex-1 inline-flex h-11 items-center justify-center gap-2 border border-line-strong bg-panel px-3 text-[12.5px] font-medium uppercase transition-colors hover:border-ink hover:bg-ink hover:text-white disabled:opacity-40 disabled:pointer-events-none"
                 >
                   {copied ? <Check size={14} aria-hidden /> : <Clipboard size={14} aria-hidden />}
@@ -480,7 +503,7 @@ export function OcrStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                 <button
                   type="button"
                   onClick={handleDownload}
-                  disabled={!formattedText}
+                  disabled={!editedText}
                   className="flex-1 inline-flex h-11 items-center justify-center gap-2 border border-ink bg-ink text-white px-3 text-[12.5px] font-medium uppercase transition-colors hover:bg-transparent hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
                 >
                   <Download size={14} aria-hidden />
