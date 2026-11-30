@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowRight, SlidersHorizontal } from "lucide-react";
+import { ArrowRight, Plus, SlidersHorizontal, X } from "lucide-react";
 import type { SavedCustomVoice } from "@/components/tool/audio/tts/model";
 import { PaidSlider, PaidToggle } from "@/components/tool/paid/PaidControls";
 import { RailSection } from "@/components/tool/studio/RailSection";
@@ -11,6 +11,7 @@ import {
   DUB_SOURCE_LANGUAGES,
   DUB_TARGET_LANGUAGES,
   DUB_TONES,
+  MAX_DUB_LANGUAGES_PER_RUN,
   type DubLanguageCode,
   type DubSettings,
   type DubTargetLanguageCode,
@@ -147,10 +148,15 @@ export function DubControls({
     };
   }, [recentTargets]);
   const style = DUB_TONES.find((tone) => tone.value === settings.tone);
+  const extras = settings.extraTargetLanguages ?? [];
+  const pickedCount = 1 + extras.length;
+  const addable = DUB_TARGET_LANGUAGES.filter(
+    (l) => l.indexttsSupported !== false && l.code !== settings.targetLanguage && !extras.includes(l.code),
+  );
 
   return (
     <StudioRail sticky label="Dubbing settings" className="lg:col-start-2 lg:row-span-2 lg:row-start-1" action={action}>
-      <Step n={1} title="Languages">
+      <Step n={1} title="Languages" aside={pickedCount > 1 ? `${pickedCount} languages` : undefined}>
         <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
           <select
             aria-label="Spoken in"
@@ -178,7 +184,8 @@ export function DubControls({
               } catch {
                 // The list is only a convenience.
               }
-              onChange({ targetLanguage: val });
+              // The main language is never also an extra one.
+              onChange({ targetLanguage: val, extraTargetLanguages: extras.filter((c) => c !== val) });
             }}
             className="fb-input cursor-pointer !h-11 !pl-3 text-[14px]"
           >
@@ -198,6 +205,59 @@ export function DubControls({
             </optgroup>
           </select>
         </div>
+
+        {/* More languages from the same upload: the voice is separated and transcribed once for all of them. */}
+        {extras.length > 0 ? (
+          <ul aria-label="Also dub into" className="mt-2 flex flex-wrap gap-1.5">
+            {extras.map((code) => {
+              const lang = DUB_TARGET_LANGUAGES.find((l) => l.code === code);
+              return (
+                <li
+                  key={code}
+                  className="inline-flex h-8 items-center gap-1 border border-line-strong bg-white pl-2.5 pr-1 text-[13px] font-medium"
+                >
+                  {lang?.label ?? code}
+                  <button
+                    type="button"
+                    aria-label={`Remove ${lang?.label ?? code}`}
+                    onClick={() => onChange({ extraTargetLanguages: extras.filter((c) => c !== code) })}
+                    className="grid h-6 w-6 place-items-center text-muted transition-colors hover:text-ink"
+                  >
+                    <X size={13} aria-hidden />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+        {pickedCount < MAX_DUB_LANGUAGES_PER_RUN ? (
+          <label className="relative mt-2 flex h-9 cursor-pointer items-center gap-1.5 text-[13px] font-medium text-accent-deep hover:underline">
+            <Plus size={14} aria-hidden />
+            {extras.length > 0 ? "Add another language" : "Dub into more languages at once"}
+            <select
+              aria-label="Add a language"
+              value=""
+              onChange={(e) => {
+                const val = e.target.value as DubTargetLanguageCode;
+                if (val) onChange({ extraTargetLanguages: [...extras, val] });
+              }}
+              className="absolute inset-0 cursor-pointer opacity-0"
+            >
+              <option value="">Add a language</option>
+              {addable.map((lang) => (
+                <option key={lang.code} value={lang.code}>
+                  {lang.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        {extras.length > 0 ? (
+          <p className="mt-1 text-[12.5px] leading-snug text-muted">
+            {pickedCount} languages. The voice is separated and transcribed once, then each language is translated
+            and voiced in turn.
+          </p>
+        ) : null}
       </Step>
 
       <Step n={2} title="Voices" aside={cast.length === 1 ? "1 speaker" : `${cast.length} speakers`}>
