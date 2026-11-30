@@ -37,7 +37,7 @@ import { ImageViewer } from "@/components/tool/viewer/ImageViewer";
 import { PdfReader } from "@/components/tool/viewer/PdfReader";
 import { formatBytes } from "../model";
 import { usePdfQueue } from "../usePdfQueue";
-import { useOcrEngine } from "./useOcrEngine";
+import { useOcrEngine, formatOcrOutput } from "./useOcrEngine";
 import {
   DEFAULT_OCR_SETTINGS,
   OCR_LANGUAGES,
@@ -59,7 +59,7 @@ function downloadText(text: string, filename: string) {
   setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 500);
 }
 
-/** Model-cached badge — shows whether models are already on-device. */
+/** Cached-on-device badge — shows whether offline engine data is already saved. */
 function CachedBadge({ cached }: { cached: boolean | null }) {
   if (cached === null) return null;
   return (
@@ -71,12 +71,12 @@ function CachedBadge({ cached }: { cached: boolean | null }) {
       }`}
     >
       {cached ? <HardDrive size={11} aria-hidden /> : <Wifi size={11} aria-hidden />}
-      {cached ? "Cached on device" : `~${OCR_MODEL_SIZE_MB} MB download`}
+      {cached ? "Ready offline" : `~${OCR_MODEL_SIZE_MB} MB first-time setup`}
     </span>
   );
 }
 
-/** Progress bar used during model download. */
+/** Progress bar used during initial browser cache download. */
 function DownloadBar({ progress, label }: { progress: number; label: string }) {
   return (
     <div className="space-y-2 px-6 py-10 text-center">
@@ -84,9 +84,9 @@ function DownloadBar({ progress, label }: { progress: number; label: string }) {
         <span className="grid h-12 w-12 mx-auto place-items-center bg-ink text-white">
           <HardDrive size={22} strokeWidth={1.6} aria-hidden />
         </span>
-        <p className="text-[15px] font-semibold">Saving model to your browser</p>
+        <p className="text-[15px] font-semibold">Saving OCR engine to your browser</p>
         <p className="text-[13px] text-muted leading-relaxed">
-          PP-OCRv6 Small downloads once and runs entirely on your device — no server, no uploads.
+          Downloads once and runs entirely on your device — no server, no uploads.
         </p>
         <div className="mt-4 h-1.5 w-full overflow-hidden bg-line-strong">
           <div
@@ -155,9 +155,18 @@ export function OcrStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
   const [copied, setCopied] = useState(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout>>();
 
+  useEffect(() => {
+    if (status.phase === "done") {
+      setCached(true);
+    }
+  }, [status.phase]);
+
+  const formattedText =
+    status.phase === "done" ? formatOcrOutput(status.lines, settings.output) : "";
+
   function handleCopy() {
-    if (status.phase !== "done" || !status.text) return;
-    navigator.clipboard.writeText(status.text).then(() => {
+    if (status.phase !== "done" || !formattedText) return;
+    navigator.clipboard.writeText(formattedText).then(() => {
       setCopied(true);
       clearTimeout(copyTimer.current);
       copyTimer.current = setTimeout(() => setCopied(false), 2000);
@@ -165,15 +174,16 @@ export function OcrStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
   }
 
   function handleDownload() {
-    if (status.phase !== "done" || !status.text) return;
+    if (status.phase !== "done" || !formattedText) return;
     const ext  = settings.output === "markdown" ? "md" : "txt";
     const base = activeItem?.name.replace(/\.[^.]+$/, "") ?? "ocr-output";
-    downloadText(status.text, `${base}.${ext}`);
+    downloadText(formattedText, `${base}.${ext}`);
   }
 
   function handleRun() {
     if (!activeItem) return;
-    run(activeItem.file, settings);
+    if (!isImage && !doc.pdf) return;
+    run(activeItem.file, settings, isImage ? null : doc.pdf);
   }
 
   function handleStartOver() {
@@ -210,10 +220,10 @@ export function OcrStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
         {!activeItem ? (
           <PdfDropzone
             title="Drop a scan to read"
-            description="A scanned PDF, photo or screenshot becomes text you can copy and edit — entirely in your browser using PP-OCRv6 Small."
+            description="A scanned PDF, photo or screenshot becomes text you can copy and edit — processed right in your browser."
             buttonLabel="Choose a file"
             limits={`PDF, JPG, PNG or WebP · up to ${maxSizeMB} MB`}
-            note="Nothing is uploaded. The model runs on your device."
+            note="Nothing is uploaded. Everything stays on your device."
             onChoose={() => openPicker()}
             dragging={dragging}
             onDragOver={onDragOver}
@@ -223,7 +233,7 @@ export function OcrStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
               <>
                 <DropChip>Runs offline</DropChip>
                 <DropChip>Multiple languages</DropChip>
-                <DropChip>PP-OCRv6 Small</DropChip>
+                <DropChip>Text or Markdown</DropChip>
               </>
             }
           />
@@ -356,9 +366,9 @@ export function OcrStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                           ? `${status.lines.length} text region${status.lines.length === 1 ? "" : "s"} found`
                           : "No text detected"
                       }
-                      meta={`${outputLabel} · PP-OCRv6 Small`}
+                      meta={outputLabel}
                     >
-                      {status.text && (
+                      {formattedText && (
                         <>
                           <ResultButton
                             onClick={handleCopy}
@@ -381,10 +391,10 @@ export function OcrStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                     </ResultCard>
 
                     {/* Scrollable text output */}
-                    {status.text ? (
+                    {formattedText ? (
                       <div className="relative min-h-0 flex-1 overflow-auto">
                         <pre className="whitespace-pre-wrap break-words p-5 text-[13.5px] leading-relaxed font-mono text-ink selection:bg-accent/20">
-                          {status.text}
+                          {formattedText}
                         </pre>
                       </div>
                     ) : (
@@ -433,7 +443,7 @@ export function OcrStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                 icon={<ScanText size={18} aria-hidden />}
                 busy={isRunning}
                 progress={runProgress}
-                disabled={!activeItem || isRunning}
+                disabled={!activeItem || isRunning || (!isImage && !doc.pdf)}
                 onClick={handleRun}
                 hint={
                   cached === false && !isRunning && !isDone ? (
@@ -444,7 +454,7 @@ export function OcrStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                   ) : cached === true && !isRunning ? (
                     <span className="flex items-center gap-1.5">
                       <HardDrive size={12} aria-hidden />
-                      Model cached · runs offline
+                      Cached · runs offline
                     </span>
                   ) : undefined
                 }
@@ -461,7 +471,7 @@ export function OcrStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                 <button
                   type="button"
                   onClick={handleCopy}
-                  disabled={!status.text}
+                  disabled={!formattedText}
                   className="flex-1 inline-flex h-11 items-center justify-center gap-2 border border-line-strong bg-panel px-3 text-[12.5px] font-medium uppercase transition-colors hover:border-ink hover:bg-ink hover:text-white disabled:opacity-40 disabled:pointer-events-none"
                 >
                   {copied ? <Check size={14} aria-hidden /> : <Clipboard size={14} aria-hidden />}
@@ -470,7 +480,7 @@ export function OcrStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                 <button
                   type="button"
                   onClick={handleDownload}
-                  disabled={!status.text}
+                  disabled={!formattedText}
                   className="flex-1 inline-flex h-11 items-center justify-center gap-2 border border-ink bg-ink text-white px-3 text-[12.5px] font-medium uppercase transition-colors hover:bg-transparent hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
                 >
                   <Download size={14} aria-hidden />
@@ -539,29 +549,6 @@ export function OcrStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
             </div>
           </Field>
 
-          {/* Model info */}
-          <Field label="Model">
-            <div className="space-y-3 text-[13px] text-muted leading-relaxed">
-              <div className="flex items-start justify-between gap-2">
-                <span>Engine</span>
-                <span className="text-ink font-medium text-right">PP-OCRv6 Small</span>
-              </div>
-              <div className="flex items-start justify-between gap-2">
-                <span>Runtime</span>
-                <span className="text-ink font-medium">ONNX (browser)</span>
-              </div>
-              <div className="flex items-start justify-between gap-2">
-                <span>Storage</span>
-                <span className="text-ink font-medium">Cache API</span>
-              </div>
-              <div className="flex items-start justify-between gap-2">
-                <span>Status</span>
-                <span>
-                  <CachedBadge cached={cached} />
-                </span>
-              </div>
-            </div>
-          </Field>
         </div>
       </StudioRail>
     </StudioFrame>

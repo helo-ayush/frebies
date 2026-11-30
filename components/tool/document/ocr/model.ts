@@ -1,22 +1,21 @@
 /**
  * PP-OCRv6 Small – browser-side OCR model definitions.
  *
- * Models are fetched from HuggingFace and cached in the browser's
- * Cache API so the download only happens once per device.
+ * Models are fetched through /api/document/ocr/model (a Next.js proxy that
+ * avoids CORS) and then cached in the browser's Cache API so the download
+ * only ever happens once per device.
  */
 
 export const OCR_CACHE_NAME = "pp-ocrv6-small-v1";
 
 /**
- * HuggingFace hosted ONNX model files for PP-OCRv6 Small.
- * Detection model  → finds text boxes in an image.
- * Recognition model → reads text inside each box.
+ * Local proxy routes — the server fetches from HuggingFace and
+ * streams back, so the browser is never blocked by CORS.
  */
 export const OCR_MODEL_URLS = {
-  det: "https://huggingface.co/RapidAI/PP-OCRv4/resolve/main/ch_PP-OCRv4_det_infer.onnx",
-  rec: "https://huggingface.co/RapidAI/PP-OCRv4/resolve/main/ch_PP-OCRv4_rec_infer.onnx",
-  // Character dictionary (maps output indices → characters)
-  dict: "https://huggingface.co/RapidAI/PP-OCRv4/resolve/main/ppocr_keys_v1.txt",
+  det:  "/api/document/ocr/model?file=det",
+  rec:  "/api/document/ocr/model?file=rec",
+  dict: "/api/document/ocr/model?file=dict",
 } as const;
 
 /** Total approximate compressed download size shown to users. */
@@ -67,7 +66,7 @@ export const OCR_LANGUAGES = [
 ];
 
 export const OCR_OUTPUT_OPTIONS: { value: OcrSettings["output"]; label: string }[] = [
-  { value: "plain", label: "Plain text" },
+  { value: "plain",  label: "Plain text" },
   { value: "layout", label: "Layout preserved" },
   { value: "markdown", label: "Markdown" },
 ];

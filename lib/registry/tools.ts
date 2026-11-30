@@ -889,8 +889,8 @@ export const tools: Tool[] = [
     icon: ScanText,
     tier: "credits",
     creditCost: 1,
-    engine: "api",
-    status: "soon",
+    engine: "browser",
+    status: "live",
     limits: { maxSizeMB: 25, formats: ["JPG", "PNG", "PDF"], maxPages: 10 },
     resumeBehavior: "auto",
     seo: {

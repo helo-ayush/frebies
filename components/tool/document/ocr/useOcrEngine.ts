@@ -3,18 +3,14 @@
 /**
  * useOcrEngine
  *
- * Downloads the PP-OCRv6 Small ONNX models from HuggingFace on first use,
- * caches them in the browser's Cache API so subsequent runs are instant,
- * then runs the full text-detection + recognition pipeline client-side.
- *
- * Cache lifecycle
- *   • Cache name: "pp-ocrv6-small-v1"
- *   • First visit: downloads det (~4 MB) + rec (~7 MB) + dict (<1 MB)
- *   • Later visits: served from Cache API, no network request needed
- *   • User can clear via DevTools > Application > Cache Storage
+ * Downloads the OCR ONNX weights through /api/document/ocr/model (a local
+ * Next.js proxy) on first use, caches them in the browser's Cache API so
+ * subsequent runs are instant and work offline, then runs the full
+ * text-detection + recognition pipeline client-side via onnxruntime-web.
  */
 
 import { useCallback, useRef, useState } from "react";
+import type { PDFDocumentProxy } from "pdfjs-dist";
 import {
   OCR_CACHE_NAME,
   OCR_MODEL_URLS,
@@ -27,26 +23,27 @@ import {
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** Fetch a URL, with download-progress tracking and Cache API caching. */
 async function fetchWithCache(
   url: string,
-  onProgress: (loaded: number, total: number, label: string) => void,
+  onProgress: (loaded: number, total: number) => void,
   label: string,
 ): Promise<ArrayBuffer> {
   const cache = await caches.open(OCR_CACHE_NAME);
 
-  // Check cache first
   const cached = await cache.match(url);
   if (cached) {
     return cached.arrayBuffer();
   }
 
-  // Download with progress
   const response = await fetch(url);
-  if (!response.ok) throw new Error(`Failed to fetch ${label}: ${response.statusText}`);
+  if (!response.ok) {
+    throw new Error(`${label}: server responded ${response.status} – ${response.statusText}`);
+  }
 
   const contentLength = Number(response.headers.get("content-length") ?? 0);
-  const reader = response.body!.getReader();
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error(`${label}: response body is empty`);
+
   const chunks: Uint8Array[] = [];
   let loaded = 0;
 
@@ -55,63 +52,114 @@ async function fetchWithCache(
     if (done) break;
     chunks.push(value);
     loaded += value.length;
-    onProgress(loaded, contentLength || loaded, label);
+    onProgress(loaded, contentLength || loaded);
   }
 
   const buffer = await new Blob(chunks).arrayBuffer();
 
-  // Store in cache (fire-and-forget – we already have the buffer)
   cache
-    .put(url, new Response(buffer.slice(0), { headers: { "content-type": "application/octet-stream" } }))
-    .catch(() => {/* best-effort */});
+    .put(
+      url,
+      new Response(buffer.slice(0), {
+        headers: { "content-type": "application/octet-stream" },
+      }),
+    )
+    .catch(() => {
+      /* ignore quota errors */
+    });
 
   return buffer;
 }
 
-/** Convert File / image URL to ImageData using an off-screen canvas. */
+/** Convert an image File to ImageData using an off-screen canvas. */
 async function fileToImageData(file: File): Promise<ImageData> {
   const bitmap = await createImageBitmap(file);
   const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
   const ctx = canvas.getContext("2d")!;
   ctx.drawImage(bitmap, 0, 0);
-  return ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+  bitmap.close();
+  return ctx.getImageData(0, 0, canvas.width, canvas.height);
 }
 
-/** Resize ImageData to target dimensions keeping aspect ratio. */
-function resizeImageData(src: ImageData, maxLongSide: number): { data: Float32Array; width: number; height: number } {
+/** Render a PDF page to ImageData at 2x scale for crisp OCR. */
+async function pdfPageToImageData(pdf: PDFDocumentProxy, pageNum: number): Promise<ImageData> {
+  const page = await pdf.getPage(pageNum);
+  const viewport = page.getViewport({ scale: 2 });
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.floor(viewport.width));
+  canvas.height = Math.max(1, Math.floor(viewport.height));
+  const ctx = canvas.getContext("2d")!;
+  await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+  return ctx.getImageData(0, 0, canvas.width, canvas.height);
+}
+
+/** Parse page range string like "1-3, 5" into 1-based page numbers. */
+function parsePageRange(input: string, totalPages: number): number[] {
+  const trimmed = input.trim();
+  if (!trimmed || /^all(\s+pages)?$/i.test(trimmed)) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+  const pages = new Set<number>();
+  for (const part of trimmed.split(",")) {
+    const seg = part.trim();
+    const match = /^(\d+)\s*-\s*(\d+)$/.exec(seg);
+    if (match) {
+      const start = Math.max(1, Number(match[1]));
+      const end = Math.min(totalPages, Number(match[2]));
+      for (let p = start; p <= end; p++) pages.add(p);
+    } else if (/^\d+$/.test(seg)) {
+      const p = Number(seg);
+      if (p >= 1 && p <= totalPages) pages.add(p);
+    }
+  }
+  return pages.size > 0
+    ? Array.from(pages).sort((a, b) => a - b)
+    : Array.from({ length: totalPages }, (_, i) => i + 1);
+}
+
+/**
+ * Resize ImageData so its long side <= maxLongSide and both dimensions are
+ * multiples of 32 (required by DBNet). Returns a normalised BGR float tensor.
+ */
+function imageDataToDetTensor(
+  src: ImageData,
+  maxLongSide = 960,
+): { data: Float32Array; width: number; height: number } {
   const scale = Math.min(1, maxLongSide / Math.max(src.width, src.height));
-  const W = Math.round(src.width * scale);
-  const H = Math.round(src.height * scale);
+  const rawW = Math.max(32, Math.round(src.width * scale));
+  const rawH = Math.max(32, Math.round(src.height * scale));
+  const W = Math.max(32, Math.round(rawW / 32) * 32);
+  const H = Math.max(32, Math.round(rawH / 32) * 32);
 
   const canvas = new OffscreenCanvas(W, H);
   const ctx = canvas.getContext("2d")!;
-  const tmpCanvas = new OffscreenCanvas(src.width, src.height);
-  tmpCanvas.getContext("2d")!.putImageData(src, 0, 0);
-  ctx.drawImage(tmpCanvas, 0, 0, W, H);
+  const tmp = new OffscreenCanvas(src.width, src.height);
+  tmp.getContext("2d")!.putImageData(src, 0, 0);
+  ctx.drawImage(tmp, 0, 0, W, H);
 
-  const imgData = ctx.getImageData(0, 0, W, H);
-  const pixels = imgData.data; // RGBA
-
-  // PP-OCR normalisation: (pixel/255 - mean) / std  (BGR order)
+  const pixels = ctx.getImageData(0, 0, W, H).data;
   const mean = [0.485, 0.456, 0.406];
-  const std  = [0.229, 0.224, 0.225];
+  const std = [0.229, 0.224, 0.225];
   const tensor = new Float32Array(3 * H * W);
+
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
-      const i = (y * W + x) * 4;
-      tensor[0 * H * W + y * W + x] = (pixels[i]     / 255 - mean[0]) / std[0]; // R
-      tensor[1 * H * W + y * W + x] = (pixels[i + 1] / 255 - mean[1]) / std[1]; // G
-      tensor[2 * H * W + y * W + x] = (pixels[i + 2] / 255 - mean[2]) / std[2]; // B
+      const pi = (y * W + x) * 4;
+      // BGR order for PaddleOCR
+      tensor[0 * H * W + y * W + x] = (pixels[pi + 2] / 255 - mean[0]) / std[0];
+      tensor[1 * H * W + y * W + x] = (pixels[pi + 1] / 255 - mean[1]) / std[1];
+      tensor[2 * H * W + y * W + x] = (pixels[pi] / 255 - mean[2]) / std[2];
     }
   }
+
   return { data: tensor, width: W, height: H };
 }
 
 // ---------------------------------------------------------------------------
-// DBNet post-processing: heatmap → polygons
+// DBNet post-processing: heatmap → bounding boxes
 // ---------------------------------------------------------------------------
 
-function sigmoid(x: number) {
+function sigmoid(x: number): number {
   return 1 / (1 + Math.exp(-x));
 }
 
@@ -119,25 +167,38 @@ function heatmapToBoxes(
   heatmap: Float32Array,
   H: number,
   W: number,
-  origW: number,
-  origH: number,
   threshold = 0.3,
-  boxThresh = 0.7,
+  boxThresh = 0.5,
 ): [number, number, number, number][] {
-  // Threshold the heatmap to a binary mask
-  const mask = new Uint8ClampedArray(H * W);
+  // Detect if heatmap is already in [0, 1] (post-sigmoid) or raw logits
+  let minV = Infinity;
+  let maxV = -Infinity;
+  for (let i = 0; i < heatmap.length; i++) {
+    if (heatmap[i] < minV) minV = heatmap[i];
+    if (heatmap[i] > maxV) maxV = heatmap[i];
+  }
+  const alreadyProb = minV >= -0.01 && maxV <= 1.01;
+
+  const prob = new Float32Array(H * W);
+  const mask = new Uint8Array(H * W);
+  const visited = new Uint8Array(H * W);
+
   for (let i = 0; i < H * W; i++) {
-    mask[i] = sigmoid(heatmap[i]) > threshold ? 255 : 0;
+    const p = alreadyProb ? heatmap[i] : sigmoid(heatmap[i]);
+    prob[i] = p;
+    mask[i] = p > threshold ? 1 : 0;
   }
 
-  // Simple connected-component bounding-box extraction
-  const visited = new Uint8Array(H * W);
   const boxes: [number, number, number, number][] = [];
 
-  function floodFill(startY: number, startX: number): [number, number, number, number] | null {
-    const stack = [[startY, startX]];
-    let minX = startX, maxX = startX, minY = startY, maxY = startY;
-    let totalConf = 0, count = 0;
+  function floodFill(sy: number, sx: number): [number, number, number, number] | null {
+    const stack: [number, number][] = [[sy, sx]];
+    let minX = sx,
+      maxX = sx,
+      minY = sy,
+      maxY = sy;
+    let totalConf = 0,
+      count = 0;
 
     while (stack.length) {
       const [cy, cx] = stack.pop()!;
@@ -145,31 +206,37 @@ function heatmapToBoxes(
       const idx = cy * W + cx;
       if (visited[idx] || !mask[idx]) continue;
       visited[idx] = 1;
-      minX = Math.min(minX, cx); maxX = Math.max(maxX, cx);
-      minY = Math.min(minY, cy); maxY = Math.max(maxY, cy);
-      totalConf += sigmoid(heatmap[idx]);
+      minX = Math.min(minX, cx);
+      maxX = Math.max(maxX, cx);
+      minY = Math.min(minY, cy);
+      maxY = Math.max(maxY, cy);
+      totalConf += prob[idx];
       count++;
       stack.push([cy - 1, cx], [cy + 1, cx], [cy, cx - 1], [cy, cx + 1]);
     }
 
-    if (count < 10) return null;
-    const avgConf = totalConf / count;
-    if (avgConf < boxThresh) return null;
+    if (count < 6) return null;
+    if (totalConf / count < boxThresh) return null;
 
-    // Slight expansion for better crop coverage
-    const pad = 2;
+    // Slight unclip padding around detected text region
+    const bw = maxX - minX + 1;
+    const bh = maxY - minY + 1;
+    const padX = Math.max(2, Math.round(bh * 0.25));
+    const padY = Math.max(2, Math.round(bh * 0.2));
+
+    if (bw < 3 || bh < 3) return null;
+
     return [
-      Math.max(0, minX - pad) / W,
-      Math.max(0, minY - pad) / H,
-      Math.min(W, maxX + pad) / W,
-      Math.min(H, maxY + pad) / H,
+      Math.max(0, minX - padX) / W,
+      Math.max(0, minY - padY) / H,
+      Math.min(W, maxX + padX) / W,
+      Math.min(H, maxY + padY) / H,
     ];
   }
 
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
-      const idx = y * W + x;
-      if (mask[idx] && !visited[idx]) {
+      if (mask[y * W + x] && !visited[y * W + x]) {
         const box = floodFill(y, x);
         if (box) boxes.push(box);
       }
@@ -179,21 +246,49 @@ function heatmapToBoxes(
   return boxes;
 }
 
+/** Sort boxes in reading order (top-to-bottom, left-to-right on same line). */
+function sortBoxesReadingOrder(boxes: [number, number, number, number][]): [number, number, number, number][] {
+  const sorted = [...boxes].sort((a, b) => a[1] - b[1]);
+  // Group items whose vertical centers are within half a box height
+  for (let i = 0; i < sorted.length - 1; i++) {
+    for (let j = i; j >= 0; j--) {
+      const a = sorted[j];
+      const b = sorted[j + 1];
+      const avgH = ((a[3] - a[1]) + (b[3] - b[1])) / 2;
+      if (Math.abs(a[1] - b[1]) < avgH * 0.5 && b[0] < a[0]) {
+        sorted[j] = b;
+        sorted[j + 1] = a;
+      } else {
+        break;
+      }
+    }
+  }
+  return sorted;
+}
+
 // ---------------------------------------------------------------------------
-// Recognition post-processing: CTC decode
+// CTC decode for recognition output
 // ---------------------------------------------------------------------------
 
 function ctcDecode(logits: Float32Array, seqLen: number, numClasses: number, dict: string[]): string {
   let text = "";
   let prev = -1;
   for (let t = 0; t < seqLen; t++) {
-    let best = 0, bestVal = -Infinity;
+    let best = 0;
+    let bestVal = -Infinity;
     for (let c = 0; c < numClasses; c++) {
       const v = logits[t * numClasses + c];
-      if (v > bestVal) { bestVal = v; best = c; }
+      if (v > bestVal) {
+        bestVal = v;
+        best = c;
+      }
     }
     if (best !== 0 && best !== prev) {
-      text += dict[best - 1] ?? "";
+      if (best - 1 < dict.length) {
+        text += dict[best - 1];
+      } else {
+        text += " ";
+      }
     }
     prev = best;
   }
@@ -204,125 +299,237 @@ function ctcDecode(logits: Float32Array, seqLen: number, numClasses: number, dic
 // Output formatting
 // ---------------------------------------------------------------------------
 
-function formatOutput(lines: OcrLine[], mode: OcrSettings["output"]): string {
+export function formatOcrOutput(lines: OcrLine[], mode: OcrSettings["output"]): string {
   if (!lines.length) return "";
 
-  if (mode === "plain") {
-    return lines.map((l) => l.text).join("\n");
-  }
+  const sorted = [...lines];
 
-  if (mode === "markdown") {
-    // Sort top → bottom
-    const sorted = [...lines].sort((a, b) => a.box[1] - b.box[1]);
-    return sorted.map((l) => l.text).join("\n\n");
-  }
+  if (mode === "plain") return sorted.map((l) => l.text).join("\n");
 
-  // layout: group lines into paragraphs by vertical proximity
-  const sorted = [...lines].sort((a, b) => a.box[1] - b.box[1]);
-  const groups: OcrLine[][] = [];
-  let current: OcrLine[] = [];
+  if (mode === "markdown") return sorted.map((l) => l.text).join("\n\n");
+
+  // layout: group boxes on the same visual line with spaces/tabs, separate rows by newline
+  const rows: OcrLine[][] = [];
+  let currentRow: OcrLine[] = [];
 
   for (let i = 0; i < sorted.length; i++) {
     if (i === 0) {
-      current.push(sorted[i]);
+      currentRow.push(sorted[i]);
       continue;
     }
-    const prevBottom = sorted[i - 1].box[3];
-    const thisTop    = sorted[i].box[1];
-    const gap = thisTop - prevBottom;
-    if (gap > 0.03) {
-      groups.push(current);
-      current = [];
+    const prev = sorted[i - 1];
+    const curr = sorted[i];
+    const prevH = prev.box[3] - prev.box[1];
+    const sameLine = Math.abs(curr.box[1] - prev.box[1]) < Math.max(0.01, prevH * 0.5);
+    if (sameLine) {
+      currentRow.push(curr);
+    } else {
+      rows.push(currentRow);
+      currentRow = [curr];
     }
-    current.push(sorted[i]);
   }
-  if (current.length) groups.push(current);
+  if (currentRow.length) rows.push(currentRow);
 
-  return groups.map((g) => g.map((l) => l.text).join(" ")).join("\n\n");
+  return rows.map((row) => row.map((l) => l.text).join("  ")).join("\n");
 }
 
 // ---------------------------------------------------------------------------
-// Main hook
+// ONNX Runtime lazy load
 // ---------------------------------------------------------------------------
 
 type InferenceSession = import("onnxruntime-web").InferenceSession;
-type Tensor            = import("onnxruntime-web").Tensor;
+type Tensor = import("onnxruntime-web").Tensor;
 
-/** Lazily-imported ort module to avoid SSR errors. */
 let ortModule: typeof import("onnxruntime-web") | null = null;
+
 async function getOrt() {
   if (!ortModule) {
     ortModule = await import("onnxruntime-web");
-    // Point to the WASM files shipped with the package (Next.js copies them)
     ortModule.env.wasm.wasmPaths = "/ort-wasm/";
+    ortModule.env.wasm.numThreads = 1;
   }
   return ortModule;
 }
 
-/** Singleton sessions – survive re-renders. */
 let detSession: InferenceSession | null = null;
 let recSession: InferenceSession | null = null;
-let charDict:   string[] | null = null;
+let charDict: string[] | null = null;
+
+// ---------------------------------------------------------------------------
+// Hook
+// ---------------------------------------------------------------------------
 
 export function useOcrEngine() {
   const [status, setStatus] = useState<OcrStatus>({ phase: "idle" });
   const abortRef = useRef<AbortController | null>(null);
 
-  // ------------------------------------------------------------------
-  // Load (download + cache + create ONNX sessions)
-  // ------------------------------------------------------------------
   const ensureLoaded = useCallback(async (): Promise<boolean> => {
     if (detSession && recSession && charDict) return true;
 
     const ort = await getOrt();
 
-    // Track combined download progress
-    let detLoaded = 0, detTotal = 1;
-    let recLoaded = 0, recTotal = 1;
+    let detLoaded = 0,
+      detTotal = 1;
+    let recLoaded = 0,
+      recTotal = 1;
     let dictLoaded = 0;
 
     function reportProgress() {
       const totalLoaded = detLoaded + recLoaded + dictLoaded;
-      const totalSize   = detTotal + recTotal;
+      const totalSize = detTotal + recTotal;
       setStatus({
         phase: "downloading",
         progress: Math.min(1, totalLoaded / totalSize),
-        label: totalLoaded < detTotal
-          ? "Downloading detection model…"
-          : "Downloading recognition model…",
+        label:
+          totalLoaded < detTotal
+            ? "Downloading text detector…"
+            : totalLoaded < detTotal + recTotal
+              ? "Downloading text reader…"
+              : "Finishing setup…",
       });
     }
 
     try {
       const [detBuf, recBuf, dictBuf] = await Promise.all([
-        fetchWithCache(OCR_MODEL_URLS.det, (l, t) => { detLoaded = l; detTotal = t; reportProgress(); }, "Detection model"),
-        fetchWithCache(OCR_MODEL_URLS.rec, (l, t) => { recLoaded = l; recTotal = t; reportProgress(); }, "Recognition model"),
-        fetchWithCache(OCR_MODEL_URLS.dict, (l) => { dictLoaded = l; reportProgress(); }, "Character dictionary"),
+        fetchWithCache(
+          OCR_MODEL_URLS.det,
+          (l, t) => {
+            detLoaded = l;
+            detTotal = t || 1;
+            reportProgress();
+          },
+          "Text detector",
+        ),
+        fetchWithCache(
+          OCR_MODEL_URLS.rec,
+          (l, t) => {
+            recLoaded = l;
+            recTotal = t || 1;
+            reportProgress();
+          },
+          "Text reader",
+        ),
+        fetchWithCache(
+          OCR_MODEL_URLS.dict,
+          (l) => {
+            dictLoaded = l;
+            reportProgress();
+          },
+          "Character dictionary",
+        ),
       ]);
 
       setStatus({ phase: "loading" });
 
-      charDict = new TextDecoder().decode(dictBuf).split("\n").filter(Boolean);
-      detSession = await ort.InferenceSession.create(detBuf, { executionProviders: ["wasm"] });
-      recSession = await ort.InferenceSession.create(recBuf, { executionProviders: ["wasm"] });
+      charDict = new TextDecoder()
+        .decode(dictBuf)
+        .split(/\r?\n/)
+        .filter((line) => line.length > 0);
+      detSession = await ort.InferenceSession.create(detBuf, {
+        executionProviders: ["wasm"],
+      });
+      recSession = await ort.InferenceSession.create(recBuf, {
+        executionProviders: ["wasm"],
+      });
 
       return true;
     } catch (err) {
-      setStatus({ phase: "error", message: (err as Error).message });
+      const msg = err instanceof Error ? err.message : "Failed to initialize OCR engine.";
+      setStatus({ phase: "error", message: msg });
+      detSession = null;
+      recSession = null;
+      charDict = null;
       return false;
     }
   }, []);
 
-  // ------------------------------------------------------------------
-  // Run OCR on a File
-  // ------------------------------------------------------------------
+  const runOnImageData = useCallback(
+    async (
+      imgData: ImageData,
+      ab: AbortController,
+      onProgress: (p: number) => void,
+    ): Promise<OcrLine[]> => {
+      const ort = await getOrt();
+      const { data: detTensor, width: dW, height: dH } = imageDataToDetTensor(imgData, 960);
+
+      const detInputName = detSession!.inputNames[0];
+      const detOutputName = detSession!.outputNames[0];
+      const detInput = new ort.Tensor("float32", detTensor, [1, 3, dH, dW]) as Tensor;
+      const detOutput = await detSession!.run({ [detInputName]: detInput });
+      const heatmap = detOutput[detOutputName].data as Float32Array;
+
+      onProgress(0.35);
+      if (ab.signal.aborted) return [];
+
+      const rawBoxes = sortBoxesReadingOrder(heatmapToBoxes(heatmap, dH, dW));
+      if (!rawBoxes.length) return [];
+
+      const REC_H = 48;
+      const REC_MEAN = [0.5, 0.5, 0.5];
+      const REC_STD = [0.5, 0.5, 0.5];
+      const recInputName = recSession!.inputNames[0];
+      const recOutputName = recSession!.outputNames[0];
+
+      const srcCanvas = new OffscreenCanvas(imgData.width, imgData.height);
+      srcCanvas.getContext("2d")!.putImageData(imgData, 0, 0);
+
+      const lines: OcrLine[] = [];
+
+      for (let i = 0; i < rawBoxes.length; i++) {
+        if (ab.signal.aborted) return [];
+
+        const [nx0, ny0, nx1, ny1] = rawBoxes[i];
+        const px0 = Math.round(nx0 * imgData.width);
+        const py0 = Math.round(ny0 * imgData.height);
+        const cropW = Math.max(1, Math.round((nx1 - nx0) * imgData.width));
+        const cropH = Math.max(1, Math.round((ny1 - ny0) * imgData.height));
+
+        // Preserve aspect ratio at height 48 (clamped to [32, 640] and multiple of 4)
+        const targetW = Math.min(640, Math.max(32, Math.round((cropW / cropH) * REC_H)));
+
+        const cropCanvas = new OffscreenCanvas(cropW, cropH);
+        cropCanvas.getContext("2d")!.drawImage(srcCanvas, px0, py0, cropW, cropH, 0, 0, cropW, cropH);
+
+        const recCanvas = new OffscreenCanvas(targetW, REC_H);
+        recCanvas.getContext("2d")!.drawImage(cropCanvas, 0, 0, targetW, REC_H);
+        const recPixels = recCanvas.getContext("2d")!.getImageData(0, 0, targetW, REC_H).data;
+
+        const recTensor = new Float32Array(3 * REC_H * targetW);
+        for (let y = 0; y < REC_H; y++) {
+          for (let x = 0; x < targetW; x++) {
+            const pi = (y * targetW + x) * 4;
+            // BGR order for PaddleOCR
+            recTensor[0 * REC_H * targetW + y * targetW + x] = (recPixels[pi + 2] / 255 - REC_MEAN[0]) / REC_STD[0];
+            recTensor[1 * REC_H * targetW + y * targetW + x] = (recPixels[pi + 1] / 255 - REC_MEAN[1]) / REC_STD[1];
+            recTensor[2 * REC_H * targetW + y * targetW + x] = (recPixels[pi] / 255 - REC_MEAN[2]) / REC_STD[2];
+          }
+        }
+
+        const recInput = new ort.Tensor("float32", recTensor, [1, 3, REC_H, targetW]) as Tensor;
+        const recOutput = await recSession!.run({ [recInputName]: recInput });
+        const logits = recOutput[recOutputName].data as Float32Array;
+        const [, seqLen, numClasses] = recOutput[recOutputName].dims as number[];
+
+        const text = ctcDecode(logits, seqLen, numClasses, charDict!);
+        if (text.trim()) {
+          lines.push({ text: text.trim(), confidence: 0.9, box: rawBoxes[i] });
+        }
+
+        onProgress(0.35 + (0.65 * (i + 1)) / rawBoxes.length);
+      }
+
+      return lines;
+    },
+    [],
+  );
+
   const run = useCallback(
-    async (file: File, settings: OcrSettings) => {
+    async (file: File, settings: OcrSettings, pdfDoc?: PDFDocumentProxy | null) => {
       abortRef.current?.abort();
       const ab = new AbortController();
       abortRef.current = ab;
 
-      setStatus({ phase: "downloading", progress: 0, label: "Preparing models…" });
+      setStatus({ phase: "downloading", progress: 0, label: "Preparing OCR engine…" });
 
       const loaded = await ensureLoaded();
       if (!loaded || ab.signal.aborted) return;
@@ -330,89 +537,40 @@ export function useOcrEngine() {
       setStatus({ phase: "running", progress: 0 });
 
       try {
-        const ort = await getOrt();
-        const imgData = await fileToImageData(file);
+        const allLines: OcrLine[] = [];
 
-        // ---- Detection ----
-        const DET_SIZE = 960;
-        const { data: detTensor, width: dW, height: dH } = resizeImageData(imgData, DET_SIZE);
-        const detInput = new ort.Tensor("float32", detTensor, [1, 3, dH, dW]) as Tensor;
-        const detOutput = await detSession!.run({ x: detInput });
-        const heatmap = detOutput[Object.keys(detOutput)[0]].data as Float32Array;
+        if (pdfDoc) {
+          const pageNums = parsePageRange(settings.pages, pdfDoc.numPages);
+          for (let idx = 0; idx < pageNums.length; idx++) {
+            if (ab.signal.aborted) return;
+            const imgData = await pdfPageToImageData(pdfDoc, pageNums[idx]);
+            const pageLines = await runOnImageData(imgData, ab, (p) => {
+              setStatus({
+                phase: "running",
+                progress: (idx + p) / pageNums.length,
+              });
+            });
+            allLines.push(...pageLines);
+          }
+        } else {
+          const imgData = await fileToImageData(file);
+          const imageLines = await runOnImageData(imgData, ab, (p) => {
+            setStatus({ phase: "running", progress: p });
+          });
+          allLines.push(...imageLines);
+        }
 
-        setStatus({ phase: "running", progress: 0.4 });
         if (ab.signal.aborted) return;
 
-        const rawBoxes = heatmapToBoxes(heatmap, dH, dW, imgData.width, imgData.height);
-        if (!rawBoxes.length) {
-          setStatus({ phase: "done", text: "", lines: [] });
-          return;
-        }
-
-        // Sort top→bottom
-        rawBoxes.sort((a, b) => a[1] - b[1]);
-
-        // ---- Recognition: crop each box and run rec model ----
-        const REC_H = 48;
-        const REC_W = 320;
-        const lines: OcrLine[] = [];
-
-        for (let i = 0; i < rawBoxes.length; i++) {
-          if (ab.signal.aborted) return;
-
-          const [nx0, ny0, nx1, ny1] = rawBoxes[i];
-          const px0 = Math.round(nx0 * imgData.width);
-          const py0 = Math.round(ny0 * imgData.height);
-          const px1 = Math.round(nx1 * imgData.width);
-          const py1 = Math.round(ny1 * imgData.height);
-          const cropW = Math.max(1, px1 - px0);
-          const cropH = Math.max(1, py1 - py0);
-
-          // Crop from original
-          const cropCanvas = new OffscreenCanvas(cropW, cropH);
-          const cropCtx = cropCanvas.getContext("2d")!;
-          const srcCanvas = new OffscreenCanvas(imgData.width, imgData.height);
-          srcCanvas.getContext("2d")!.putImageData(imgData, 0, 0);
-          cropCtx.drawImage(srcCanvas, px0, py0, cropW, cropH, 0, 0, cropW, cropH);
-
-          // Resize to [REC_H, REC_W]
-          const recCanvas = new OffscreenCanvas(REC_W, REC_H);
-          recCanvas.getContext("2d")!.drawImage(cropCanvas, 0, 0, REC_W, REC_H);
-          const recPixels = recCanvas.getContext("2d")!.getImageData(0, 0, REC_W, REC_H).data;
-
-          const recTensor = new Float32Array(3 * REC_H * REC_W);
-          const mean = [0.5, 0.5, 0.5];
-          const std  = [0.5, 0.5, 0.5];
-          for (let y = 0; y < REC_H; y++) {
-            for (let x = 0; x < REC_W; x++) {
-              const pi = (y * REC_W + x) * 4;
-              recTensor[0 * REC_H * REC_W + y * REC_W + x] = (recPixels[pi]     / 255 - mean[0]) / std[0];
-              recTensor[1 * REC_H * REC_W + y * REC_W + x] = (recPixels[pi + 1] / 255 - mean[1]) / std[1];
-              recTensor[2 * REC_H * REC_W + y * REC_W + x] = (recPixels[pi + 2] / 255 - mean[2]) / std[2];
-            }
-          }
-
-          const recInput = new ort.Tensor("float32", recTensor, [1, 3, REC_H, REC_W]) as Tensor;
-          const recOutput = await recSession!.run({ x: recInput });
-          const logits = recOutput[Object.keys(recOutput)[0]].data as Float32Array;
-          const [, seqLen, numClasses] = recOutput[Object.keys(recOutput)[0]].dims as number[];
-
-          const text = ctcDecode(logits, seqLen, numClasses, charDict!);
-          if (text.trim()) {
-            lines.push({ text: text.trim(), confidence: 0.9, box: rawBoxes[i] });
-          }
-
-          setStatus({ phase: "running", progress: 0.4 + (0.6 * (i + 1)) / rawBoxes.length });
-        }
-
-        const formattedText = formatOutput(lines, settings.output);
-        setStatus({ phase: "done", text: formattedText, lines });
+        const formattedText = formatOcrOutput(allLines, settings.output);
+        setStatus({ phase: "done", text: formattedText, lines: allLines });
       } catch (err) {
         if (ab.signal.aborted) return;
-        setStatus({ phase: "error", message: (err as Error).message });
+        const msg = err instanceof Error ? err.message : "OCR processing failed.";
+        setStatus({ phase: "error", message: msg });
       }
     },
-    [ensureLoaded],
+    [ensureLoaded, runOnImageData],
   );
 
   const reset = useCallback(() => {
@@ -420,7 +578,6 @@ export function useOcrEngine() {
     setStatus({ phase: "idle" });
   }, []);
 
-  /** True if the model files are already in the Cache API. */
   const checkCached = useCallback(async (): Promise<boolean> => {
     try {
       const cache = await caches.open(OCR_CACHE_NAME);
