@@ -25,6 +25,7 @@ import {
 import {
   extractMultiSpeakerCloneReferences,
   extractVad20sCloneReference,
+  findSpeechPauses,
   sliceSegmentEmotionAudio,
   type ExtractedVadReference,
 } from "./dub-vad";
@@ -698,7 +699,10 @@ class VideoDubManagerCore {
 
         // Short phrases cut at the speaker's own pauses, each translated to fit its own time.
         const chunked = await translateDubSegments({
-          segments: phrasesFromWords(dg.words),
+          segments: phrasesFromWords(
+            dg.words,
+            findSpeechPauses(cleanVocalsWav24k || preparedAudio?.wav24kBuffer || Buffer.alloc(0), 0.15),
+          ),
           sourceLanguage: dg.detectedLanguage || job.input.sourceLanguage,
           targetLanguage: job.input.targetLanguage,
           tone: job.input.tone,
@@ -1048,7 +1052,7 @@ class VideoDubManagerCore {
             const window = windowOf(i);
             if (actual <= 0) return;
             const ratio = actual / window;
-            if (ratio > 1.25 || (ratio < 0.7 && window > 1.5)) {
+            if (ratio > 1.25 || (ratio < 0.75 && window > 1.5)) {
               const len = (seg.translatedText || "").replace(/\[[^\]]*\]|<[^>]*>/g, " ").replace(/\s+/g, " ").trim().length;
               if (len > 0) targets.set(seg.id, Math.max(6, Math.round((len * window * (ratio > 1 ? 0.95 : 0.9)) / actual)));
             }
@@ -1064,6 +1068,7 @@ class VideoDubManagerCore {
             const redo = refit
               ? activeSegments.map((seg, i) => ({ seg, i })).filter(({ seg }) => refit.changedIds.includes(seg.id))
               : [];
+            if (redo.length === 0) console.info(`[dub ${job.id}] refit: ${targets.size} off, none rewritten closer`);
             if (refit && redo.length > 0) {
               const again = await synthesizeWithIndexTtsPool({
                 tasks: redo.map(({ i }) => {
@@ -1074,6 +1079,7 @@ class VideoDubManagerCore {
                 lang: job.input.targetLanguage,
                 speakersToRegister,
               }).catch(() => null);
+              let kept = 0;
               if (again) {
                 redo.forEach(({ i }, k) => {
                   const wav = again.wavs[k];
@@ -1083,9 +1089,11 @@ class VideoDubManagerCore {
                   if (Math.abs(spokenSec(wav) / window - 1) < Math.abs(spokenSec(wavs[i]) / window - 1)) {
                     wavs[i] = wav;
                     activeSegments[i] = refit.segments[i];
+                    kept += 1;
                   }
                 });
               }
+              console.info(`[dub ${job.id}] refit: ${targets.size} off, ${redo.length} rewritten, ${again ? "re-made" : "re-make failed"}, ${kept} kept`);
             }
           }
         }

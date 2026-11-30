@@ -586,17 +586,21 @@ export async function assembleDubbedSpeechTrack(options: {
     const window = windowOf(i);
     const slot = Math.max(0.45, seg.endSec - seg.startSec);
     if (spoken > window * 1.02) return Math.min(MAX_ATEMPO, spoken / window);
-    if (spoken < slot * 0.75) return Math.max(MIN_ATEMPO, spoken / (slot * 0.9));
+    // Short of its time: slowed gently (never below 0.92) so the line ends near where the original did.
+    if (spoken < Math.min(slot, window) * 0.9) return Math.max(MIN_ATEMPO, spoken / (Math.min(slot, window) * 0.95));
     return 1;
   });
   // Neighbouring lines of one speaker stay within about 8% of each other's pace, so the voice does
-  // not lurch. A line is only ever made a little faster for this (which still fits), never slower.
+  // not lurch. A line is only made a little faster for this while it still fills its own time,
+  // so smoothing never opens a silence after it.
   const tempos = needed.map((t, i) => {
     let out = t;
+    const fill = Math.min(Math.max(0.45, segments[i].endSec - segments[i].startSec), windowOf(i)) * 0.92;
     for (const j of [i - 1, i + 1]) {
       const other = needed[j];
       if (other === undefined || (segments[j].speaker ?? 0) !== (segments[i].speaker ?? 0)) continue;
-      if (other > 1 && t >= 1) out = Math.max(out, other - 0.08);
+      const smoothed = other - 0.08;
+      if (other > 1 && t >= 1 && smoothed > out && spokenSecs[i] / smoothed >= fill) out = smoothed;
     }
     return Math.min(MAX_ATEMPO, out);
   });

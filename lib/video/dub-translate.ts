@@ -144,7 +144,45 @@ function extractJsonObject(raw: string): Record<string, unknown> {
   if (firstBrace === -1 || lastBrace <= firstBrace) {
     throw new Error("LLM did not return structured JSON output.");
   }
-  return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1)) as Record<string, unknown>;
+  try {
+    return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1)) as Record<string, unknown>;
+  } catch (err) {
+    // Models sometimes add a second object or a note after the JSON: take the first complete object
+    // that parses, preferring one that holds the segments.
+    let fallback: Record<string, unknown> | null = null;
+    for (let start = cleaned.indexOf("{"); start !== -1; start = cleaned.indexOf("{", start + 1)) {
+      const end = matchingBrace(cleaned, start);
+      if (end === -1) continue;
+      try {
+        const obj = JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>;
+        if (Array.isArray(obj.segments)) return obj;
+        fallback ??= obj;
+      } catch {
+        // keep looking
+      }
+    }
+    if (fallback) return fallback;
+    throw err;
+  }
+}
+
+/** Index of the brace that closes the object opening at `start`, minding strings; -1 if none. */
+function matchingBrace(text: string, start: number): number {
+  let depth = 0;
+  let inString = false;
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (ch === "\\") i += 1;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') inString = true;
+    else if (ch === "{") depth += 1;
+    else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
 }
 
 async function postChatCompletion(params: {
