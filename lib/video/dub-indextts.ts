@@ -214,6 +214,7 @@ async function callIndexTtsSynthesize(
     ...(typeof task.topP === "number" ? { top_p: task.topP } : {}),
     ...(typeof task.repetitionPenalty === "number" ? { repetition_penalty: task.repetitionPenalty } : {}),
     ...(typeof task.maxNewTokens === "number" ? { max_new_tokens: task.maxNewTokens } : {}),
+    ...(typeof task.targetDurationSec === "number" ? { target_duration_sec: task.targetDurationSec } : {}),
     response_format: "flac",
   });
 

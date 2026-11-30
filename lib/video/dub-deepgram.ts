@@ -221,7 +221,12 @@ type DeepgramRawWord = {
   end?: number;
   confidence?: number;
   speaker?: number;
+  /** Set per word in code-switching (language=multi) mode. */
+  language?: string;
 };
+
+/** Languages Deepgram's nova-3 code-switching model handles together, such as Hindi mixed with English. */
+const DEEPGRAM_MULTI_LANGUAGES = new Set(["en", "es", "fr", "de", "hi", "ru", "pt", "ja", "it", "nl"]);
 
 type DeepgramResponse = {
   metadata?: {
@@ -245,6 +250,8 @@ async function callDeepgramListen(params: {
   mimeType: string;
   model: "nova-3" | "nova-2";
   sourceLanguage: DubLanguageCode;
+  /** Mixed-language speech (Hinglish and the like): keep every language's words, not just one. */
+  multi?: boolean;
 }): Promise<DeepgramTranscriptionResult> {
   const apiKey = getDeepgramApiKey();
   const qs = new URLSearchParams({
@@ -255,7 +262,9 @@ async function callDeepgramListen(params: {
     diarize: "true",
   });
 
-  if (params.sourceLanguage && params.sourceLanguage !== "auto") {
+  if (params.multi) {
+    qs.set("language", "multi");
+  } else if (params.sourceLanguage && params.sourceLanguage !== "auto") {
     const langMeta = DUB_SOURCE_LANGUAGES.find((l) => l.code === params.sourceLanguage);
     qs.set("language", langMeta?.deepgramCode || params.sourceLanguage);
   } else {
@@ -304,7 +313,19 @@ async function callDeepgramListen(params: {
       }))
       .filter((w) => w.punctuatedWord.length > 0);
 
+    // In code-switching mode the language is tagged per word: the speaker's own language is the
+    // most used one besides English when it makes up a fair share, since English loanwords are common.
+    let wordLanguage = "";
+    if (params.multi) {
+      const counts = new Map<string, number>();
+      for (const w of rawWords) if (w.language) counts.set(w.language, (counts.get(w.language) ?? 0) + 1);
+      const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+      const total = ranked.reduce((n, [, c]) => n + c, 0);
+      const nonEnglish = ranked.find(([lang]) => !lang.startsWith("en"));
+      wordLanguage = nonEnglish && nonEnglish[1] >= total * 0.2 ? nonEnglish[0] : ranked[0]?.[0] || "";
+    }
     const detectedLanguage =
+      wordLanguage ||
       channel?.detected_language?.trim() ||
       (params.sourceLanguage !== "auto" ? params.sourceLanguage : "en");
 
@@ -357,6 +378,18 @@ async function transcribeSinglePayloadWithDeepgram(params: {
       model: "nova-3",
       sourceLanguage: params.sourceLanguage,
     });
+    if (params.sourceLanguage === "auto" && DEEPGRAM_MULTI_LANGUAGES.has(primary.detectedLanguage.slice(0, 2))) {
+      // Auto-detect names one language and drops the words of the other in mixed speech (Hinglish
+      // detected as English loses every Hindi word). Listen again in code-switching mode.
+      const mixed = await callDeepgramListen({
+        audioBuffer: params.audioBuffer,
+        mimeType: params.mimeType,
+        model: "nova-3",
+        sourceLanguage: params.sourceLanguage,
+        multi: true,
+      }).catch(() => null);
+      if (mixed && mixed.words.length >= primary.words.length) return mixed;
+    }
     if (primary.words.length > 0 || params.sourceLanguage === "auto") {
       return primary;
     }
@@ -542,4 +575,136 @@ export function buildFallbackSegmentsFromWords(words: DeepgramWord[]): DubSegmen
   }
   flush();
   return out;
+}
+
+/**
+ * Cuts the transcript into short spoken phrases at the speaker's own pauses (prosodic alignment).
+ * Every phrase keeps the exact start and end of its original words, so the dub can lock to the
+ * original every few seconds and keep its pauses where the speaker made them.
+ */
+export function phrasesFromWords(
+  words: DeepgramWord[],
+  /** Pauses measured on the voice track. Mixed-language transcripts give back-to-back word times. */
+  pauses: { start: number; end: number }[] = [],
+): DubSegment[] {
+  const PAUSE = 0.3; // a breath between phrases: always a cut
+  const SHORT_PAUSE = 0.15; // a quick breath: a cut once the phrase is 3 s long
+  const HARD_MAX = 7; // past this, cut at the widest gap nearest the middle
+  // Each measured pause belongs to the word boundary nearest its middle.
+  const pauseBefore = new Map<DeepgramWord, { start: number; end: number }>();
+  for (const p of pauses) {
+    if (p.end - p.start < SHORT_PAUSE) continue;
+    const mid = (p.start + p.end) / 2;
+    let best = -1;
+    let bestDist = 0.45;
+    for (let k = 1; k < words.length; k += 1) {
+      const boundary = (words[k - 1].end + words[k].start) / 2;
+      const dist = Math.abs(boundary - mid);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = k;
+      }
+    }
+    if (best > 0) {
+      const had = pauseBefore.get(words[best]);
+      if (!had || p.end - p.start > had.end - had.start) pauseBefore.set(words[best], p);
+    }
+  }
+  const gapBefore = (prev: DeepgramWord, w: DeepgramWord) => {
+    const p = pauseBefore.get(w);
+    return Math.max(w.start - prev.end, p ? p.end - p.start : 0);
+  };
+  const groups: DeepgramWord[][] = [];
+  let cur: DeepgramWord[] = [];
+  const flush = () => {
+    if (cur.length > 0) groups.push(cur);
+    cur = [];
+  };
+  for (const w of words) {
+    const prev = cur[cur.length - 1];
+    if (prev) {
+      const gap = gapBefore(prev, w);
+      const speakerChanged = (w.speaker ?? 0) !== (prev.speaker ?? 0);
+      const span = prev.end - cur[0].start;
+      // Fast talkers barely pause, so sentence and clause ends anchor the phrases as well.
+      const sentenceEnd = /[.!?।]$/.test(prev.punctuatedWord);
+      const clauseEnd = /[,;:]$/.test(prev.punctuatedWord);
+      if (
+        gap >= PAUSE ||
+        speakerChanged ||
+        (sentenceEnd && span >= 1.5) ||
+        (gap >= SHORT_PAUSE && span >= 3) ||
+        (clauseEnd && span >= 4)
+      ) {
+        flush();
+      } else if (span >= HARD_MAX) {
+        // Too long without a pause: cut at the widest gap, the one nearest the middle on a tie.
+        const mid = (cur[0].start + prev.end) / 2;
+        let at = 1;
+        let best = -Infinity;
+        for (let i = 1; i < cur.length; i += 1) {
+          const score = gapBefore(cur[i - 1], cur[i]) * 10 - Math.abs(cur[i].start - mid);
+          if (score > best) {
+            best = score;
+            at = i;
+          }
+        }
+        const tail = cur.slice(at);
+        cur = cur.slice(0, at);
+        flush();
+        cur = tail;
+      }
+    }
+    cur.push(w);
+  }
+  flush();
+
+  // A crumb of a phrase joins its neighbour when they are close and spoken by the same person.
+  const merged: DeepgramWord[][] = [];
+  for (const g of groups) {
+    const last = merged[merged.length - 1];
+    const dur = g[g.length - 1].end - g[0].start;
+    if (
+      last &&
+      dur < 1.0 &&
+      (g[0].speaker ?? 0) === (last[0].speaker ?? 0) &&
+      gapBefore(last[last.length - 1], g[0]) < 0.5 &&
+      g[g.length - 1].end - last[0].start <= 7
+    ) {
+      last.push(...g);
+    } else merged.push([...g]);
+  }
+  // A crumb that could not join the phrase before it joins the one after.
+  for (let i = 0; i < merged.length - 1; i += 1) {
+    const g = merged[i];
+    const next = merged[i + 1];
+    if (
+      g[g.length - 1].end - g[0].start < 1.0 &&
+      (g[0].speaker ?? 0) === (next[0].speaker ?? 0) &&
+      gapBefore(g[g.length - 1], next[0]) < 0.5 &&
+      next[next.length - 1].end - g[0].start <= 7
+    ) {
+      merged.splice(i, 2, [...g, ...next]);
+      i -= 1;
+    }
+  }
+
+  // Times snap to the measured pauses: a phrase starts when the voice comes back, not where the
+  // transcript stretched the first word into the silence.
+  return merged.map((g, i) => {
+    const before = pauseBefore.get(g[0]);
+    const following = merged[i + 1] ? pauseBefore.get(merged[i + 1][0]) : undefined;
+    const first = g[0];
+    const last = g[g.length - 1];
+    const start = before ? Math.min(Math.max(first.start, before.end), first.end) : first.start;
+    const end = following ? Math.max(Math.min(last.end, following.start), last.start + 0.05, start + 0.2) : last.end;
+    return {
+    id: `seg_${i + 1}`,
+    startSec: Number(start.toFixed(2)),
+    endSec: Number(end.toFixed(2)),
+    sourceText: g.map((w) => w.punctuatedWord).join(" ").trim(),
+    translatedText: "",
+    speaker: g[0].speaker ?? 0,
+    };
+  });
 }

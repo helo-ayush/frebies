@@ -144,7 +144,45 @@ function extractJsonObject(raw: string): Record<string, unknown> {
   if (firstBrace === -1 || lastBrace <= firstBrace) {
     throw new Error("LLM did not return structured JSON output.");
   }
-  return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1)) as Record<string, unknown>;
+  try {
+    return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1)) as Record<string, unknown>;
+  } catch (err) {
+    // Models sometimes add a second object or a note after the JSON: take the first complete object
+    // that parses, preferring one that holds the segments.
+    let fallback: Record<string, unknown> | null = null;
+    for (let start = cleaned.indexOf("{"); start !== -1; start = cleaned.indexOf("{", start + 1)) {
+      const end = matchingBrace(cleaned, start);
+      if (end === -1) continue;
+      try {
+        const obj = JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>;
+        if (Array.isArray(obj.segments)) return obj;
+        fallback ??= obj;
+      } catch {
+        // keep looking
+      }
+    }
+    if (fallback) return fallback;
+    throw err;
+  }
+}
+
+/** Index of the brace that closes the object opening at `start`, minding strings; -1 if none. */
+function matchingBrace(text: string, start: number): number {
+  let depth = 0;
+  let inString = false;
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (ch === "\\") i += 1;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') inString = true;
+    else if (ch === "{") depth += 1;
+    else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
 }
 
 async function postChatCompletion(params: {
@@ -896,8 +934,10 @@ async function translateBatch(
     segments: batch.map((seg) => {
       const durationSec = Math.max(0.6, Number((seg.endSec - seg.startSec).toFixed(2)));
       const segCadence = computeSegmentCadence(seg.sourceText, durationSec, cps);
-      const maxChars = Math.max(12, Math.round(durationSec * segCadence.segCps));
-      const targetChars = Math.max(9, Math.round(maxChars * 0.94));
+      // Sized from how fast the dubbing voice really speaks, so the line fills its own time.
+      const fits = durationSec * voiceCharsPerSecond(input.targetLanguage);
+      const maxChars = Math.max(10, Math.round(fits * 1.05));
+      const targetChars = Math.max(8, Math.round(fits * 0.92));
       return {
         id: seg.id,
         durationSec,
@@ -1016,4 +1056,94 @@ export async function translateDubSegments(input: TranslateDubInput): Promise<Tr
     segments: out,
     modelUsed,
   };
+}
+
+/** The words of a line without its delivery cues, which are not spoken. */
+function spokenText(text: string): string {
+  return text.replace(/\[[^\]]*\]|<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * How many characters the dubbing voice speaks per second in a language. Measured on English dubs at
+ * about 18.5; the table's reading speeds sit about a quarter lower, so they are scaled up to match.
+ */
+function voiceCharsPerSecond(code: DubTargetLanguageCode): number {
+  return targetCharsPerSecond(code) * 1.25;
+}
+
+/**
+ * Rewrites the lines whose translation is far too long (or far too short) for the time the original
+ * took, so the dub keeps the original's length and rhythm without rushing or stalling the voice.
+ * Lines that already fit are left exactly as they are.
+ */
+export async function fitLinesToTime(input: {
+  segments: DubSegment[];
+  targetLanguage: DubTargetLanguageCode;
+  tone: DubTone;
+  /** Exact character targets by line id, from measured voice lengths. Only these lines are rewritten. */
+  targets?: Map<string, number>;
+}): Promise<{ segments: DubSegment[]; changed: number; changedIds: string[] }> {
+  const cps = voiceCharsPerSecond(input.targetLanguage);
+  const out = input.segments.map((s) => ({ ...s }));
+  const changedIds: string[] = [];
+  const off = out
+    .map((s, i) => {
+      const slot = Math.max(0.6, s.endSec - s.startSec);
+      const len = spokenText(s.translatedText || "").length;
+      const fits = input.targets?.get(s.id) ?? slot * cps;
+      return { i, slot, len, fits };
+    })
+    .filter(({ i, len, fits, slot }) =>
+      input.targets
+        ? input.targets.has(out[i].id) && len > 0
+        : len > 0 && (len > fits * 1.15 || (slot > 1.5 && len < fits * 0.8)),
+    );
+  if (off.length === 0) return { segments: out, changed: 0, changedIds };
+
+  const label = getDubLanguageLabel(input.targetLanguage);
+  const system = [
+    `You fit dubbing lines in ${label} to the time the original speaker took.`,
+    "For each line, rewrite translatedText to about targetChars spoken characters (within 10%), counted without [cues].",
+    "Too long: drop filler and repetition, merge clauses, keep every fact, name and number.",
+    "Too short: say the same thing a little more fully and naturally, never invent new content.",
+    "Keep the speaker's tone and any [bracketed] delivery cues at the same places. Write natural spoken language.",
+    'Respond ONLY with JSON: {"segments":[{"id":"...","translatedText":"..."}]}',
+  ].join("\n");
+
+  let changed = 0;
+  for (let start = 0; start < off.length; start += 40) {
+    const batch = off.slice(start, start + 40);
+    const payload = {
+      targetLanguage: label,
+      tone: input.tone,
+      lines: batch.map(({ i, fits }) => ({
+        id: out[i].id,
+        sourceText: out[i].sourceText,
+        translatedText: out[i].translatedText,
+        targetChars: Math.round(input.targets ? fits : fits * 0.95),
+      })),
+    };
+    try {
+      const { content } = await callDubLlmWithCascade(system, JSON.stringify(payload), 8192, scriptGuard(input.targetLanguage));
+      const parsed = extractJsonObject(content);
+      const rows = Array.isArray(parsed.segments) ? parsed.segments : [];
+      for (const row of rows) {
+        const item = row as { id?: unknown; translatedText?: unknown };
+        if (typeof item.id !== "string" || typeof item.translatedText !== "string") continue;
+        const hit = batch.find(({ i }) => out[i].id === item.id);
+        if (!hit) continue;
+        const next = item.translatedText.trim();
+        const nextLen = spokenText(next).length;
+        // Only keep a rewrite that really is closer to the time the line has.
+        if (next && Math.abs(nextLen - hit.fits) < Math.abs(hit.len - hit.fits)) {
+          out[hit.i].translatedText = next;
+          changed += 1;
+          changedIds.push(out[hit.i].id);
+        }
+      }
+    } catch {
+      // The lines keep their first translation; the timeline still fits them as well as it can.
+    }
+  }
+  return { segments: out, changed, changedIds };
 }

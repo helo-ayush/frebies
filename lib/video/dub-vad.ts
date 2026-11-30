@@ -603,3 +603,33 @@ export function sliceSegmentEmotionAudio(
   const wav24 = normalizeAndEncode24kWav(trimmed, parsed.sampleRate);
   return wav24.toString("base64");
 }
+
+/**
+ * Where the speaker really pauses, measured on the voice track: stretches of at least `minPauseSec`
+ * below the speech threshold. Used to cut phrases when the transcript's word times run back to back.
+ */
+export function findSpeechPauses(wavBuffer: Buffer, minPauseSec = 0.25): { start: number; end: number }[] {
+  let parsed: ReturnType<typeof parseWav>;
+  try {
+    parsed = parseWav(wavBuffer);
+  } catch {
+    return [];
+  }
+  if (parsed.bitsPerSample !== 16) return [];
+  const profile = computeFrameRms(parsed.pcmData, parsed.sampleRate, parsed.numChannels);
+  const quiet = profile.speechThreshold * 0.85;
+  const minFrames = Math.max(1, Math.round(minPauseSec / profile.frameSec));
+  const pauses: { start: number; end: number }[] = [];
+  let runStart = -1;
+  for (let f = 0; f <= profile.rms.length; f += 1) {
+    const isQuiet = f < profile.rms.length && profile.rms[f] < quiet;
+    if (isQuiet && runStart === -1) runStart = f;
+    else if (!isQuiet && runStart !== -1) {
+      if (f - runStart >= minFrames) {
+        pauses.push({ start: runStart * profile.frameSec, end: f * profile.frameSec });
+      }
+      runStart = -1;
+    }
+  }
+  return pauses;
+}

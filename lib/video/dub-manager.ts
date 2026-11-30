@@ -10,19 +10,30 @@ import { getGenerationStore } from "@/lib/storage/generation-store";
 import { DEFAULT_GENERATION_TTL_MS } from "@/lib/storage/retention";
 import { assembleDubbedSpeechTrack } from "./dub-audio";
 import {
+  buildGroupTexts,
+  continuesSentence,
+  endsClause,
+  planVoiceGroups,
+  spokenLength,
+  splitTake,
+} from "./dub-groups";
+import { parseWav, trimChunkSilence } from "@/lib/audio/wav-utils";
+import {
   encodeWav24kToDeepgramMp3,
   orderSpeakersByAppearance,
+  phrasesFromWords,
   prepareAudioForDeepgramAndVad,
   transcribeAudioWithDeepgram,
 } from "./dub-deepgram";
 import { synthesizeWithIndexTtsPool, type IndexTtsSegmentTask } from "./dub-indextts";
 import {
-  chunkAndTranslateWordsWithOpenRouter,
+  fitLinesToTime,
   translateDubSegments,
 } from "./dub-translate";
 import {
   extractMultiSpeakerCloneReferences,
   extractVad20sCloneReference,
+  findSpeechPauses,
   sliceSegmentEmotionAudio,
   type ExtractedVadReference,
 } from "./dub-vad";
@@ -531,6 +542,8 @@ class VideoDubManagerCore {
       // With a cast, anyone not on it is cloned from the file, so the speakers are always profiled.
       const wantsAuto = cast ? true : job.input.voiceMode === "clone" && !customVoiceToUse?.audioBase64;
       let multiSpeakerRefs: Map<number, ExtractedVadReference> | null = null;
+      /** True when this job translated the lines itself: only then may it rewrite them. */
+      let translatedHere = false;
       let dominantSpeakerId = 0;
 
       // Prepare source audio on disk if provided (used for Deepgram ASR, VAD clone, or background mix)
@@ -690,24 +703,28 @@ class VideoDubManagerCore {
         job.status = "translating";
         job.progress = Math.max(job.progress, 33);
         const stopTranslating = creepProgress(job, 33, 45, Math.max(5_000, job.durationSeconds * 80));
-        job.stageLabel = `Batch semantic chunking & translating into ${getDubLanguageLabel(job.input.targetLanguage)}...`;
+        job.stageLabel = `Translating each phrase into ${getDubLanguageLabel(job.input.targetLanguage)}...`;
 
-        const chunked = await chunkAndTranslateWordsWithOpenRouter({
-          words: dg.words,
+        // Short phrases cut at the speaker's own pauses, each translated to fit its own time.
+        const chunked = await translateDubSegments({
+          segments: phrasesFromWords(
+            dg.words,
+            findSpeechPauses(cleanVocalsWav24k || preparedAudio?.wav24kBuffer || Buffer.alloc(0), 0.15),
+          ),
           sourceLanguage: dg.detectedLanguage || job.input.sourceLanguage,
           targetLanguage: job.input.targetLanguage,
           tone: job.input.tone,
           engine: dubEngine,
-          autoTranslate: true,
           onTripProgress: (idx, total, label) => {
             job.progress = Math.max(job.progress, 33 + Math.round(((idx + 0.5) / Math.max(1, total)) * 12));
-            job.stageLabel = `${label}: Batch chunking & translation...`;
+            job.stageLabel = `${label}: translating phrases...`;
           },
         });
 
         stopTranslating();
         job.progress = Math.max(job.progress, 45);
         workingSegments = chunked.segments;
+        translatedHere = true;
         job.modelUsed = chunked.modelUsed;
         job.detectedLanguage = chunked.detectedLanguage || dg.detectedLanguage;
       } else {
@@ -732,9 +749,49 @@ class VideoDubManagerCore {
             },
           });
           workingSegments = translated.segments;
+          translatedHere = true;
           job.modelUsed = translated.modelUsed;
           job.detectedLanguage = translated.detectedLanguage;
         }
+      }
+
+      // Lines a failed translation part left in the original language get translated on their own.
+      const targetLabel = getDubLanguageLabel(job.input.targetLanguage).toLowerCase();
+      const sameLanguage = (job.detectedLanguage || "").toLowerCase().startsWith(targetLabel);
+      const untranslated = sameLanguage
+        ? []
+        : workingSegments.filter(
+            (s) => s.sourceText.trim() && (!s.translatedText.trim() || s.translatedText.trim() === s.sourceText.trim()),
+          );
+      if (translatedHere && untranslated.length > 0 && !job.input.skipTranslation) {
+        job.stageLabel = `Translating ${untranslated.length} lines that were missed...`;
+        try {
+          const repaired = await translateDubSegments({
+            segments: untranslated.map((s) => ({ ...s, translatedText: "" })),
+            sourceLanguage: job.detectedLanguage || job.input.sourceLanguage,
+            targetLanguage: job.input.targetLanguage,
+            tone: job.input.tone,
+            engine: dubEngine,
+          });
+          const byId = new Map(repaired.segments.map((s) => [s.id, s]));
+          workingSegments = workingSegments.map((s) => {
+            const fixed = byId.get(s.id);
+            return fixed && fixed.translatedText.trim() ? { ...s, translatedText: fixed.translatedText } : s;
+          });
+        } catch {
+          // Left as they are; the dub still goes ahead.
+        }
+      }
+
+      // Lines far too long or short for the original's time are rewritten to fit, so the dub keeps its length.
+      if (translatedHere && !job.input.skipTranslation && job.input.syncToTimeline) {
+        job.stageLabel = "Fitting each line to the original timing...";
+        const fitted = await fitLinesToTime({
+          segments: workingSegments,
+          targetLanguage: job.input.targetLanguage,
+          tone: job.input.tone,
+        }).catch(() => null);
+        if (fitted) workingSegments = fitted.segments;
       }
 
       // A script made in the page still says who speaks each line: profile those speakers too.
@@ -766,7 +823,7 @@ class VideoDubManagerCore {
         }
       }
 
-      const activeSegments = workingSegments.filter((s) => (s.translatedText || s.sourceText).trim().length > 0);
+      let activeSegments = workingSegments.filter((s) => (s.translatedText || s.sourceText).trim().length > 0);
       if (activeSegments.length === 0) {
         throw new Error("No spoken dialogue segments found to synthesize.");
       }
@@ -814,6 +871,8 @@ class VideoDubManagerCore {
 
       let wavs: Buffer[];
       let studioLabel: string | null = null;
+      /** Which take each phrase's audio came from, so phrases of one take share one speed. */
+      let voiceGroupOf: number[] | null = null;
 
       if (dubEngine === "s2pro" || dubEngine === "indextts") {
         const useS2Pro = dubEngine === "s2pro";
@@ -925,22 +984,43 @@ class VideoDubManagerCore {
         const s2Temp =
           toneMeta.ttsStyle === "narration" ? 0.65 : toneMeta.ttsStyle === "cheerful" ? 0.78 : 0.72;
 
-        const tasks: IndexTtsSegmentTask[] = activeSegments.map((seg) => {
-          const expressiveLine = useS2Pro
-            ? prepareDubLineForSynthesis(seg, job.input.tone)
-            : prepareIndexTtsLine(seg) || seg.sourceText.trim();
-          const sid = spkIdByNumber.get(seg.speaker ?? 0) ?? fallbackSpeakerId;
+        // Phrases are voiced a few at a time, in one take each, so pace, timbre and mood carry through;
+        // each take is then cut at its own pauses so every phrase still starts on its original time.
+        const lines = activeSegments.map((seg) =>
+          useS2Pro
+            ? prepareDubLineForSynthesis(seg, job.input.tone) || seg.sourceText.trim()
+            : prepareIndexTtsLine(seg) || seg.sourceText.trim(),
+        );
+        const voiceGroups = job.input.syncToTimeline
+          ? planVoiceGroups(activeSegments, lines)
+          : activeSegments.map((_, i) => [i]);
+        const groupTexts = buildGroupTexts(activeSegments, voiceGroups, lines, useS2Pro);
+
+        const tasks: IndexTtsSegmentTask[] = voiceGroups.map((g, gIdx) => {
+          const firstSeg = activeSegments[g[0]];
+          const lastSeg = activeSegments[g[g.length - 1]];
+          const sid = spkIdByNumber.get(firstSeg.speaker ?? 0) ?? fallbackSpeakerId;
           const refText = spkRefTextById.get(sid) ?? fallbackSpeakerText;
+          const text = groupTexts[gIdx] || firstSeg.sourceText.trim();
+          const nextStart = activeSegments[g[g.length - 1] + 1]?.startSec ?? lastSeg.endSec + 1;
 
           return {
-            text: expressiveLine || seg.sourceText.trim(),
+            text,
             speakerId: sid,
             fallbackSpeakerAudioBase64: fallbackSpeakerAudio,
             referenceText: refText,
             temperature: s2Temp,
             topP: 0.72,
             repetitionPenalty: 1.2,
-            maxNewTokens: estimateMaxNewTokens(expressiveLine || seg.sourceText.trim()),
+            maxNewTokens: estimateMaxNewTokens(text),
+            // IndexTTS can aim for a length natively: ask for the take's own time, up to the next line.
+            ...(!useS2Pro && job.input.syncToTimeline
+              ? {
+                  targetDurationSec: Number(
+                    Math.min(lastSeg.endSec - firstSeg.startSec, nextStart - 0.12 - firstSeg.startSec).toFixed(2),
+                  ),
+                }
+              : {}),
           };
         });
 
@@ -966,8 +1046,98 @@ class VideoDubManagerCore {
             }
           },
         });
-        wavs = poolRes.wavs;
         studioLabel = poolRes.studioLabel;
+
+        // The voice model's pace varies from take to take. A take that came out far too long (or short)
+        // for its time would need a big speed change, so it is voiced once more and the closer take kept.
+        if (job.input.syncToTimeline) {
+          const spokenSec = (wav: Buffer | undefined) => {
+            if (!wav) return 0;
+            try {
+              const p = parseWav(wav);
+              const pcm = trimChunkSilence(p.pcmData, p.sampleRate, p.numChannels, p.bitsPerSample);
+              return pcm.length / ((p.bitsPerSample / 8) * p.numChannels) / p.sampleRate;
+            } catch {
+              return 0;
+            }
+          };
+          const spanOf = (g: number[]) => {
+            const first = activeSegments[g[0]];
+            const next = activeSegments[g[g.length - 1] + 1];
+            const end = next ? next.startSec - 0.12 : activeSegments[g[g.length - 1]].endSec + 0.3;
+            return Math.max(0.5, end - first.startSec);
+          };
+          const offBy = (k: number, wav: Buffer | undefined) => {
+            const spoken = spokenSec(wav);
+            return spoken > 0 ? spoken / spanOf(voiceGroups[k]) : 1;
+          };
+          const reroll = voiceGroups.map((_, k) => k).filter((k) => {
+            const r = offBy(k, poolRes.wavs[k]);
+            return r > 1.12 || r < 0.85;
+          });
+          if (reroll.length > 0) {
+            job.stageLabel = `Re-voicing ${reroll.length} take(s) that came out off-pace...`;
+            const again = await synthesizeWithIndexTtsPool({
+              tasks: reroll.map((k) => tasks[k]),
+              lang: job.input.targetLanguage,
+              speakersToRegister,
+            }).catch(() => null);
+            let kept = 0;
+            reroll.forEach((k, n) => {
+              const wav = again?.wavs[n];
+              if (wav && Math.abs(offBy(k, wav) - 1) < Math.abs(offBy(k, poolRes.wavs[k]) - 1)) {
+                poolRes.wavs[k] = wav;
+                kept += 1;
+              }
+            });
+            console.info(`[dub ${job.id}] re-voiced ${reroll.length} off-pace take(s), kept ${kept} new`);
+          }
+        }
+
+        // Cut every take back into its phrases. Phrases whose end has no pause in the take stay together.
+        const splitSegments: DubSegment[] = [];
+        const splitWavs: Buffer[] = [];
+        const takeOf: number[] = [];
+        let joined = 0;
+        voiceGroups.forEach((g, gIdx) => {
+          const wav = poolRes.wavs[gIdx];
+          const pieces =
+            g.length > 1 && wav
+              ? splitTake(
+                  wav,
+                  g.map((i) => spokenLength(lines[i])),
+                  // Never cut where a sentence carries on into the next phrase.
+                  g.map(
+                    (i, k) =>
+                      endsClause(lines[i]) &&
+                      !(/(\.\.\.|…)["')\]]*$/.test(lines[i].trim()) && k + 1 < g.length && continuesSentence(lines[g[k + 1]])),
+                  ),
+                )
+              : [{ from: 0, to: g.length - 1, wav }];
+          for (const piece of pieces) {
+            const covered = g.slice(piece.from, piece.to + 1).map((i) => activeSegments[i]);
+            if (covered.length > 1) joined += covered.length - 1;
+            splitSegments.push(
+              covered.length === 1
+                ? covered[0]
+                : {
+                    ...covered[0],
+                    endSec: covered[covered.length - 1].endSec,
+                    sourceText: covered.map((c) => c.sourceText).join(" "),
+                    translatedText: covered.map((c) => c.translatedText).join(" "),
+                  },
+            );
+            splitWavs.push(piece.wav);
+            takeOf.push(gIdx);
+          }
+        });
+        console.info(
+          `[dub ${job.id}] voiced ${activeSegments.length} phrases in ${voiceGroups.length} takes; ${joined} phrase ends had no pause and stayed joined`,
+        );
+        groupTexts.forEach((t, k) => console.info(`[dub ${job.id}] take ${k + 1}: ${t.slice(0, 160)}`));
+        activeSegments = splitSegments;
+        wavs = splitWavs;
+        voiceGroupOf = takeOf;
       } else {
         job.stageLabel = `Synthesizing ${activeSegments.length} expressive lines via Drama 3...`;
         const dramaRes = await ttsManager.synthesizeSegmentPool({
@@ -1021,6 +1191,7 @@ class VideoDubManagerCore {
 
       const assembled = await assembleDubbedSpeechTrack({
         segments: activeSegments,
+        groupIds: voiceGroupOf ?? undefined,
         rawWavs: wavs,
         totalDurationSec: job.durationSeconds,
         syncToTimeline: job.input.syncToTimeline,
