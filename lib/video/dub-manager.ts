@@ -9,15 +9,17 @@ import { estimateMaxNewTokens } from "@/lib/audio/tts-text";
 import { getGenerationStore } from "@/lib/storage/generation-store";
 import { DEFAULT_GENERATION_TTL_MS } from "@/lib/storage/retention";
 import { assembleDubbedSpeechTrack } from "./dub-audio";
+import { parseWav, trimChunkSilence } from "@/lib/audio/wav-utils";
 import {
   encodeWav24kToDeepgramMp3,
   orderSpeakersByAppearance,
+  phrasesFromWords,
   prepareAudioForDeepgramAndVad,
   transcribeAudioWithDeepgram,
 } from "./dub-deepgram";
 import { synthesizeWithIndexTtsPool, type IndexTtsSegmentTask } from "./dub-indextts";
 import {
-  chunkAndTranslateWordsWithOpenRouter,
+  fitLinesToTime,
   translateDubSegments,
 } from "./dub-translate";
 import {
@@ -531,6 +533,8 @@ class VideoDubManagerCore {
       // With a cast, anyone not on it is cloned from the file, so the speakers are always profiled.
       const wantsAuto = cast ? true : job.input.voiceMode === "clone" && !customVoiceToUse?.audioBase64;
       let multiSpeakerRefs: Map<number, ExtractedVadReference> | null = null;
+      /** True when this job translated the lines itself: only then may it rewrite them. */
+      let translatedHere = false;
       let dominantSpeakerId = 0;
 
       // Prepare source audio on disk if provided (used for Deepgram ASR, VAD clone, or background mix)
@@ -690,24 +694,25 @@ class VideoDubManagerCore {
         job.status = "translating";
         job.progress = Math.max(job.progress, 33);
         const stopTranslating = creepProgress(job, 33, 45, Math.max(5_000, job.durationSeconds * 80));
-        job.stageLabel = `Batch semantic chunking & translating into ${getDubLanguageLabel(job.input.targetLanguage)}...`;
+        job.stageLabel = `Translating each phrase into ${getDubLanguageLabel(job.input.targetLanguage)}...`;
 
-        const chunked = await chunkAndTranslateWordsWithOpenRouter({
-          words: dg.words,
+        // Short phrases cut at the speaker's own pauses, each translated to fit its own time.
+        const chunked = await translateDubSegments({
+          segments: phrasesFromWords(dg.words),
           sourceLanguage: dg.detectedLanguage || job.input.sourceLanguage,
           targetLanguage: job.input.targetLanguage,
           tone: job.input.tone,
           engine: dubEngine,
-          autoTranslate: true,
           onTripProgress: (idx, total, label) => {
             job.progress = Math.max(job.progress, 33 + Math.round(((idx + 0.5) / Math.max(1, total)) * 12));
-            job.stageLabel = `${label}: Batch chunking & translation...`;
+            job.stageLabel = `${label}: translating phrases...`;
           },
         });
 
         stopTranslating();
         job.progress = Math.max(job.progress, 45);
         workingSegments = chunked.segments;
+        translatedHere = true;
         job.modelUsed = chunked.modelUsed;
         job.detectedLanguage = chunked.detectedLanguage || dg.detectedLanguage;
       } else {
@@ -732,9 +737,49 @@ class VideoDubManagerCore {
             },
           });
           workingSegments = translated.segments;
+          translatedHere = true;
           job.modelUsed = translated.modelUsed;
           job.detectedLanguage = translated.detectedLanguage;
         }
+      }
+
+      // Lines a failed translation part left in the original language get translated on their own.
+      const targetLabel = getDubLanguageLabel(job.input.targetLanguage).toLowerCase();
+      const sameLanguage = (job.detectedLanguage || "").toLowerCase().startsWith(targetLabel);
+      const untranslated = sameLanguage
+        ? []
+        : workingSegments.filter(
+            (s) => s.sourceText.trim() && (!s.translatedText.trim() || s.translatedText.trim() === s.sourceText.trim()),
+          );
+      if (translatedHere && untranslated.length > 0 && !job.input.skipTranslation) {
+        job.stageLabel = `Translating ${untranslated.length} lines that were missed...`;
+        try {
+          const repaired = await translateDubSegments({
+            segments: untranslated.map((s) => ({ ...s, translatedText: "" })),
+            sourceLanguage: job.detectedLanguage || job.input.sourceLanguage,
+            targetLanguage: job.input.targetLanguage,
+            tone: job.input.tone,
+            engine: dubEngine,
+          });
+          const byId = new Map(repaired.segments.map((s) => [s.id, s]));
+          workingSegments = workingSegments.map((s) => {
+            const fixed = byId.get(s.id);
+            return fixed && fixed.translatedText.trim() ? { ...s, translatedText: fixed.translatedText } : s;
+          });
+        } catch {
+          // Left as they are; the dub still goes ahead.
+        }
+      }
+
+      // Lines far too long or short for the original's time are rewritten to fit, so the dub keeps its length.
+      if (translatedHere && !job.input.skipTranslation && job.input.syncToTimeline) {
+        job.stageLabel = "Fitting each line to the original timing...";
+        const fitted = await fitLinesToTime({
+          segments: workingSegments,
+          targetLanguage: job.input.targetLanguage,
+          tone: job.input.tone,
+        }).catch(() => null);
+        if (fitted) workingSegments = fitted.segments;
       }
 
       // A script made in the page still says who speaks each line: profile those speakers too.
@@ -925,7 +970,7 @@ class VideoDubManagerCore {
         const s2Temp =
           toneMeta.ttsStyle === "narration" ? 0.65 : toneMeta.ttsStyle === "cheerful" ? 0.78 : 0.72;
 
-        const tasks: IndexTtsSegmentTask[] = activeSegments.map((seg) => {
+        const tasks: IndexTtsSegmentTask[] = activeSegments.map((seg, segIdx) => {
           const expressiveLine = useS2Pro
             ? prepareDubLineForSynthesis(seg, job.input.tone)
             : prepareIndexTtsLine(seg) || seg.sourceText.trim();
@@ -941,6 +986,17 @@ class VideoDubManagerCore {
             topP: 0.72,
             repetitionPenalty: 1.2,
             maxNewTokens: estimateMaxNewTokens(expressiveLine || seg.sourceText.trim()),
+            // IndexTTS can aim for a length natively: ask for the line's own time, up to the next line.
+            ...(!useS2Pro && job.input.syncToTimeline
+              ? {
+                  targetDurationSec: Number(
+                    Math.min(
+                      seg.endSec - seg.startSec,
+                      (activeSegments[segIdx + 1]?.startSec ?? seg.endSec + 1) - 0.12 - seg.startSec,
+                    ).toFixed(2),
+                  ),
+                }
+              : {}),
           };
         });
 
@@ -968,6 +1024,71 @@ class VideoDubManagerCore {
         });
         wavs = poolRes.wavs;
         studioLabel = poolRes.studioLabel;
+
+        // Measured, not estimated: phrases whose voice is far longer or shorter than their slot are
+        // rewritten to the length the voice really needs, and made once more.
+        if (job.input.syncToTimeline && translatedHere) {
+          const spokenSec = (wav: Buffer) => {
+            try {
+              const p = parseWav(wav);
+              const pcm = trimChunkSilence(p.pcmData, p.sampleRate, p.numChannels, p.bitsPerSample);
+              return pcm.length / ((p.bitsPerSample / 8) * p.numChannels) / p.sampleRate;
+            } catch {
+              return 0;
+            }
+          };
+          const windowOf = (i: number) => {
+            const seg = activeSegments[i];
+            const next = activeSegments[i + 1];
+            return Math.max(0.5, (next ? next.startSec - 0.12 : seg.endSec + 1.2) - seg.startSec);
+          };
+          const targets = new Map<string, number>();
+          activeSegments.forEach((seg, i) => {
+            const actual = spokenSec(wavs[i]);
+            const window = windowOf(i);
+            if (actual <= 0) return;
+            const ratio = actual / window;
+            if (ratio > 1.25 || (ratio < 0.7 && window > 1.5)) {
+              const len = (seg.translatedText || "").replace(/\[[^\]]*\]|<[^>]*>/g, " ").replace(/\s+/g, " ").trim().length;
+              if (len > 0) targets.set(seg.id, Math.max(6, Math.round((len * window * (ratio > 1 ? 0.95 : 0.9)) / actual)));
+            }
+          });
+          if (targets.size > 0) {
+            job.stageLabel = `Refitting ${targets.size} lines to their timing...`;
+            const refit = await fitLinesToTime({
+              segments: activeSegments,
+              targetLanguage: job.input.targetLanguage,
+              tone: job.input.tone,
+              targets,
+            }).catch(() => null);
+            const redo = refit
+              ? activeSegments.map((seg, i) => ({ seg, i })).filter(({ seg }) => refit.changedIds.includes(seg.id))
+              : [];
+            if (refit && redo.length > 0) {
+              const again = await synthesizeWithIndexTtsPool({
+                tasks: redo.map(({ i }) => {
+                  const seg = refit.segments[i];
+                  const line = useS2Pro ? prepareDubLineForSynthesis(seg, job.input.tone) : prepareIndexTtsLine(seg) || seg.sourceText.trim();
+                  return { ...tasks[i], text: line, maxNewTokens: estimateMaxNewTokens(line) };
+                }),
+                lang: job.input.targetLanguage,
+                speakersToRegister,
+              }).catch(() => null);
+              if (again) {
+                redo.forEach(({ i }, k) => {
+                  const wav = again.wavs[k];
+                  if (!wav) return;
+                  const window = windowOf(i);
+                  // Kept only when it really is closer to the slot.
+                  if (Math.abs(spokenSec(wav) / window - 1) < Math.abs(spokenSec(wavs[i]) / window - 1)) {
+                    wavs[i] = wav;
+                    activeSegments[i] = refit.segments[i];
+                  }
+                });
+              }
+            }
+          }
+        }
       } else {
         job.stageLabel = `Synthesizing ${activeSegments.length} expressive lines via Drama 3...`;
         const dramaRes = await ttsManager.synthesizeSegmentPool({

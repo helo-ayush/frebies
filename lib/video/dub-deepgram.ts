@@ -543,3 +543,73 @@ export function buildFallbackSegmentsFromWords(words: DeepgramWord[]): DubSegmen
   flush();
   return out;
 }
+
+/**
+ * Cuts the transcript into short spoken phrases at the speaker's own pauses (prosodic alignment).
+ * Every phrase keeps the exact start and end of its original words, so the dub can lock to the
+ * original every few seconds and keep its pauses where the speaker made them.
+ */
+export function phrasesFromWords(words: DeepgramWord[]): DubSegment[] {
+  const PAUSE = 0.3; // a breath between phrases
+  const SOFT_MAX = 6; // past this, cut at the next sentence or clause end
+  const HARD_MAX = 8.5; // past this, cut at the widest gap inside
+  const groups: DeepgramWord[][] = [];
+  let cur: DeepgramWord[] = [];
+  const flush = () => {
+    if (cur.length > 0) groups.push(cur);
+    cur = [];
+  };
+  for (const w of words) {
+    const prev = cur[cur.length - 1];
+    if (prev) {
+      const gap = w.start - prev.end;
+      const speakerChanged = (w.speaker ?? 0) !== (prev.speaker ?? 0);
+      const span = prev.end - cur[0].start;
+      const clauseEnd = /[.!?।,;:]$/.test(prev.punctuatedWord);
+      if (gap >= PAUSE || speakerChanged || (span >= SOFT_MAX && clauseEnd)) flush();
+      else if (span >= HARD_MAX) {
+        // Too long without a pause: cut at the widest gap of this phrase.
+        let at = 1;
+        let widest = -1;
+        for (let i = 1; i < cur.length; i += 1) {
+          const g = cur[i].start - cur[i - 1].end;
+          if (g > widest) {
+            widest = g;
+            at = i;
+          }
+        }
+        const tail = cur.slice(at);
+        cur = cur.slice(0, at);
+        flush();
+        cur = tail;
+      }
+    }
+    cur.push(w);
+  }
+  flush();
+
+  // A crumb of a phrase joins its neighbour when they are close and spoken by the same person.
+  const merged: DeepgramWord[][] = [];
+  for (const g of groups) {
+    const last = merged[merged.length - 1];
+    const dur = g[g.length - 1].end - g[0].start;
+    if (
+      last &&
+      dur < 1.0 &&
+      (g[0].speaker ?? 0) === (last[0].speaker ?? 0) &&
+      g[0].start - last[last.length - 1].end < 0.5 &&
+      g[g.length - 1].end - last[0].start <= 7
+    ) {
+      last.push(...g);
+    } else merged.push([...g]);
+  }
+
+  return merged.map((g, i) => ({
+    id: `seg_${i + 1}`,
+    startSec: Number(g[0].start.toFixed(2)),
+    endSec: Number(g[g.length - 1].end.toFixed(2)),
+    sourceText: g.map((w) => w.punctuatedWord).join(" ").trim(),
+    translatedText: "",
+    speaker: g[0].speaker ?? 0,
+  }));
+}

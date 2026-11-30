@@ -29,8 +29,10 @@ const SPEECH_POLISH =
   "acompressor=threshold=-22dB:ratio=2:attack=12:release=160";
 /** Speech-only output: a steady, comfortable -18 LUFS with headroom, instead of maximum loudness. */
 const SPEECH_LOUDNESS = "loudnorm=I=-18:TP=-1.5:LRA=7";
-const MIN_ATEMPO = 0.90;
-const MAX_ATEMPO = 1.18;
+/** Short lines are slowed at most this much; below it a voice starts to drag. */
+const MIN_ATEMPO = 0.92;
+/** The most a line is sped up to fit its time. Lines that would need more were rewritten first. */
+const MAX_ATEMPO = 1.3;
 
 /**
  * Resample & time-stretch a synthesized segment WAV so it fits cleanly inside its
@@ -428,19 +430,23 @@ async function mixSpeechAndBackgroundToMp3(params: {
   ffmpeg: string;
 }): Promise<Buffer> {
   const bgPath = path.join(path.dirname(params.speechWavPath), "bg.wav");
-  const preparedBg = boostInstrumentalPresence(params.backgroundWavBuffer, params.isInstrumentalStem);
+  // The background keeps its own level: lifting quiet music made it fight the voice.
+  const preparedBg = params.backgroundWavBuffer;
   await fsp.writeFile(bgPath, preparedBg);
 
   const bgGain = Math.max(0.05, Math.min(0.85, params.backgroundLevel));
   // For clean BS-RoFormer stereo stems, preserve true 1:1 original loudness (default 0.55 -> ~1.16x,
   // compensating BS-RoFormer's ~0.8 dB separation attenuation) with transparent sidechain pocket (-1 to -1.5 dB).
+  // Default level 0.55: a clean music stem sits about 2 dB under its original level, and the whole
+  // original mix (when separation failed, so it still holds the old voice) far lower.
   const bgVolume = params.isInstrumentalStem
-    ? Math.min(1.55, Math.max(0.35, 0.25 + bgGain * 1.65))
-    : Math.max(0.22, bgGain * 1.35);
-  const scRatio = params.isInstrumentalStem ? 1.35 : 4.5;
-  const scThreshold = params.isInstrumentalStem ? 0.14 : 0.025;
-  const scAttack = params.isInstrumentalStem ? 35 : 30;
-  const scRelease = params.isInstrumentalStem ? 320 : 280;
+    ? Math.min(1.1, Math.max(0.3, 0.45 + bgGain * 0.6))
+    : Math.max(0.15, bgGain * 0.6);
+  // While the dub speaks the background dips about 6 dB, then comes back up between lines.
+  const scRatio = params.isInstrumentalStem ? 3.5 : 6;
+  const scThreshold = params.isInstrumentalStem ? 0.05 : 0.02;
+  const scAttack = 20;
+  const scRelease = params.isInstrumentalStem ? 350 : 280;
 
   // Transparent vocal polish + musical stereo sidechain ducking on the instrumental bed.
   // Use duration=longest so speech extending slightly past the background bed is NEVER truncated.
@@ -449,7 +455,7 @@ async function mixSpeechAndBackgroundToMp3(params: {
     `[sp]asplit=2[sp_sc][sp_mix];` +
     `[1:a]aresample=${OUTPUT_SAMPLE_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${bgVolume.toFixed(2)}[bg];` +
     `[bg][sp_sc]sidechaincompress=threshold=${scThreshold}:ratio=${scRatio}:attack=${scAttack}:release=${scRelease}:makeup=1[bg_ducked];` +
-    `[bg_ducked][sp_mix]amix=inputs=2:duration=longest:dropout_transition=0.25:normalize=0,alimiter=limit=0.96[aout]`;
+    `[bg_ducked][sp_mix]amix=inputs=2:duration=longest:dropout_transition=0.25:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=${OUTPUT_SAMPLE_RATE},alimiter=limit=0.96[aout]`;
 
   try {
     await execFileAsync(params.ffmpeg, [
@@ -563,94 +569,59 @@ export async function assembleDubbedSpeechTrack(options: {
   let cursorSec = 0;
   let canvasEndSec = Math.max(1, options.totalDurationSec);
 
-  // Pass 2: Place & time-fit each segment with breath preservation and damped tempo curves.
+  // Pass 2 (anchored placement): every line starts where the original line started. It may run on
+  // into the original's own silence, never past the next line's start, so nothing drifts and
+  // nothing is pulled early. Speed is the only thing that bends, and only as much as the line needs.
+  const gapBefore = (i: number) =>
+    i > 0 && (segments[i].speaker ?? 0) === (segments[i - 1].speaker ?? 0) ? 0.12 : 0.2;
+  const windowOf = (i: number) => {
+    const seg = segments[i];
+    const next = segments[i + 1];
+    const end = next ? next.startSec - gapBefore(i + 1) : Math.max(seg.endSec + 1.2, options.totalDurationSec);
+    return Math.max(0.4, end - seg.startSec);
+  };
+  const needed = segments.map((seg, i) => {
+    if (!syncToTimeline) return 1;
+    const spoken = spokenSecs[i];
+    const window = windowOf(i);
+    const slot = Math.max(0.45, seg.endSec - seg.startSec);
+    if (spoken > window * 1.02) return Math.min(MAX_ATEMPO, spoken / window);
+    if (spoken < slot * 0.75) return Math.max(MIN_ATEMPO, spoken / (slot * 0.9));
+    return 1;
+  });
+  // Neighbouring lines of one speaker stay within about 8% of each other's pace, so the voice does
+  // not lurch. A line is only ever made a little faster for this (which still fits), never slower.
+  const tempos = needed.map((t, i) => {
+    let out = t;
+    for (const j of [i - 1, i + 1]) {
+      const other = needed[j];
+      if (other === undefined || (segments[j].speaker ?? 0) !== (segments[i].speaker ?? 0)) continue;
+      if (other > 1 && t >= 1) out = Math.max(out, other - 0.08);
+    }
+    return Math.min(MAX_ATEMPO, out);
+  });
+
   for (let i = 0; i < segments.length; i += 1) {
     const seg = segments[i];
-    const prevSeg = i > 0 ? segments[i - 1] : null;
-    const nextSeg = segments[i + 1];
-    const spokenSec = spokenSecs[i];
-
     const originalSlotSec = Math.max(0.45, seg.endSec - seg.startSec);
-    const sameSpeaker = prevSeg ? (seg.speaker ?? 0) === (prevSeg.speaker ?? 0) : false;
-    const originalInterGapSec = prevSeg ? Math.max(0, seg.startSec - prevSeg.endSec) : seg.startSec;
-    const minBreathGapSec = sameSpeaker ? 0.2 : 0.3;
-
-    // Layer 4a (Elastic Onset + Breath Preservation): maintain at least 200–300ms human breath
-    // between sentences, and only pull earlier when genuine extra dead air (> naturalPauseFloor) exists.
-    let targetStartSec = Math.max(0, seg.startSec);
-    if (syncToTimeline && i > 0) {
-      if (cursorSec + minBreathGapSec < seg.startSec) {
-        const rawGapSec = seg.startSec - cursorSec;
-        const naturalPauseFloor = sameSpeaker
-          ? Math.min(0.48, Math.max(0.26, originalInterGapSec + 0.12))
-          : Math.min(0.65, Math.max(0.36, originalInterGapSec + 0.16));
-        if (rawGapSec > naturalPauseFloor + 0.14 && originalInterGapSec < 0.85) {
-          const pullBackSec = Math.min(
-            sameSpeaker ? 0.65 : 0.32,
-            (rawGapSec - naturalPauseFloor) * (sameSpeaker ? 0.6 : 0.38),
-          );
-          targetStartSec = Math.max(cursorSec + minBreathGapSec, seg.startSec - pullBackSec);
-        }
-      } else if (cursorSec + minBreathGapSec > seg.startSec) {
-        targetStartSec = cursorSec + minBreathGapSec;
-      }
-    }
-    const wasPulledEarly = targetStartSec < seg.startSec - 0.02;
-
-    // 1-step lookahead: borrow into upcoming segment spare time before applying speed-up
-    const nextOriginalSlot = nextSeg ? Math.max(0.45, nextSeg.endSec - nextSeg.startSec) : 0;
-    const nextSpareSec = nextSeg ? Math.max(0, nextOriginalSlot - spokenSecs[i + 1]) : 0;
-    const borrowCap = 0.45 + Math.min(0.45, nextSpareSec * 0.7);
-
-    const slotEndLimit = nextSeg
-      ? Math.max(
-          seg.endSec,
-          Math.min(seg.endSec + borrowCap, nextSeg.startSec - minBreathGapSec + borrowCap),
-        )
-      : Math.max(seg.endSec + 1.2, options.totalDurationSec);
-    const availableWindowSec = Math.max(0.55, slotEndLimit - Math.min(seg.startSec, targetStartSec));
-
-    // Layer 3 (Wide 1.00x Natural Speed Deadband + Damped Tempo Curve):
-    // For IndexTTS 2.5 (nativeDurationSynced), keep an extra-wide 1.00x deadband so BigVGAN audio stays untouched.
-    const highDeadband = options.nativeDurationSynced ? 1.12 : 1.08;
-    const lowDeadband = options.nativeDurationSynced ? 0.82 : 0.85;
-    const tempoCeiling = options.nativeDurationSynced ? 1.14 : MAX_ATEMPO;
-    let desiredTempo = 1;
-    if (syncToTimeline && spokenSec > availableWindowSec * highDeadband) {
-      const rawTempo = spokenSec / availableWindowSec;
-      desiredTempo = Math.min(tempoCeiling, 1 + (rawTempo - 1) * 0.7);
-    } else if (syncToTimeline && spokenSec < originalSlotSec * lowDeadband) {
-      desiredTempo = Math.max(MIN_ATEMPO, spokenSec / (originalSlotSec * 0.92));
-    }
+    const windowSec = windowOf(i);
+    const desiredTempo = tempos[i];
 
     const fitted = await normalizeAndFitWav(rawWavs[i], OUTPUT_SAMPLE_RATE, desiredTempo);
 
-    // Layer 2 (Conservative Internal Pause Expansion): only soften shorter lines that did not speed up.
+    // A short line that was not sped up breathes a little at its own commas, inside its own time.
     let copyPcm = Buffer.from(fitted.pcm16Mono);
-    if (syncToTimeline && desiredTempo <= 1.0 && originalSlotSec - fitted.durationSec > 0.28) {
-      copyPcm = Buffer.from(
-        expandInternalClausePauses(copyPcm, OUTPUT_SAMPLE_RATE, originalSlotSec - fitted.durationSec),
-      );
+    const roomSec = Math.min(originalSlotSec, windowSec) - fitted.durationSec;
+    if (syncToTimeline && desiredTempo <= 1.0 && roomSec > 0.28) {
+      copyPcm = Buffer.from(expandInternalClausePauses(copyPcm, OUTPUT_SAMPLE_RATE, roomSec));
     }
     levelSegmentSpeechRms(copyPcm, OUTPUT_SAMPLE_RATE);
     applySoftEdgeFades(copyPcm, OUTPUT_SAMPLE_RATE);
 
     const segmentDurationSec = copyPcm.length / 2 / OUTPUT_SAMPLE_RATE;
 
-    // Layer 4b (Subtle Slot Centering): center slightly short phrases inside their visual window.
-    if (syncToTimeline && !wasPulledEarly && segmentDurationSec < originalSlotSec - 0.18) {
-      const leadHeadroom = Math.max(0, slotEndLimit - (targetStartSec + segmentDurationSec) - 0.05);
-      const leadCenterSec = Math.min(
-        0.14,
-        (originalSlotSec - segmentDurationSec) * 0.22,
-        leadHeadroom,
-      );
-      if (leadCenterSec > 0.02) {
-        targetStartSec += leadCenterSec;
-      }
-    }
-
-    const startSec = Math.max(cursorSec > 0 ? cursorSec + minBreathGapSec : 0, targetStartSec);
+    // On its original start; later only if the line before could not finish in time.
+    const startSec = Math.max(seg.startSec, cursorSec > 0 ? cursorSec + gapBefore(i) : 0);
     const alignedEndSec = startSec + segmentDurationSec;
     cursorSec = alignedEndSec;
     canvasEndSec = Math.max(canvasEndSec, alignedEndSec + 0.15);
