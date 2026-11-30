@@ -15,6 +15,11 @@ import {
 const OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions";
 const NVIDIA_CHAT_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
 const SEGMENT_BATCH_SIZE = 90;
+/**
+ * Most the model may think before it answers. Unlimited, it thinks past 28k tokens on a 90-line batch and
+ * never answers; capped, it stops thinking at the cap and writes the answer.
+ */
+const THINKING_TOKENS = 6_000;
 const TRIP_LLM_MAX_WORDS = 1400;
 
 export type TranslateDubInput = {
@@ -113,6 +118,21 @@ export function scriptGuard(targetLanguage: string): (content: string) => boolea
  */
 function getOpenRouterModels(): string[] {
   return ["nvidia/nemotron-3.5-super-vl:free", "nvidia/nemotron-3.5-super-vl"];
+}
+
+/**
+ * Keeps every translated line in the target language. Speech often mixes languages (borrowed words,
+ * whole phrases in another language); without this, models sometimes leave such lines untranslated
+ * or answer in the language the source borrows from.
+ */
+function targetLanguageRule(sourceLanguage: string, targetLabel: string): string {
+  return [
+    sourceLanguage === "auto"
+      ? "The source language is auto-detected and a line may mix several languages. Treat ALL of each line's text as source: words and phrases in any language, including ones that look already translated, are part of the source and must be translated."
+      : `The source is ${getDubLanguageLabel(sourceLanguage)}, but a line may also contain words or phrases from other languages. Treat ALL of each line's text as source and translate it.`,
+    `Every translatedText must be written entirely in ${targetLabel}, from its first word to its last. A line left in the source language, or written in any language other than ${targetLabel}, even partly, is a wrong answer.`,
+    `Keep only names, brands and fixed terms that ${targetLabel} speakers really say unchanged; everything else is ${targetLabel}.`,
+  ].join("\n");
 }
 
 function targetCharsPerSecond(code: DubTargetLanguageCode): number {
@@ -229,7 +249,9 @@ async function postChatCompletion(params: {
     const json = (await res.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
     };
-    const content = json.choices?.[0]?.message?.content;
+    const rawContent = json.choices?.[0]?.message?.content;
+    const content =
+      typeof rawContent === "string" ? rawContent.replace(/<think>[\s\S]*?<\/think>/gi, "").trim() : rawContent;
     if (!content || typeof content !== "string") {
       throw new Error(`${params.model} returned empty output.`);
     }
@@ -241,8 +263,8 @@ async function postChatCompletion(params: {
 
 function buildExtraBodyForModel(model: string): Record<string, unknown> | undefined {
   if (model.startsWith("nvidia/nemotron")) {
-    // Thinking off: it is what makes the model answer at ~100 tokens/s.
-    return { reasoning: { enabled: false } };
+    // Thinking on, as on NVIDIA: far fewer lines slip into the wrong language.
+    return { reasoning: { enabled: true, max_tokens: THINKING_TOKENS } };
   }
   if (model.startsWith("openai/") || model.startsWith("google/")) {
     return { response_format: { type: "json_object" } };
@@ -265,8 +287,11 @@ async function callDubLlmWithCascade(
   const nvKey = getNvidiaKey();
   if (nvKey) {
     const model = getNvidiaModel();
-    // At ~100 tokens/s even a full 30-minute window fits; a stuck request hands over instead of stalling the job.
-    const timeoutMs = Math.min(240_000, 30_000 + Math.ceil(preferredMaxTokens / 60) * 1000);
+    // Thinking is on: the model checks its own lines (far fewer slips into the wrong language), and its
+    // reasoning comes back apart from the answer. Its tokens count toward max_tokens, so it gets its own room.
+    const maxTokens = preferredMaxTokens + THINKING_TOKENS;
+    // A stuck request hands over instead of stalling the job.
+    const timeoutMs = Math.min(480_000, 60_000 + Math.ceil(maxTokens / 60) * 1000);
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       try {
         const content = await postChatCompletion({
@@ -275,9 +300,9 @@ async function callDubLlmWithCascade(
           model,
           systemPrompt,
           userPrompt,
-          maxTokens: preferredMaxTokens,
+          maxTokens,
           timeoutMs,
-          extraBody: { chat_template_kwargs: { enable_thinking: false } },
+          extraBody: { chat_template_kwargs: { enable_thinking: true, reasoning_budget: THINKING_TOKENS } },
         });
         if (accept(content)) return { content, modelUsed: model };
         spare ??= { content, modelUsed: model };
@@ -303,7 +328,7 @@ async function callDubLlmWithCascade(
             model,
             systemPrompt,
             userPrompt,
-            maxTokens: tokenBudgets[i],
+            maxTokens: tokenBudgets[i] + THINKING_TOKENS,
             extraHeaders: {
               "HTTP-Referer": process.env.NEXT_PUBLIC_SITE_URL || "https://frebies.app",
               "X-Title": "frebies AI Dubbing Studio",
@@ -679,6 +704,7 @@ async function callChunkAndTranslateWindow(
           `- Speaker cadence analysis for this window: ${cadence.wordsPerSec} words/sec (${cadence.pacingProfile}, dynamic budget ~${cadence.effectiveCharsPerSec} chars/sec vs baseline ${baseCps}). Adapt per chunk using bySpeaker + local word density: if a chunk has slow wide-spaced timestamps (< 1.85 words/sec), keep translated words sparse (~70%–85% of budget) so it matches the slow pace; if a chunk has rapid dense speech (> 2.7 words/sec), fit the full idea clearly up to ~100% of maxChars without bloated filler.`,
           `- Aim for natural 1.0x spoken rhythm within each chunk's dynamic round(durationSec * speakerCps) ceiling — never pack redundant filler words ("you see,", "in fact,", "honestly,") that force TTS speed-up.`,
           `- ${toneInstruction(input.tone)}`,
+          targetLanguageRule(input.sourceLanguage, targetLabel),
           useIndexTts ? INDEXTTS_TAGFREE_PROMPT : DRAMA3_TAG_PROMPT,
         ].join("\n")
       : `Clean up punctuation for sourceText and leave translatedText as empty string "".`,
@@ -909,6 +935,7 @@ async function translateBatch(
       ? "You are an expert audiovisual dubbing localization specialist for IndexTTS 2.5."
       : "You are an expert audiovisual dubbing localization specialist for Fish Audio S2 Pro / Drama 3.",
     `Translate spoken dialogue lines from ${sourceLabel} into natural spoken ${targetLabel}.`,
+    targetLanguageRule(input.sourceLanguage, targetLabel),
     toneInstruction(input.tone),
     useIndexTts ? INDEXTTS_TAGFREE_PROMPT : DRAMA3_TAG_PROMPT,
     "Dynamic Cadence & Expressive Sync Rules:",
@@ -922,6 +949,7 @@ async function translateBatch(
     useIndexTts
       ? 'Respond ONLY as valid JSON: {"detectedLanguage":"<language name>","segments":[{"id":"...","translatedText":"...","emotion":"calm","intensity":0.55}]}'
       : 'Respond ONLY as valid JSON: {"detectedLanguage":"<language name>","segments":[{"id":"...","translatedText":"..."}]}',
+    `Before answering, check every translatedText once more: each one must be entirely in ${targetLabel}.`,
   ].join("\n");
 
   const payload = {
@@ -930,6 +958,7 @@ async function translateBatch(
       translatedText: seg.translatedText || undefined,
     })),
     targetLanguage: targetLabel,
+    translateEveryLineInto: targetLabel,
     baselineCharsPerSec: cps,
     segments: batch.map((seg) => {
       const durationSec = Math.max(0.6, Number((seg.endSec - seg.startSec).toFixed(2)));
@@ -1107,6 +1136,7 @@ export async function fitLinesToTime(input: {
     "Too long: drop filler and repetition, merge clauses, keep every fact, name and number.",
     "Too short: say the same thing a little more fully and naturally, never invent new content.",
     "Keep the speaker's tone and any [bracketed] delivery cues at the same places. Write natural spoken language.",
+    `Every rewritten line must be entirely in ${label}; never switch any part of it to another language.`,
     'Respond ONLY with JSON: {"segments":[{"id":"...","translatedText":"..."}]}',
   ].join("\n");
 
