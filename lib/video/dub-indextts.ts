@@ -182,6 +182,34 @@ export async function registerIndexTtsSpeakers(
   return registered;
 }
 
+/** Longest the dub waits for the voice server to come back when it drops out mid-dub. */
+const VOICE_SERVER_WAKE_MS = 5 * 60_000;
+
+/**
+ * ModelScope answers 400 "Subdomain ... is invalid" when the studio's container is not running
+ * (stopped, restarting or being moved). It is not a bad request: the server is away for a moment.
+ */
+function isVoiceServerAway(status: number, detail: string): boolean {
+  return status === 400 && /InvalidArgument|Subdomain/i.test(detail);
+}
+
+/** One outage of the voice server: when the dub stops waiting for it. Cleared by the next answer. */
+type VoiceServerOutage = { until: number | null };
+
+/**
+ * Waits for the voice server to come back (waking it if it stopped), for at most five minutes per
+ * outage in all, then gives up with a plain message.
+ */
+async function waitForVoiceServer(outage: VoiceServerOutage): Promise<void> {
+  outage.until ??= Date.now() + VOICE_SERVER_WAKE_MS;
+  const left = outage.until - Date.now();
+  if (left <= 0) {
+    throw new Error("The voice server was unreachable for 5 minutes, so this language stopped. Try it again.");
+  }
+  await ensureIndexTtsReady(left).catch(() => undefined);
+  await new Promise((r) => setTimeout(r, 2_000));
+}
+
 export type IndexTtsSegmentTask = {
   text: string;
   speakerId: string;
@@ -200,6 +228,7 @@ export type IndexTtsSegmentTask = {
 async function callIndexTtsSynthesize(
   task: IndexTtsSegmentTask,
   lang: DubTargetLanguageCode,
+  outage: VoiceServerOutage = { until: null },
 ): Promise<Buffer> {
   const baseUrl = getIndexTtsBaseUrl();
   const headers = buildAuthHeaders({ "Content-Type": "application/json" });
@@ -232,6 +261,7 @@ async function callIndexTtsSynthesize(
       });
 
       if (res.ok) {
+        outage.until = null;
         const arr = await res.arrayBuffer();
         const raw = Buffer.from(arr);
         if (raw.length > 44) return await ensureWavBuffer(raw);
@@ -239,11 +269,19 @@ async function callIndexTtsSynthesize(
       }
 
       const detail = await res.text().catch(() => "");
+      if (isVoiceServerAway(res.status, detail)) {
+        // Not this line's fault: wait for the server (5 minutes at most), then ask again.
+        clearTimeout(timer);
+        await waitForVoiceServer(outage);
+        attempt -= 1;
+        continue;
+      }
       lastErr = new Error(`AudioEngine HTTP ${res.status}: ${detail.slice(0, 180)}`);
       if (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429) {
         throw lastErr;
       }
     } catch (err) {
+      if (err instanceof Error && err.message.startsWith("The voice server was unreachable")) throw err;
       lastErr = err instanceof Error ? err : new Error("AudioEngine request failed");
     } finally {
       clearTimeout(timer);
@@ -284,6 +322,8 @@ export async function synthesizeWithIndexTtsPool(options: {
 
   let batchEndpointAvailable = options.tasks.length > 1;
   let cursor = 0;
+  /** Shared by every request of this language, so one outage is waited out once, not per line. */
+  const outage: VoiceServerOutage = { until: null };
 
   while (cursor < options.tasks.length) {
     if (batchEndpointAvailable && options.tasks.length - cursor >= 2) {
@@ -311,7 +351,17 @@ export async function synthesizeWithIndexTtsPool(options: {
           cache: "no-store",
         });
 
+        if (!res.ok && res.status === 400) {
+          const detail = await res.text().catch(() => "");
+          if (isVoiceServerAway(res.status, detail)) {
+            // The server dropped out: wait for it (5 minutes at most), then send this batch again.
+            clearTimeout(batchTimer);
+            await waitForVoiceServer(outage);
+            continue;
+          }
+        }
         if (res.ok) {
+          outage.until = null;
           const data = (await res.json()) as {
             results?: Array<{ id: string; ok: boolean; audio_base64?: string; error?: string }>;
           };
@@ -322,7 +372,7 @@ export async function synthesizeWithIndexTtsPool(options: {
                   return await ensureWavBuffer(Buffer.from(entry.audio_base64, "base64"));
                 }
                 // Retry single failed item individually
-                return await callIndexTtsSynthesize(slice[offset], options.lang);
+                return await callIndexTtsSynthesize(slice[offset], options.lang, outage);
               }),
             );
             for (let i = 0; i < decoded.length; i += 1) {
@@ -339,7 +389,8 @@ export async function synthesizeWithIndexTtsPool(options: {
         } else if (res.status === 404 || res.status === 405) {
           batchEndpointAvailable = false;
         }
-      } catch {
+      } catch (err) {
+        if (err instanceof Error && err.message.startsWith("The voice server was unreachable")) throw err;
         // Fall back to single-segment requests below for this slice
       } finally {
         clearTimeout(batchTimer);
@@ -348,7 +399,7 @@ export async function synthesizeWithIndexTtsPool(options: {
 
     const idx = cursor;
     cursor += 1;
-    const wav = await callIndexTtsSynthesize(options.tasks[idx], options.lang);
+    const wav = await callIndexTtsSynthesize(options.tasks[idx], options.lang, outage);
     wavs[idx] = wav;
     done += 1;
     options.onProgress?.(done, options.tasks.length, studioLabel);
