@@ -1,5 +1,6 @@
 import { buildWav, compressWavForTransport, ensureWavBuffer, parseWav } from "@/lib/audio/wav-utils";
 import { withGpuStudioLock } from "@/lib/gpu/upscaler-vocal-studio";
+import { r2CreateSignedUploadUrl, r2DeleteObjects, r2GetObjectBuffer } from "@/lib/storage/r2-client";
 
 export type VocalSeparatorModel = "bs_roformer" | "uvr_mdx_inst_hq3" | "kim_vocal_2";
 
@@ -147,6 +148,164 @@ export function downmixWavToMono(wavBuffer: Buffer): Buffer {
   }
 }
 
+/** Long audio is separated in pieces this long, overlapping by a second and cross-faded together. */
+const DIRECT_CHUNK_SEC = Math.max(30, Number(process.env.DUB_SEPARATOR_CHUNK_SEC) || 480);
+const DIRECT_OVERLAP_SEC = 1;
+/** Upload size the separator accepts in one request (an 8-minute 256 kbps MP3 is about 15 MB). */
+const MAX_UPLOAD_BYTES = 18 * 1024 * 1024;
+
+/** Joins separated pieces (interleaved 16-bit PCM) that overlap by `overlapFrames`, with a linear crossfade. */
+function crossfadeJoin(parts: Buffer[], numChannels: number, overlapFrames: number): Buffer {
+  const frameBytes = 2 * numChannels;
+  const out: Buffer[] = [];
+  let carry = parts[0];
+  for (let k = 1; k < parts.length; k += 1) {
+    const next = parts[k];
+    const n = Math.min(overlapFrames, Math.floor(carry.length / frameBytes), Math.floor(next.length / frameBytes));
+    out.push(carry.subarray(0, carry.length - n * frameBytes));
+    const tail = carry.subarray(carry.length - n * frameBytes);
+    const mix = Buffer.alloc(n * frameBytes);
+    for (let f = 0; f < n; f += 1) {
+      const w = (f + 0.5) / n;
+      for (let c = 0; c < numChannels; c += 1) {
+        const at = (f * numChannels + c) * 2;
+        const v = tail.readInt16LE(at) * (1 - w) + next.readInt16LE(at) * w;
+        mix.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(v))), at);
+      }
+    }
+    out.push(mix);
+    carry = next.subarray(n * frameBytes);
+  }
+  out.push(carry);
+  return Buffer.concat(out);
+}
+
+/**
+ * Fastest path: the audio goes up as 8-minute MP3 pieces, and the GPU studio uploads each piece's stems
+ * (lossless FLAC) straight to storage instead of sending them back base64 through the ModelScope
+ * gateway, which was most of the time (a 5-minute clip: 122 s before, 42 s this way; the model itself
+ * takes ~23 s). Pieces overlap by a second and are cross-faded, so there is no seam.
+ * Returns null whenever this path is not possible, so the caller can fall back.
+ */
+async function separateWithDirectUpload(
+  parsed: ReturnType<typeof parseWav>,
+  opts: {
+    model: VocalSeparatorModel;
+    returnVocals: boolean;
+    returnInstrumental: boolean;
+    onProgress?: (done: number, total: number) => void;
+  },
+): Promise<{ vocals: Buffer | null; instrumental: Buffer | null; modelUsed: string } | null> {
+  if (parsed.bitsPerSample !== 16) return null;
+  const sr = parsed.sampleRate;
+  const ch = parsed.numChannels;
+  const frameBytes = 2 * ch;
+  const totalFrames = Math.floor(parsed.pcmData.length / frameBytes);
+  const chunkFrames = DIRECT_CHUNK_SEC * sr;
+  const overlapFrames = Math.round(DIRECT_OVERLAP_SEC * sr);
+  const count = Math.max(1, Math.ceil(totalFrames / chunkFrames));
+  const run = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  const baseUrl = getSeparatorBaseUrl();
+  const authHeaders = buildAuthHeaders();
+  const keys: string[] = [];
+  const vocalParts: Buffer[] = [];
+  const instParts: Buffer[] = [];
+  let modelUsed: string = opts.model;
+
+  /** One piece of stem audio from storage, as PCM of exactly `frames` frames. */
+  const fetchStem = async (key: string, frames: number): Promise<Buffer | null> => {
+    const obj = await r2GetObjectBuffer(key);
+    if (!obj?.buffer?.length) return null;
+    const stem = parseWav(await ensureWavBuffer(obj.buffer));
+    if (stem.sampleRate !== sr || stem.numChannels !== ch || stem.bitsPerSample !== 16) return null;
+    const want = frames * frameBytes;
+    if (stem.pcmData.length === want) return stem.pcmData;
+    const fitted = Buffer.alloc(want);
+    stem.pcmData.copy(fitted, 0, 0, Math.min(want, stem.pcmData.length));
+    return fitted;
+  };
+
+  try {
+    for (let k = 0; k < count; k += 1) {
+      opts.onProgress?.(k, count);
+      const startFrame = k === 0 ? 0 : k * chunkFrames - overlapFrames;
+      const endFrame = Math.min(totalFrames, (k + 1) * chunkFrames);
+      const frames = endFrame - startFrame;
+      const pieceWav = buildWav(parsed.pcmData.subarray(startFrame * frameBytes, endFrame * frameBytes), sr, ch, 16, 1);
+      const upload = await compressWavForTransport(pieceWav, "mp3", 256);
+      if (upload.ext !== "mp3" || upload.buffer.length > MAX_UPLOAD_BYTES) return null;
+
+      const vKey = opts.returnVocals ? `tmp/dub-stems/${run}/${k}-vocals.flac` : null;
+      const iKey = opts.returnInstrumental ? `tmp/dub-stems/${run}/${k}-instrumental.flac` : null;
+      const [vPut, iPut] = await Promise.all([
+        vKey ? r2CreateSignedUploadUrl({ key: vKey, contentType: "audio/flac", expiresInSeconds: 1800 }) : null,
+        iKey ? r2CreateSignedUploadUrl({ key: iKey, contentType: "audio/flac", expiresInSeconds: 1800 }) : null,
+      ]);
+      // No storage configured here: the caller's other paths take over.
+      if ((vKey && !vPut) || (iKey && !iPut)) return null;
+      if (vKey) keys.push(vKey);
+      if (iKey) keys.push(iKey);
+
+      const res = await withGpuStudioLock(async () => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 300_000);
+        try {
+          const form = new FormData();
+          form.append("file", new Blob([new Uint8Array(upload.buffer)], { type: upload.mimeType }), `dub-part-${k}.mp3`);
+          form.append("model", opts.model);
+          form.append("sample_rate", String(sr));
+          form.append("mono", ch === 1 ? "true" : "false");
+          form.append("return_vocals", opts.returnVocals ? "true" : "false");
+          form.append("return_instrumental", opts.returnInstrumental ? "true" : "false");
+          form.append("output_format", "flac");
+          form.append("compute_peaks", "false");
+          if (vPut) form.append("vocals_put_url", vPut);
+          if (iPut) form.append("instrumental_put_url", iPut);
+          const r = await fetch(`${baseUrl}/separate/upload`, {
+            method: "POST",
+            headers: authHeaders,
+            body: form,
+            signal: controller.signal,
+            cache: "no-store",
+          });
+          return { ok: r.ok, text: await r.text().catch(() => "") };
+        } finally {
+          clearTimeout(timer);
+        }
+      });
+      if (!res.ok || !res.text) return null;
+      const data = JSON.parse(res.text) as {
+        status?: string;
+        model?: string;
+        vocals_uploaded_direct?: boolean;
+        instrumental_uploaded_direct?: boolean;
+      };
+      if (data.status !== "success") return null;
+      if ((vKey && !data.vocals_uploaded_direct) || (iKey && !data.instrumental_uploaded_direct)) return null;
+      if (data.model) modelUsed = data.model;
+
+      const [v, i] = await Promise.all([
+        vKey ? fetchStem(vKey, frames) : Promise.resolve(null),
+        iKey ? fetchStem(iKey, frames) : Promise.resolve(null),
+      ]);
+      if ((vKey && !v) || (iKey && !i)) return null;
+      if (v) vocalParts.push(v);
+      if (i) instParts.push(i);
+      opts.onProgress?.(k + 1, count);
+    }
+
+    return {
+      vocals: vocalParts.length ? buildWav(crossfadeJoin(vocalParts, ch, overlapFrames), sr, ch, 16, 1) : null,
+      instrumental: instParts.length ? buildWav(crossfadeJoin(instParts, ch, overlapFrames), sr, ch, 16, 1) : null,
+      modelUsed,
+    };
+  } catch {
+    return null;
+  } finally {
+    if (keys.length > 0) await r2DeleteObjects(keys).catch(() => undefined);
+  }
+}
+
 /**
  * Separates vocals and instrumental/BGM stems using the dedicated 48 GB NVIDIA L20 studio
  * (BS-RoFormer ViperX FP16 by default). Automatically chunks long 24 kHz WAVs and
@@ -219,6 +378,24 @@ export async function separateAudioStemsWithGpu(
     ...authHeaders,
   };
   let modelUsed: string = model;
+
+  // Fastest: stems go straight from the GPU studio to storage, long audio in 8-minute pieces.
+  const direct = await separateWithDirectUpload(parsed, {
+    model,
+    returnVocals,
+    returnInstrumental,
+    onProgress: options?.onProgress,
+  });
+  if (direct) {
+    const keepStereo = options?.keepStereoInstrumental ?? false;
+    return {
+      vocalsWav24k: direct.vocals ? downmixWavToMono(direct.vocals) : null,
+      instrumentalWav24k:
+        direct.instrumental && !keepStereo ? downmixWavToMono(direct.instrumental) : direct.instrumental,
+      modelUsed: direct.modelUsed,
+      separated: true,
+    };
+  }
 
   // Fast single-pass compressed upload + lossless FLAC stems (~4x faster across HF <-> ModelScope, zero quality loss)
   try {
