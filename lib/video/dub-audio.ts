@@ -20,12 +20,12 @@ const OUTPUT_SAMPLE_RATE = 44_100;
 
 /**
  * Voice clean-up for every dubbed track. Cloned TTS voices carry a heavy chest resonance
- * (most of their energy sits at 150-300 Hz) and little presence, which plays back as a boomy,
- * speaker-shaking voice. Rumble goes, the boom is eased, a little clarity comes back, and
- * the loudest syllables are held in gently.
+ * (most of their energy sits at 150-300 Hz), which plays back as a boomy, speaker-shaking voice:
+ * rumble goes and the boom is eased a little. No presence boost (it made voices sharp); sibilance
+ * is softened, and the loudest syllables are held in gently.
  */
 const SPEECH_POLISH =
-  "highpass=f=90,equalizer=f=220:t=q:w=1.0:g=-4,equalizer=f=3200:t=q:w=1.2:g=2.5," +
+  "highpass=f=80,equalizer=f=200:t=q:w=1.0:g=-2,deesser=i=0.4:m=0.5:f=0.5," +
   "acompressor=threshold=-22dB:ratio=2:attack=12:release=160";
 /** Speech-only output: a steady, comfortable -18 LUFS with headroom, instead of maximum loudness. */
 const SPEECH_LOUDNESS = "loudnorm=I=-18:TP=-1.5:LRA=7";
@@ -54,7 +54,8 @@ async function normalizeAndFitWav(
   const clampedTempo = Math.max(MIN_ATEMPO, Math.min(MAX_ATEMPO, tempoFactor));
   const needsResample =
     parsed.sampleRate !== targetSampleRate || parsed.numChannels !== 1 || parsed.bitsPerSample !== 16;
-  const needsTempo = Math.abs(clampedTempo - 1) > 0.03;
+  // Even a 1% change is applied: the timeline plan counts on it.
+  const needsTempo = Math.abs(clampedTempo - 1) > 0.005;
 
   const trimmedWav = buildWav(
     cleaned,
@@ -136,30 +137,35 @@ function applySoftEdgeFades(pcm16: Buffer, sampleRate: number): void {
  * Per-chunk speech RMS loudness leveling (~ -18 dBFS active speech RMS with smooth
  * soft-knee ceiling at -0.6 dBFS) so independently synthesized segments sound like one cohesive take.
  */
-function levelSegmentSpeechRms(pcm16Mono: Buffer, sampleRate: number): void {
+function levelSegmentSpeechRms(
+  pcm16Mono: Buffer,
+  sampleRate: number,
+  /** Measure over these (the whole take) so every piece of one take gets the same gain. */
+  measureFrom: Buffer[] = [pcm16Mono],
+): void {
   const totalSamples = Math.floor(pcm16Mono.length / 2);
   if (sampleRate <= 0 || totalSamples < Math.floor(sampleRate * 0.15)) return;
 
   const winSamples = Math.max(1, Math.floor(sampleRate * 0.02));
-  const numWins = Math.floor(totalSamples / winSamples);
-  if (numWins === 0) return;
-
   let activeWinCount = 0;
   let activeRmsSqSum = 0;
 
-  for (let w = 0; w < numWins; w += 1) {
-    const start = w * winSamples;
-    const end = start + winSamples;
-    let sumSq = 0;
-    for (let s = start; s < end; s += 1) {
-      const val = pcm16Mono.readInt16LE(s * 2);
-      sumSq += val * val;
-    }
-    const meanSq = sumSq / winSamples;
-    const rms = Math.sqrt(meanSq);
-    if (rms > 350) {
-      activeWinCount += 1;
-      activeRmsSqSum += meanSq;
+  for (const buf of measureFrom) {
+    const numWins = Math.floor(Math.floor(buf.length / 2) / winSamples);
+    for (let w = 0; w < numWins; w += 1) {
+      const start = w * winSamples;
+      const end = start + winSamples;
+      let sumSq = 0;
+      for (let s = start; s < end; s += 1) {
+        const val = buf.readInt16LE(s * 2);
+        sumSq += val * val;
+      }
+      const meanSq = sumSq / winSamples;
+      const rms = Math.sqrt(meanSq);
+      if (rms > 350) {
+        activeWinCount += 1;
+        activeRmsSqSum += meanSq;
+      }
     }
   }
 
@@ -534,6 +540,8 @@ export async function assembleDubbedSpeechTrack(options: {
   backgroundLevel?: number;
   backgroundWavBuffer?: Buffer | null;
   isInstrumentalStem?: boolean;
+  /** The take each segment's audio was cut from: segments of one take share one speed. */
+  groupIds?: number[];
 }): Promise<{
   mp3Buffer: Buffer;
   mimeType: "audio/mpeg" | "audio/wav";
@@ -566,7 +574,7 @@ export async function assembleDubbedSpeechTrack(options: {
 
   const placements: { startSample: number; pcm16: Buffer }[] = [];
   const alignedSegments: DubAlignedSegment[] = [];
-  let cursorSec = 0;
+  let cursorSec = Number.NEGATIVE_INFINITY;
   let canvasEndSec = Math.max(1, options.totalDurationSec);
 
   // Pass 2 (anchored placement): every line starts where the original line started. It may run on
@@ -580,30 +588,108 @@ export async function assembleDubbedSpeechTrack(options: {
     const end = next ? next.startSec - gapBefore(i + 1) : Math.max(seg.endSec + 1.2, options.totalDurationSec);
     return Math.max(0.4, end - seg.startSec);
   };
-  const needed = segments.map((seg, i) => {
-    if (!syncToTimeline) return 1;
-    const spoken = spokenSecs[i];
-    const window = windowOf(i);
-    const slot = Math.max(0.45, seg.endSec - seg.startSec);
-    if (spoken > window * 1.02) return Math.min(MAX_ATEMPO, spoken / window);
-    // Short of its time: slowed gently (never below 0.92) so the line ends near where the original did.
-    if (spoken < Math.min(slot, window) * 0.9) return Math.max(MIN_ATEMPO, spoken / (Math.min(slot, window) * 0.95));
-    return 1;
+  // One speed per take: pieces of one performance never change pace against each other. The take gets
+  // the speed nearest 1.0 at which it fits its time as a whole, where a piece may start up to 0.3 s
+  // after its original start inside the take (the take itself always starts on time).
+  const groupOf = (i: number) => options.groupIds?.[i] ?? -1 - i;
+  const members = new Map<number, number[]>();
+  segments.forEach((_, i) => {
+    const g = groupOf(i);
+    members.set(g, [...(members.get(g) ?? []), i]);
   });
-  // Neighbouring lines of one speaker stay within about 8% of each other's pace, so the voice does
-  // not lurch. A line is only made a little faster for this while it still fills its own time,
-  // so smoothing never opens a silence after it.
-  const tempos = needed.map((t, i) => {
-    let out = t;
-    const fill = Math.min(Math.max(0.45, segments[i].endSec - segments[i].startSec), windowOf(i)) * 0.92;
-    for (const j of [i - 1, i + 1]) {
-      const other = needed[j];
-      if (other === undefined || (segments[j].speaker ?? 0) !== (segments[i].speaker ?? 0)) continue;
-      const smoothed = other - 0.08;
-      if (other > 1 && t >= 1 && smoothed > out && spokenSecs[i] / smoothed >= fill) out = smoothed;
+  // Inside one take a line may start up to 0.4 s late: enough to keep the take's pace even and let it
+  // run on to its end, too little to notice against the picture.
+  const MAX_TAKE_SHIFT = 0.4;
+  // Where the original speaker ran straight on, the next piece follows on too (inside a take or into
+  // the next take of the same speaker): it may start up to 0.3 s before its original start rather than
+  // wait in silence. Real pauses are kept.
+  const MAX_EARLY = 0.3;
+  const flowsOn = (i: number) =>
+    i > 0 &&
+    (segments[i].speaker ?? 0) === (segments[i - 1].speaker ?? 0) &&
+    segments[i].startSec - segments[i - 1].endSec < 0.3;
+  const startFor = (i: number, cursor: number) => {
+    if (!Number.isFinite(cursor)) return segments[i].startSec;
+    const earliest = flowsOn(i) ? segments[i].startSec - MAX_EARLY : segments[i].startSec;
+    return Math.max(earliest, cursor + gapBefore(i));
+  };
+  /**
+   * Where a take's pieces land at one speed, starting from where the take before really ended:
+   * how late the latest piece starts (beyond any lateness the take before forced), and where it ends.
+   */
+  const simulate = (pieces: number[], tempo: number, cursorIn: number) => {
+    let cursor = cursorIn;
+    let late = 0;
+    let forced = 0;
+    pieces.forEach((i, n) => {
+      const start = startFor(i, cursor);
+      if (n === 0) forced = Math.max(0, start - segments[i].startSec);
+      late = Math.max(late, start - segments[i].startSec);
+      cursor = start + spokenSecs[i] / tempo;
+    });
+    return { late, forced, end: cursor };
+  };
+  const hardEndOf = (pieces: number[]) => {
+    const last = pieces[pieces.length - 1];
+    return segments[last].startSec + windowOf(last) + 0.02;
+  };
+  const softEndOf = (pieces: number[]) =>
+    Math.min(hardEndOf(pieces), segments[pieces[pieces.length - 1]].endSec + 0.25);
+  const inSync = (r: { late: number; forced: number }) => r.late <= Math.max(MAX_TAKE_SHIFT, r.forced) + 1e-6;
+
+  // Takes are planned in order, each from where the one before really ends, so the plan is what plays.
+  const groupTempo = new Map<number, number>();
+  let planCursor = Number.NEGATIVE_INFINITY;
+  let prevTake: { tempo: number; speaker: number } | null = null;
+  for (const [g, pieces] of members) {
+    const speaker = segments[pieces[0]].speaker ?? 0;
+    if (!syncToTimeline) {
+      groupTempo.set(g, 1);
+      continue;
     }
-    return Math.min(MAX_ATEMPO, out);
-  });
+    const at = (t: number) => simulate(pieces, t, planCursor);
+    const fits = (t: number) => {
+      const r = at(t);
+      return inSync(r) && r.end <= hardEndOf(pieces);
+    };
+    let tempo = 1;
+    if (!fits(1)) {
+      tempo = MAX_ATEMPO;
+      for (let t = 1.01; t <= MAX_ATEMPO + 1e-9; t += 0.01) {
+        if (fits(t)) {
+          tempo = t;
+          break;
+        }
+      }
+    } else {
+      // Room to spare: slow the take a little (never below 0.92) so it runs on to where the original
+      // ended instead of stopping early and leaving a hole. It never runs into the original's own pause.
+      for (let t = 0.99; t >= MIN_ATEMPO - 1e-9; t -= 0.01) {
+        const r = at(t);
+        if (!inSync(r) || r.end > softEndOf(pieces)) break;
+        tempo = t;
+      }
+    }
+    // Next to the take before (same speaker) the speed moves by at most about 6%, but only where that
+    // still fits and moves the take's end by under 0.2 s, so evening out the pace never opens a hole.
+    if (prevTake && prevTake.speaker === speaker) {
+      const target = Math.min(prevTake.tempo + 0.06, Math.max(prevTake.tempo - 0.06, tempo));
+      if (target !== tempo && fits(target)) {
+        const moved = Math.abs(at(target).end - at(tempo).end);
+        const staysInTime = target > tempo || at(target).end <= softEndOf(pieces);
+        if (moved <= 0.2 && staysInTime) tempo = target;
+      }
+    }
+    groupTempo.set(g, tempo);
+    planCursor = at(tempo).end;
+    prevTake = { tempo, speaker };
+  }
+  const tempos = segments.map((_, i) => Math.min(MAX_ATEMPO, groupTempo.get(groupOf(i)) as number));
+
+  const fittedAll: { pcm16Mono: Buffer; durationSec: number }[] = [];
+  for (let i = 0; i < segments.length; i += 1) {
+    fittedAll.push(await normalizeAndFitWav(rawWavs[i], OUTPUT_SAMPLE_RATE, tempos[i]));
+  }
 
   for (let i = 0; i < segments.length; i += 1) {
     const seg = segments[i];
@@ -611,21 +697,29 @@ export async function assembleDubbedSpeechTrack(options: {
     const windowSec = windowOf(i);
     const desiredTempo = tempos[i];
 
-    const fitted = await normalizeAndFitWav(rawWavs[i], OUTPUT_SAMPLE_RATE, desiredTempo);
+    const fitted = fittedAll[i];
 
-    // A short line that was not sped up breathes a little at its own commas, inside its own time.
+    // A lone short line already slowed as far as it goes breathes a little at its commas. Pieces of a
+    // take never get extra silences: the speed fills their time instead, so nothing drops out.
     let copyPcm = Buffer.from(fitted.pcm16Mono);
     const roomSec = Math.min(originalSlotSec, windowSec) - fitted.durationSec;
-    if (syncToTimeline && desiredTempo <= 1.0 && roomSec > 0.28) {
+    const lone = (members.get(groupOf(i)) as number[]).length === 1;
+    if (syncToTimeline && lone && desiredTempo <= MIN_ATEMPO + 0.005 && roomSec > 0.28) {
       copyPcm = Buffer.from(expandInternalClausePauses(copyPcm, OUTPUT_SAMPLE_RATE, roomSec));
     }
-    levelSegmentSpeechRms(copyPcm, OUTPUT_SAMPLE_RATE);
+    // One loudness for the whole take, so the level never steps where a take was cut.
+    levelSegmentSpeechRms(
+      copyPcm,
+      OUTPUT_SAMPLE_RATE,
+      (members.get(groupOf(i)) as number[]).map((j) => fittedAll[j].pcm16Mono),
+    );
     applySoftEdgeFades(copyPcm, OUTPUT_SAMPLE_RATE);
 
     const segmentDurationSec = copyPcm.length / 2 / OUTPUT_SAMPLE_RATE;
 
-    // On its original start; later only if the line before could not finish in time.
-    const startSec = Math.max(seg.startSec, cursorSec > 0 ? cursorSec + gapBefore(i) : 0);
+    // On its original start (flowing straight on inside a take where the original did too); later
+    // only if the line before could not finish in time.
+    const startSec = Math.max(0, startFor(i, cursorSec));
     const alignedEndSec = startSec + segmentDurationSec;
     cursorSec = alignedEndSec;
     canvasEndSec = Math.max(canvasEndSec, alignedEndSec + 0.15);

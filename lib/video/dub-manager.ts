@@ -9,6 +9,14 @@ import { estimateMaxNewTokens } from "@/lib/audio/tts-text";
 import { getGenerationStore } from "@/lib/storage/generation-store";
 import { DEFAULT_GENERATION_TTL_MS } from "@/lib/storage/retention";
 import { assembleDubbedSpeechTrack } from "./dub-audio";
+import {
+  buildGroupTexts,
+  continuesSentence,
+  endsClause,
+  planVoiceGroups,
+  spokenLength,
+  splitTake,
+} from "./dub-groups";
 import { parseWav, trimChunkSilence } from "@/lib/audio/wav-utils";
 import {
   encodeWav24kToDeepgramMp3,
@@ -815,7 +823,7 @@ class VideoDubManagerCore {
         }
       }
 
-      const activeSegments = workingSegments.filter((s) => (s.translatedText || s.sourceText).trim().length > 0);
+      let activeSegments = workingSegments.filter((s) => (s.translatedText || s.sourceText).trim().length > 0);
       if (activeSegments.length === 0) {
         throw new Error("No spoken dialogue segments found to synthesize.");
       }
@@ -863,6 +871,8 @@ class VideoDubManagerCore {
 
       let wavs: Buffer[];
       let studioLabel: string | null = null;
+      /** Which take each phrase's audio came from, so phrases of one take share one speed. */
+      let voiceGroupOf: number[] | null = null;
 
       if (dubEngine === "s2pro" || dubEngine === "indextts") {
         const useS2Pro = dubEngine === "s2pro";
@@ -974,30 +984,40 @@ class VideoDubManagerCore {
         const s2Temp =
           toneMeta.ttsStyle === "narration" ? 0.65 : toneMeta.ttsStyle === "cheerful" ? 0.78 : 0.72;
 
-        const tasks: IndexTtsSegmentTask[] = activeSegments.map((seg, segIdx) => {
-          const expressiveLine = useS2Pro
-            ? prepareDubLineForSynthesis(seg, job.input.tone)
-            : prepareIndexTtsLine(seg) || seg.sourceText.trim();
-          const sid = spkIdByNumber.get(seg.speaker ?? 0) ?? fallbackSpeakerId;
+        // Phrases are voiced a few at a time, in one take each, so pace, timbre and mood carry through;
+        // each take is then cut at its own pauses so every phrase still starts on its original time.
+        const lines = activeSegments.map((seg) =>
+          useS2Pro
+            ? prepareDubLineForSynthesis(seg, job.input.tone) || seg.sourceText.trim()
+            : prepareIndexTtsLine(seg) || seg.sourceText.trim(),
+        );
+        const voiceGroups = job.input.syncToTimeline
+          ? planVoiceGroups(activeSegments, lines)
+          : activeSegments.map((_, i) => [i]);
+        const groupTexts = buildGroupTexts(activeSegments, voiceGroups, lines, useS2Pro);
+
+        const tasks: IndexTtsSegmentTask[] = voiceGroups.map((g, gIdx) => {
+          const firstSeg = activeSegments[g[0]];
+          const lastSeg = activeSegments[g[g.length - 1]];
+          const sid = spkIdByNumber.get(firstSeg.speaker ?? 0) ?? fallbackSpeakerId;
           const refText = spkRefTextById.get(sid) ?? fallbackSpeakerText;
+          const text = groupTexts[gIdx] || firstSeg.sourceText.trim();
+          const nextStart = activeSegments[g[g.length - 1] + 1]?.startSec ?? lastSeg.endSec + 1;
 
           return {
-            text: expressiveLine || seg.sourceText.trim(),
+            text,
             speakerId: sid,
             fallbackSpeakerAudioBase64: fallbackSpeakerAudio,
             referenceText: refText,
             temperature: s2Temp,
             topP: 0.72,
             repetitionPenalty: 1.2,
-            maxNewTokens: estimateMaxNewTokens(expressiveLine || seg.sourceText.trim()),
-            // IndexTTS can aim for a length natively: ask for the line's own time, up to the next line.
+            maxNewTokens: estimateMaxNewTokens(text),
+            // IndexTTS can aim for a length natively: ask for the take's own time, up to the next line.
             ...(!useS2Pro && job.input.syncToTimeline
               ? {
                   targetDurationSec: Number(
-                    Math.min(
-                      seg.endSec - seg.startSec,
-                      (activeSegments[segIdx + 1]?.startSec ?? seg.endSec + 1) - 0.12 - seg.startSec,
-                    ).toFixed(2),
+                    Math.min(lastSeg.endSec - firstSeg.startSec, nextStart - 0.12 - firstSeg.startSec).toFixed(2),
                   ),
                 }
               : {}),
@@ -1026,13 +1046,13 @@ class VideoDubManagerCore {
             }
           },
         });
-        wavs = poolRes.wavs;
         studioLabel = poolRes.studioLabel;
 
-        // Measured, not estimated: phrases whose voice is far longer or shorter than their slot are
-        // rewritten to the length the voice really needs, and made once more.
-        if (job.input.syncToTimeline && translatedHere) {
-          const spokenSec = (wav: Buffer) => {
+        // The voice model's pace varies from take to take. A take that came out far too long (or short)
+        // for its time would need a big speed change, so it is voiced once more and the closer take kept.
+        if (job.input.syncToTimeline) {
+          const spokenSec = (wav: Buffer | undefined) => {
+            if (!wav) return 0;
             try {
               const p = parseWav(wav);
               const pcm = trimChunkSilence(p.pcmData, p.sampleRate, p.numChannels, p.bitsPerSample);
@@ -1041,62 +1061,83 @@ class VideoDubManagerCore {
               return 0;
             }
           };
-          const windowOf = (i: number) => {
-            const seg = activeSegments[i];
-            const next = activeSegments[i + 1];
-            return Math.max(0.5, (next ? next.startSec - 0.12 : seg.endSec + 1.2) - seg.startSec);
+          const spanOf = (g: number[]) => {
+            const first = activeSegments[g[0]];
+            const next = activeSegments[g[g.length - 1] + 1];
+            const end = next ? next.startSec - 0.12 : activeSegments[g[g.length - 1]].endSec + 0.3;
+            return Math.max(0.5, end - first.startSec);
           };
-          const targets = new Map<string, number>();
-          activeSegments.forEach((seg, i) => {
-            const actual = spokenSec(wavs[i]);
-            const window = windowOf(i);
-            if (actual <= 0) return;
-            const ratio = actual / window;
-            if (ratio > 1.25 || (ratio < 0.75 && window > 1.5)) {
-              const len = (seg.translatedText || "").replace(/\[[^\]]*\]|<[^>]*>/g, " ").replace(/\s+/g, " ").trim().length;
-              if (len > 0) targets.set(seg.id, Math.max(6, Math.round((len * window * (ratio > 1 ? 0.95 : 0.9)) / actual)));
-            }
+          const offBy = (k: number, wav: Buffer | undefined) => {
+            const spoken = spokenSec(wav);
+            return spoken > 0 ? spoken / spanOf(voiceGroups[k]) : 1;
+          };
+          const reroll = voiceGroups.map((_, k) => k).filter((k) => {
+            const r = offBy(k, poolRes.wavs[k]);
+            return r > 1.12 || r < 0.85;
           });
-          if (targets.size > 0) {
-            job.stageLabel = `Refitting ${targets.size} lines to their timing...`;
-            const refit = await fitLinesToTime({
-              segments: activeSegments,
-              targetLanguage: job.input.targetLanguage,
-              tone: job.input.tone,
-              targets,
+          if (reroll.length > 0) {
+            job.stageLabel = `Re-voicing ${reroll.length} take(s) that came out off-pace...`;
+            const again = await synthesizeWithIndexTtsPool({
+              tasks: reroll.map((k) => tasks[k]),
+              lang: job.input.targetLanguage,
+              speakersToRegister,
             }).catch(() => null);
-            const redo = refit
-              ? activeSegments.map((seg, i) => ({ seg, i })).filter(({ seg }) => refit.changedIds.includes(seg.id))
-              : [];
-            if (redo.length === 0) console.info(`[dub ${job.id}] refit: ${targets.size} off, none rewritten closer`);
-            if (refit && redo.length > 0) {
-              const again = await synthesizeWithIndexTtsPool({
-                tasks: redo.map(({ i }) => {
-                  const seg = refit.segments[i];
-                  const line = useS2Pro ? prepareDubLineForSynthesis(seg, job.input.tone) : prepareIndexTtsLine(seg) || seg.sourceText.trim();
-                  return { ...tasks[i], text: line, maxNewTokens: estimateMaxNewTokens(line) };
-                }),
-                lang: job.input.targetLanguage,
-                speakersToRegister,
-              }).catch(() => null);
-              let kept = 0;
-              if (again) {
-                redo.forEach(({ i }, k) => {
-                  const wav = again.wavs[k];
-                  if (!wav) return;
-                  const window = windowOf(i);
-                  // Kept only when it really is closer to the slot.
-                  if (Math.abs(spokenSec(wav) / window - 1) < Math.abs(spokenSec(wavs[i]) / window - 1)) {
-                    wavs[i] = wav;
-                    activeSegments[i] = refit.segments[i];
-                    kept += 1;
-                  }
-                });
+            let kept = 0;
+            reroll.forEach((k, n) => {
+              const wav = again?.wavs[n];
+              if (wav && Math.abs(offBy(k, wav) - 1) < Math.abs(offBy(k, poolRes.wavs[k]) - 1)) {
+                poolRes.wavs[k] = wav;
+                kept += 1;
               }
-              console.info(`[dub ${job.id}] refit: ${targets.size} off, ${redo.length} rewritten, ${again ? "re-made" : "re-make failed"}, ${kept} kept`);
-            }
+            });
+            console.info(`[dub ${job.id}] re-voiced ${reroll.length} off-pace take(s), kept ${kept} new`);
           }
         }
+
+        // Cut every take back into its phrases. Phrases whose end has no pause in the take stay together.
+        const splitSegments: DubSegment[] = [];
+        const splitWavs: Buffer[] = [];
+        const takeOf: number[] = [];
+        let joined = 0;
+        voiceGroups.forEach((g, gIdx) => {
+          const wav = poolRes.wavs[gIdx];
+          const pieces =
+            g.length > 1 && wav
+              ? splitTake(
+                  wav,
+                  g.map((i) => spokenLength(lines[i])),
+                  // Never cut where a sentence carries on into the next phrase.
+                  g.map(
+                    (i, k) =>
+                      endsClause(lines[i]) &&
+                      !(/(\.\.\.|…)["')\]]*$/.test(lines[i].trim()) && k + 1 < g.length && continuesSentence(lines[g[k + 1]])),
+                  ),
+                )
+              : [{ from: 0, to: g.length - 1, wav }];
+          for (const piece of pieces) {
+            const covered = g.slice(piece.from, piece.to + 1).map((i) => activeSegments[i]);
+            if (covered.length > 1) joined += covered.length - 1;
+            splitSegments.push(
+              covered.length === 1
+                ? covered[0]
+                : {
+                    ...covered[0],
+                    endSec: covered[covered.length - 1].endSec,
+                    sourceText: covered.map((c) => c.sourceText).join(" "),
+                    translatedText: covered.map((c) => c.translatedText).join(" "),
+                  },
+            );
+            splitWavs.push(piece.wav);
+            takeOf.push(gIdx);
+          }
+        });
+        console.info(
+          `[dub ${job.id}] voiced ${activeSegments.length} phrases in ${voiceGroups.length} takes; ${joined} phrase ends had no pause and stayed joined`,
+        );
+        groupTexts.forEach((t, k) => console.info(`[dub ${job.id}] take ${k + 1}: ${t.slice(0, 160)}`));
+        activeSegments = splitSegments;
+        wavs = splitWavs;
+        voiceGroupOf = takeOf;
       } else {
         job.stageLabel = `Synthesizing ${activeSegments.length} expressive lines via Drama 3...`;
         const dramaRes = await ttsManager.synthesizeSegmentPool({
@@ -1150,6 +1191,7 @@ class VideoDubManagerCore {
 
       const assembled = await assembleDubbedSpeechTrack({
         segments: activeSegments,
+        groupIds: voiceGroupOf ?? undefined,
         rawWavs: wavs,
         totalDurationSec: job.durationSeconds,
         syncToTimeline: job.input.syncToTimeline,
