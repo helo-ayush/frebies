@@ -291,6 +291,10 @@ export type DubSegment = {
   speakerLabel?: string;
   emotion?: string;
   emoVector?: number[];
+  audioDirection?: string;
+  audioEvents?: string[];
+  arousal?: "low" | "medium" | "high";
+  loudnessDb?: number;
 };
 
 export type DubAlignedSegment = DubSegment & {

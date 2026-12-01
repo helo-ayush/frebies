@@ -12,12 +12,13 @@ type FrameRmsProfile = {
   rms: Float32Array;
   noiseFloor: number;
   speechThreshold: number;
+  medianSpeechRms: number;
 };
 
 const FRAME_SEC = 0.02; // 20ms VAD analysis frame
-const TARGET_CLONE_SEC = 20;
-const MIN_CLONE_SEC = 14;
-const MAX_CLONE_SEC = 22.5;
+const TARGET_CLONE_SEC = 7.5;
+const MIN_CLONE_SEC = 5;
+const MAX_CLONE_SEC = 11;
 const TARGET_SAMPLE_RATE = 24_000;
 
 function computeFrameRms(pcm16: Buffer, sampleRate: number, numChannels: number): FrameRmsProfile {
@@ -45,12 +46,16 @@ function computeFrameRms(pcm16: Buffer, sampleRate: number, numChannels: number)
   const p15 = sorted[Math.floor(sorted.length * 0.15)] ?? 0.002;
   const p85 = sorted[Math.floor(sorted.length * 0.85)] ?? 0.08;
   const speechThreshold = Math.max(0.01, Math.min(p85 * 0.38, p15 * 2.8 + 0.006));
+  const voicedSorted = sorted.filter((v) => v >= speechThreshold);
+  const medianSpeechRms =
+    voicedSorted.length > 0 ? voicedSorted[Math.floor(voicedSorted.length * 0.5)] : p85 * 0.6;
 
   return {
     frameSec: FRAME_SEC,
     rms,
     noiseFloor: p15,
     speechThreshold,
+    medianSpeechRms,
   };
 }
 
@@ -207,9 +212,11 @@ export function extractVad20sCloneReference(params: {
       }
     }
 
-    // 1) Try sliding word windows of ~15s-22s on the dominant speaker with tight pause tolerance
+    // 1) Try sliding word windows centered around clean calm speech duration on the dominant speaker
     const domWords = words.filter((w) => (w.speaker ?? 0) === dominantSpeaker);
     const searchWords = domWords.length >= 4 ? domWords : words;
+    const minWindowSec = Math.min(MIN_CLONE_SEC, targetDurationSec * 0.72);
+    const maxWindowSec = Math.max(MAX_CLONE_SEC, targetDurationSec + 2.5);
     // Another person's words, sorted: a sample stops before any of them so it holds one voice only.
     const foreign = (params.others ?? (searchWords === domWords ? words.filter((w) => (w.speaker ?? 0) !== dominantSpeaker) : []))
       .map((w) => ({ start: w.start, end: w.end }))
@@ -245,9 +252,9 @@ export function extractVad20sCloneReference(params: {
         const span = cur.end - searchWords[i].start;
         if (maxGap > 1.35) break; // break on long silence/music break
         if (hitsForeign(prev.end, cur.start)) break; // someone else spoke in between
-        if (span > MAX_CLONE_SEC) break;
+        if (span > maxWindowSec) break;
 
-        if (span >= Math.min(MIN_CLONE_SEC, totalDurSec * 0.75) || j === searchWords.length - 1) {
+        if (span >= Math.min(minWindowSec, totalDurSec * 0.75) || j === searchWords.length - 1) {
           const padStart = Math.max(0, searchWords[i].start - 0.08);
           const padEnd = Math.min(totalDurSec, cur.end + 0.12);
           const dur = padEnd - padStart;
@@ -259,9 +266,14 @@ export function extractVad20sCloneReference(params: {
           const lengthCloseness = 1 - Math.min(1, Math.abs(dur - targetDurationSec) / targetDurationSec);
 
           // Slightly prefer skipping the very first 1.5s if there's an equally good segment after 2s
-          // (avoids intro stingers/greetings overlap), but never disqualifies a short video.
+          // (avoids loud/hyped intro greetings), and prefer calm median-energy windows.
           const postIntroBonus = padStart >= 1.5 || totalDurSec <= 25 ? 0.08 : 0;
           const energyOk = vad.meanRms >= profile.speechThreshold * 0.7 ? 1 : 0.25;
+          const hotExcess =
+            profile.medianSpeechRms > 0
+              ? Math.max(0, (vad.meanRms - profile.medianSpeechRms * 1.15) / profile.medianSpeechRms)
+              : 0;
+          const calmPenalty = Math.min(0.28, hotExcess * 0.25);
 
           const score =
             vad.voicedRatio * 0.34 +
@@ -269,6 +281,7 @@ export function extractVad20sCloneReference(params: {
             avgConf * 0.2 +
             lengthCloseness * 0.18 +
             postIntroBonus -
+            calmPenalty -
             vad.clipRatio * 0.4;
 
           const finalScore = score * energyOk;
@@ -336,6 +349,11 @@ export function extractVad20sCloneReference(params: {
 
       const vad = voicedRatioInRange(profile, s, e);
       const avgConf = runWords.reduce((acc, w) => acc + w.confidence, 0) / runWords.length;
+      const hotExcess =
+        profile.medianSpeechRms > 0
+          ? Math.max(0, (vad.meanRms - profile.medianSpeechRms * 1.15) / profile.medianSpeechRms)
+          : 0;
+      const calmPenalty = Math.min(0.25, hotExcess * 0.25);
       phraseRuns.push({
         startSec: s,
         endSec: e,
@@ -345,7 +363,7 @@ export function extractVad20sCloneReference(params: {
         voicedRatio: vad.voicedRatio,
         meanRms: vad.meanRms,
         avgConfidence: avgConf,
-        score: vad.voicedRatio * 0.5 + avgConf * 0.3 + Math.min(1, dur / 8) * 0.2 - vad.clipRatio * 0.4,
+        score: vad.voicedRatio * 0.5 + avgConf * 0.3 + Math.min(1, dur / 8) * 0.2 - calmPenalty - vad.clipRatio * 0.4,
       });
     }
 
@@ -497,7 +515,7 @@ export function extractMultiSpeakerCloneReferences(params: {
   dominantSpeaker: number;
   bySpeaker: Map<number, ExtractedVadReference>;
 } {
-  const { wavBuffer, words, targetDurationSec = 14, maxSpeakers = 8 } = params;
+  const { wavBuffer, words, targetDurationSec = TARGET_CLONE_SEC, maxSpeakers = 8 } = params;
   const bySpeaker = new Map<number, ExtractedVadReference>();
 
   const speakerWords = new Map<number, DeepgramWord[]>();

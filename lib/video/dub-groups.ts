@@ -13,8 +13,8 @@ const MAX_GROUP_SEC = 14;
 const HARD_GROUP_PHRASES = 6;
 const HARD_GROUP_SEC = 24;
 const MAX_JOIN_GAP_SEC = 1.0;
-/** A speaker keeps one mood at least this long; a new mood is taken only when the content changes. */
-const MIN_MOOD_HOLD_SEC = 20;
+/** Allow speaker emotion/mood cues to shift naturally phrase by phrase without locking across 20s windows. */
+const MIN_MOOD_HOLD_SEC = 0;
 
 /** Sounds and delivery cues that belong to one spot in a line; every other bracket tag is a mood. */
 const EVENT_TAGS = /^(laughs?|laughing|chuckles?|giggles?|sighs?|gasps?|whispers?|whispering|clears throat|breath|inhales?|exhales?|crying|sobs?|sobbing|shouting|shouts?|screams?|screaming|pause|coughs?|sniffs?)$/i;
@@ -96,9 +96,22 @@ export function buildGroupTexts(
   return groups.map((g) => {
     const speaker = segments[g[0]].speaker ?? 0;
     const startSec = segments[g[0]].startSec;
-    // A phrase that already ends a clause gets the voice's natural pause there. One that stops
-    // mid-sentence runs straight on: no comma is added, so the voice never breaks a sentence in two.
-    const pieces = g.map((i) => withoutMoodTags(lines[i]));
+    // Preserve mid-take emotion/acting cue transitions when mood changes between joined phrases,
+    // collapsing redundant identical mood tags while leaving non-verbal events ([sighs], [laughs]) intact.
+    let activeTakeTag = mood.get(speaker)?.tag ?? "";
+    const pieces = g.map((i, idx) => {
+      const rawLine = lines[i];
+      if (!useMoodTags) return withoutMoodTags(rawLine);
+
+      const lineMoods = moodTagsOf(rawLine);
+      const firstMood = lineMoods[0];
+      const cleaned = withoutMoodTags(rawLine);
+      if (firstMood && (idx === 0 || firstMood !== activeTakeTag)) {
+        activeTakeTag = firstMood;
+        return idx === 0 ? cleaned : `[${firstMood}] ${cleaned}`;
+      }
+      return cleaned;
+    });
     // "…have to... / ...explore." is one sentence the translation split: read it straight through.
     for (let k = 0; k < pieces.length - 1; k += 1) {
       if (/(\.\.\.|…)$/.test(pieces[k]) && continuesSentence(pieces[k + 1])) {
@@ -109,17 +122,17 @@ export function buildGroupTexts(
     const body = pieces.join(" ").replace(/\s+/g, " ").trim();
     if (!useMoodTags) return body;
 
-    // The mood most of this take's phrases asked for.
+    const firstWanted = moodTagsOf(lines[g[0]])[0];
     const counts = new Map<string, number>();
     for (const i of g) for (const t of moodTagsOf(lines[i])) counts.set(t, (counts.get(t) ?? 0) + 1);
-    const wanted = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+    const wanted = firstWanted ?? [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
     const held = mood.get(speaker);
     if (!held) {
       if (wanted) mood.set(speaker, { tag: wanted, since: startSec });
     } else if (wanted && wanted !== held.tag && startSec - held.since >= MIN_MOOD_HOLD_SEC) {
       mood.set(speaker, { tag: wanted, since: startSec });
     }
-    const tag = mood.get(speaker)?.tag;
+    const tag = wanted || mood.get(speaker)?.tag;
     return tag ? `[${tag}] ${body}` : body;
   });
 }

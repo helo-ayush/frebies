@@ -25,8 +25,9 @@ const OUTPUT_SAMPLE_RATE = 44_100;
  * is softened, and the loudest syllables are held in gently.
  */
 const SPEECH_POLISH =
-  "highpass=f=80,equalizer=f=200:t=q:w=1.0:g=-2,deesser=i=0.4:m=0.5:f=0.5," +
-  "acompressor=threshold=-22dB:ratio=2:attack=12:release=160";
+  "highpass=f=105,equalizer=f=160:t=q:w=1.2:g=-3.5,equalizer=f=240:t=q:w=1.2:g=-2.5," +
+  "deesser=i=0.45:m=0.5:f=0.5," +
+  "acompressor=threshold=-20dB:ratio=2.4:attack=15:release=180,alimiter=limit=0.82";
 /** Speech-only output: a steady, comfortable -18 LUFS with headroom, instead of maximum loudness. */
 const SPEECH_LOUDNESS = "loudnorm=I=-18:TP=-1.5:LRA=7";
 /** Short lines are slowed at most this much; below it a voice starts to drag. */
@@ -116,20 +117,24 @@ async function normalizeAndFitWav(
   }
 }
 
-/** Smooth leading/trailing 10ms fade to prevent clicks when mixing on a timeline canvas. */
+/** Smooth raised-cosine edge fades (~22ms attack, ~12ms tail) to eliminate onset speaker rattle and boundary clicks. */
 function applySoftEdgeFades(pcm16: Buffer, sampleRate: number): void {
   const totalSamples = Math.floor(pcm16.length / 2);
-  const fadeSamples = Math.min(Math.floor(sampleRate * 0.01), Math.floor(totalSamples / 4));
-  if (fadeSamples <= 1) return;
+  const fadeInSamples = Math.min(Math.floor(sampleRate * 0.022), Math.floor(totalSamples / 4));
+  const fadeOutSamples = Math.min(Math.floor(sampleRate * 0.012), Math.floor(totalSamples / 4));
 
-  for (let i = 0; i < fadeSamples; i += 1) {
-    const gainIn = i / fadeSamples;
+  for (let i = 0; i < fadeInSamples; i += 1) {
+    const t = i / fadeInSamples;
+    const gainIn = 0.5 * (1 - Math.cos(Math.PI * t));
     const inByte = i * 2;
     pcm16.writeInt16LE(Math.round(pcm16.readInt16LE(inByte) * gainIn), inByte);
-
+  }
+  for (let i = 0; i < fadeOutSamples; i += 1) {
+    const t = i / fadeOutSamples;
+    const gainOut = 0.5 * (1 - Math.cos(Math.PI * t));
     const outIdx = totalSamples - 1 - i;
     const outByte = outIdx * 2;
-    pcm16.writeInt16LE(Math.round(pcm16.readInt16LE(outByte) * gainIn), outByte);
+    pcm16.writeInt16LE(Math.round(pcm16.readInt16LE(outByte) * gainOut), outByte);
   }
 }
 
@@ -173,18 +178,17 @@ function levelSegmentSpeechRms(
   const activeRms = Math.sqrt(activeRmsSqSum / activeWinCount);
   if (activeRms < 120) return;
 
-  // About -18 dBFS of active speech, and at most +5 dB: a quiet line is lifted, not pumped,
-  // so the first syllable after a gap never lands far louder than the rest.
-  const targetActiveRms = 4000;
-  const gain = Math.max(0.55, Math.min(1.8, targetActiveRms / activeRms));
+  // Controlled active speech level (~ -19 dBFS) with smooth soft-knee limiting so onsets stay warm without speaker rattle.
+  const targetActiveRms = 3500;
+  const gain = Math.max(0.5, Math.min(1.65, targetActiveRms / activeRms));
   if (Math.abs(gain - 1) <= 0.06) return;
 
   for (let i = 0; i < totalSamples; i += 1) {
     let val = pcm16Mono.readInt16LE(i * 2) * gain;
     const abs = Math.abs(val);
-    if (abs > 28_000) {
-      const excess = abs - 28_000;
-      const limited = 28_000 + (2500 * excess) / (excess + 2500);
+    if (abs > 24_000) {
+      const excess = abs - 24_000;
+      const limited = 24_000 + (2000 * excess) / (excess + 2000);
       val = val < 0 ? -limited : limited;
     }
     pcm16Mono.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round(val))), i * 2);

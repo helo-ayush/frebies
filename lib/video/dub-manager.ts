@@ -38,6 +38,7 @@ import {
   type ExtractedVadReference,
 } from "./dub-vad";
 import { separateAudioStemsWithGpu } from "./dub-vocal-separator";
+import { annotateSegmentsWithQwenEmotion } from "./dub-qwen-emotion";
 import {
   DUB_TONES,
   INDEXTTS_SUPPORTED_LANGS,
@@ -103,28 +104,40 @@ function prepareDubLineForSynthesis(seg: DubSegment, tone: DubTone): string {
   const srcWords = estimateSourceWords(seg.sourceText || raw);
   const srcWps = srcWords / srcDur;
   const hasLeadingTag = /^\s*\[[^\]]+\]/.test(line);
+  const heardCue =
+    (seg.audioDirection && seg.audioDirection.trim()) ||
+    (seg.emotion && seg.emotion !== "neutral" ? seg.emotion.trim() : "");
 
   if (srcWords >= 2 && srcWps < 1.8) {
     if (!hasLeadingTag) {
-      line = `[calm] ${line}`;
+      line = `[${heardCue || "calm, deliberate"}] ${line}`;
     }
     if (!line.includes("...")) {
       line = line.replace(/,\s+(?=[^\s])/g, "... ");
     }
   } else if (!hasLeadingTag) {
-    let defaultTag = "[conversational]";
-    if (/\?\s*$/.test(line)) {
-      defaultTag = "[curious]";
-    } else if (/!\s*$/.test(line)) {
-      defaultTag = "[excited]";
-    } else if (line.includes("...") || line.includes("—")) {
-      defaultTag = "[calm]";
-    } else if (tone === "cheerful") {
-      defaultTag = "[cheerful]";
-    } else if (tone === "narration") {
-      defaultTag = "[calm]";
+    let defaultTag = heardCue ? `[${heardCue}]` : "[conversational]";
+    if (!heardCue) {
+      if (/\?\s*$/.test(line)) {
+        defaultTag = "[curious]";
+      } else if (/!\s*$/.test(line)) {
+        defaultTag = "[emphatic, energetic]";
+      } else if (line.includes("...") || line.includes("—")) {
+        defaultTag = "[calm]";
+      } else if (tone === "cheerful") {
+        defaultTag = "[cheerful]";
+      } else if (tone === "narration") {
+        defaultTag = "[calm, steady]";
+      }
     }
     line = `${defaultTag} ${line}`;
+  }
+
+  if (seg.audioEvents && seg.audioEvents.length > 0) {
+    const firstEv = seg.audioEvents[0].trim().toLowerCase();
+    if (firstEv && !line.toLowerCase().includes(`[${firstEv}]`)) {
+      line = `[${firstEv}] ${line}`;
+    }
   }
 
   return line.replace(/\s+/g, " ").trim();
@@ -667,8 +680,12 @@ class VideoDubManagerCore {
         }
         cleanVocalsWav24k = preparedAudio.wav24kBuffer;
 
-        const needVocals = workingSegments.length === 0 || wantsAuto;
         const needInstrumental = job.input.keepBackground;
+        // Skip GPU vocal separation completely when user switched "Retain background audio" OFF (vocals-only fast path).
+        const needVocals = job.input.keepBackground && (workingSegments.length === 0 || wantsAuto);
+        if (!job.input.keepBackground) {
+          console.info(`[dub ${job.id}] keepBackground=false: skipping BS-RoFormer GPU vocal separation (vocals-only fast path).`);
+        }
         const group = job.groupId ? (this.groups.get(job.groupId) ?? null) : null;
         const sharedStems = group?.stems ?? null;
 
@@ -806,7 +823,7 @@ class VideoDubManagerCore {
             const multi = extractMultiSpeakerCloneReferences({
               wavBuffer: cleanVocalsWav24k || preparedAudio.wav24kBuffer,
               words: dg.words,
-              targetDurationSec: 14,
+              targetDurationSec: 7.5,
               maxSpeakers: 8,
             });
             multiSpeakerRefs = multi.bySpeaker;
@@ -819,7 +836,7 @@ class VideoDubManagerCore {
                 name:
                   spkCount > 1
                     ? `${baseStem} (${spkCount} speakers VAD)`
-                    : `${baseStem} (14s VAD)`,
+                    : `${baseStem} (7.5s VAD)`,
                 audioBase64: vadRef.audioBase64,
                 text: vadRef.info.text,
               };
@@ -849,14 +866,35 @@ class VideoDubManagerCore {
         job.status = "translating";
         job.progress = Math.max(job.progress, 33);
         const stopTranslating = creepProgress(job, 33, 45, Math.max(5_000, job.durationSeconds * 80));
-        job.stageLabel = `Translating each phrase into ${getDubLanguageLabel(job.input.targetLanguage)}...`;
 
-        // Short phrases cut at the speaker's own pauses, each translated to fit its own time.
+        // Short phrases cut at the speaker's own pauses, listen for authentic emotion via Qwen2.5-Omni-7B,
+        // then translate to fit each phrase's own time.
+        let phraseSegments = phrasesFromWords(
+          dg.words,
+          findSpeechPauses(cleanVocalsWav24k || preparedAudio?.wav24kBuffer || Buffer.alloc(0), 0.15),
+        );
+        const vocalForEmotion = cleanVocalsWav24k || preparedAudio?.wav24kBuffer;
+        if (vocalForEmotion && !job.input.skipTranslation) {
+          job.stageLabel = "Listening to original emotion & delivery via Qwen2.5-Omni-7B...";
+          const qwenRes = await annotateSegmentsWithQwenEmotion({
+            cleanVocalWavBuffer: vocalForEmotion,
+            segments: phraseSegments,
+            languageHint: dg.detectedLanguage || job.input.sourceLanguage,
+            onProgress: (detail) => {
+              job.stageLabel = detail;
+            },
+          });
+          if (qwenRes.usedQwen) {
+            phraseSegments = qwenRes.segments;
+            console.info(
+              `[dub ${job.id}] Qwen2.5-Omni-7B directed ${phraseSegments.length} segments across ${qwenRes.chunksProcessed} window(s).`,
+            );
+          }
+        }
+
+        job.stageLabel = `Translating each phrase into ${getDubLanguageLabel(job.input.targetLanguage)}...`;
         const chunked = await translateDubSegments({
-          segments: phrasesFromWords(
-            dg.words,
-            findSpeechPauses(cleanVocalsWav24k || preparedAudio?.wav24kBuffer || Buffer.alloc(0), 0.15),
-          ),
+          segments: phraseSegments,
           sourceLanguage: dg.detectedLanguage || job.input.sourceLanguage,
           targetLanguage: job.input.targetLanguage,
           tone: job.input.tone,
@@ -874,7 +912,7 @@ class VideoDubManagerCore {
         job.modelUsed = chunked.modelUsed;
         job.detectedLanguage = chunked.detectedLanguage || dg.detectedLanguage;
       } else {
-        // Pre-chunked segments provided: batch-translate any untranslated lines via OpenRouter
+        // Pre-chunked segments provided: extract Qwen audio emotion if vocals are available, then translate
         const needsTranslate =
           !job.input.skipTranslation &&
           workingSegments.some((s) => s.sourceText.trim() && !s.translatedText.trim());
@@ -882,6 +920,21 @@ class VideoDubManagerCore {
         if (needsTranslate) {
           job.status = "translating";
           job.progress = Math.max(job.progress, 33);
+          const vocalForEmotion = cleanVocalsWav24k || preparedAudio?.wav24kBuffer;
+          if (vocalForEmotion && !workingSegments.some((s) => Boolean(s.audioDirection))) {
+            job.stageLabel = "Listening to original emotion & delivery via Qwen2.5-Omni-7B...";
+            const qwenRes = await annotateSegmentsWithQwenEmotion({
+              cleanVocalWavBuffer: vocalForEmotion,
+              segments: workingSegments,
+              languageHint: job.input.sourceLanguage,
+              onProgress: (detail) => {
+                job.stageLabel = detail;
+              },
+            });
+            if (qwenRes.usedQwen) {
+              workingSegments = qwenRes.segments;
+            }
+          }
           job.stageLabel = `Batch-translating ${workingSegments.length} lines...`;
           const translated = await translateDubSegments({
             segments: workingSegments,
@@ -960,7 +1013,7 @@ class VideoDubManagerCore {
             confidence: 0.9,
             speaker: s.speaker ?? 0,
           })),
-          targetDurationSec: 14,
+          targetDurationSec: 7.5,
           maxSpeakers: 8,
         });
         if (multi.bySpeaker.size > 0) {
@@ -990,7 +1043,7 @@ class VideoDubManagerCore {
       if (useCustom && !customVoiceToUse?.audioBase64 && preparedAudio) {
         const vadFallback = extractVad20sCloneReference({
           wavBuffer: cleanVocalsWav24k || preparedAudio.wav24kBuffer,
-          targetDurationSec: dubEngine === "s2pro" || dubEngine === "indextts" ? 14 : 20,
+          targetDurationSec: dubEngine === "s2pro" || dubEngine === "indextts" ? 7.5 : 20,
         });
         if (vadFallback) {
           customVoiceToUse = {
@@ -1127,8 +1180,16 @@ class VideoDubManagerCore {
           spkRefTextById.set(fallbackSpeakerId, fallbackSpeakerText);
         }
 
+        const highArousalCount = activeSegments.filter((s) => s.arousal === "high").length;
+        const lowArousalCount = activeSegments.filter((s) => s.arousal === "low").length;
         const s2Temp =
-          toneMeta.ttsStyle === "narration" ? 0.65 : toneMeta.ttsStyle === "cheerful" ? 0.78 : 0.72;
+          toneMeta.ttsStyle === "narration"
+            ? 0.65
+            : toneMeta.ttsStyle === "cheerful" || highArousalCount > activeSegments.length * 0.45
+              ? 0.78
+              : lowArousalCount > activeSegments.length * 0.45
+                ? 0.67
+                : 0.72;
 
         // Phrases are voiced a few at a time, in one take each, so pace, timbre and mood carry through;
         // each take is then cut at its own pauses so every phrase still starts on its original time.
@@ -1299,7 +1360,14 @@ class VideoDubManagerCore {
           preferredStudio: job.input.preferredStudio,
           style: toneMeta.ttsStyle,
           temperature:
-            toneMeta.ttsStyle === "narration" ? 0.68 : toneMeta.ttsStyle === "cheerful" ? 0.84 : 0.78,
+            toneMeta.ttsStyle === "narration"
+              ? 0.68
+              : toneMeta.ttsStyle === "cheerful" ||
+                  activeSegments.filter((s) => s.arousal === "high").length > activeSegments.length * 0.45
+                ? 0.82
+                : activeSegments.filter((s) => s.arousal === "low").length > activeSegments.length * 0.45
+                  ? 0.69
+                  : 0.75,
           topP: 0.84,
           onWaiting: (bootingLabel, phase) => {
             job.status = "waiting_for_server";
