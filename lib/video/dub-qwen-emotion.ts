@@ -230,7 +230,11 @@ export async function annotateSegmentsWithQwenEmotion(params: {
         if (typeof dir.emotion === "string" && dir.emotion.trim()) {
           seg.emotion = dir.emotion.trim();
         }
-        if (typeof dir.direction === "string" && dir.direction.trim()) {
+        if (
+          typeof dir.direction === "string" &&
+          dir.direction.trim() &&
+          !/^(none|null|n\/a|na|nil|unknown|default|normal|-|\.+)$/i.test(dir.direction.trim())
+        ) {
           seg.audioDirection = dir.direction.trim();
         }
         if (Array.isArray(dir.events) && dir.events.length > 0) {
