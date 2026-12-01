@@ -601,12 +601,14 @@ function computeSegmentCadence(sourceText: string, durationSec: number, baseCps:
 }
 
 const DRAMA3_TAG_PROMPT = [
-  "Fish Audio Drama 3 native expression & pacing cues (weave richly into almost EVERY segment — 90%+ of lines):",
-  "- Leading delivery / emotion tags (use ONLY native square-bracket tags at phrase/clause starts): [calm], [conversational], [excited], [cheerful], [serious], [confident], [empathetic], [curious], [surprised], [sad], [whispers], [hesitant]",
-  "- Expressive human reactions & natural breaths (place where emotion shifts): [sighs], [laughs], [chuckling], [gasp]",
-  "- SLOW-PACED DELIVERY RULE: When a speaker or chunk is slow (`slow_deliberate` or `relaxed_measured`, wide timestamps between words), START translatedText with a deliberate/measured tag like [calm], [sighs], [hesitant], [empathetic], or [whispers], keep the wording spare so it doesn't rush, and insert `...` or ` — ` between clauses so the voice actor pauses and speaks slowly.",
-  "- ENERGETIC / FAST DELIVERY RULE: When a speaker or chunk is rapid (`fast_energetic`) or emphatic, use [excited], [cheerful], [confident], or [surprised] with natural expressive punctuation (`!`, `?`).",
-  "- Rules: NEVER use angle-bracket XML tags like `<slow>`, `<fast>`, or `<emphasis>` (square-bracket cues + `...` / `—` work natively in Drama 3). Do NOT pad words with filler or invent ungrounded translator notes.",
+  "Fish Audio Drama 3 natural-language stage direction rules (weave authentic emotion into almost every line):",
+  "- Each line may include heard vocal cues from listening to the original voice (`heardEmotion`, `heardDirection`, `heardArousal`, `heardEvents`, `loudnessDb`). TRUST what was actually heard in the original audio!",
+  "- Place natural-language square-bracket stage directions BEFORE the emotional phrase, mirroring the real voice acting:",
+  "  * Examples: [calm, steady, matter-of-fact], [tense, urgent, raised voice], [frustrated, sharp, clipped], [soft, worried, hesitating], [warm, earnest, sincere], [serious, solemn], [sad, heavy voice], [dryly amused], [excited, fast, breathless], [whispering, secretive], [disbelieving, sharp].",
+  "  * If `heardEvents` lists sounds heard in that line (`laughs`, `chuckles`, `sighs`, `gasps`, `whispers`, `clears throat`, `inhales`, `exhales`, `sobs`, `shouts`), weave matching cues like [sighs] or [chuckles] naturally where they occur.",
+  "- ANTI-HAPPY BIAS RULE: NEVER invent [happy] or [cheerful] unless the speaker and `heardEmotion`/`heardDirection` are genuinely upbeat or joyful! Informative, serious, tense, worried, or neutral speech MUST NOT sound artificially cheerful.",
+  "- SLOW/SOFT PACING RULE: When `pacingStyle` is slow (`slow_deliberate` or `relaxed_measured`) or `heardArousal` is `low`, keep wording concise and insert `...` or ` — ` between clauses so the actor pauses and speaks deliberately. For `high` arousal or `fast_energetic`, use direct punchy phrasing with expressive `!` / `?`.",
+  "- NEVER use angle-bracket XML tags like `<slow>`, `<fast>`, or `<emphasis>`. Keep all spoken words strictly in the target language (bracketed cues remain concise English stage directions).",
 ].join("\n");
 
 const INDEXTTS_TAGFREE_PROMPT = [
@@ -942,7 +944,9 @@ async function translateBatch(
     "- Each segment provides its own measured `segCps`, `pacingStyle`, `recommendedPacingTags`, and character budget (`minChars`, `targetChars`, `maxChars`).",
     useIndexTts
       ? "- Respect `pacingStyle`: for `slow_deliberate` or `relaxed_measured` lines, keep wording concise (~70%–85% of budget) and use `...` / `—` pauses, and return clean prose WITHOUT brackets."
-      : "- Respect `pacingStyle`: for `slow_deliberate` or `relaxed_measured` lines, start with a measured tag from `recommendedPacingTags` (such as [calm], [sighs], [hesitant], or [empathetic]) and include natural `...` / `—` pauses so the delivery slows down cleanly.",
+      : "- When `heardDirection`, `heardEmotion`, or `heardEvents` exist on a segment, translate those acoustic cues directly into an accurate [stage direction] bracket cue (e.g. [tense, urgent], [calm, serious], [soft, worried]) and matching emotional word choice in " +
+        targetLabel +
+        ". Respect `pacingStyle` and `heardArousal` for pauses (`...`, `—`) vs emphasis!",
     "- Keep each line within `minChars..maxChars` (never exceed `maxChars`, and never pad with filler bloat) so the voice speaks comfortably near 1.0x speed.",
     "- Preserve numbers, proper nouns, and conversational flow.",
     "- Never output translator notes or markdown outside the JSON object.",
@@ -974,6 +978,11 @@ async function translateBatch(
         segCps: segCadence.segCps,
         pacingStyle: segCadence.pacingStyle,
         ...(useIndexTts ? {} : { recommendedPacingTags: segCadence.recommendedPacingTags }),
+        ...(seg.emotion ? { heardEmotion: seg.emotion } : {}),
+        ...(seg.audioDirection ? { heardDirection: seg.audioDirection } : {}),
+        ...(seg.arousal ? { heardArousal: seg.arousal } : {}),
+        ...(seg.audioEvents && seg.audioEvents.length > 0 ? { heardEvents: seg.audioEvents } : {}),
+        ...(typeof seg.loudnessDb === "number" ? { loudnessDb: seg.loudnessDb } : {}),
         minChars: Math.max(6, Math.round(targetChars * 0.72)),
         targetChars,
         maxChars,

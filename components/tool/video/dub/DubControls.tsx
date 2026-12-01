@@ -284,21 +284,24 @@ export function DubControls({
         />
       </Step>
 
+      <div className="border-t border-[#e5e7eb] pt-4">
+        <PaidToggle
+          title="Retain background audio"
+          description="Keep music and SFX behind the voice. Turn OFF for vocals-only audio to skip background removal and dub faster."
+          checked={settings.keepBackground}
+          onChange={(checked) => onChange({ keepBackground: checked })}
+        />
+      </div>
+
       <div className="-mx-4 sm:-mx-5">
         <div className="px-4 sm:px-5">
           <RailSection
             icon={SlidersHorizontal}
             title="More options"
-            aside={settings.keepBackground ? "Background kept" : "Voice only"}
+            aside={settings.keepBackground ? "Background kept" : "Vocals only (fast)"}
             defaultOpen={false}
           >
             <div className="space-y-4">
-              <PaidToggle
-                title="Keep background sound"
-                description="Music and room sound stay under the new voice."
-                checked={settings.keepBackground}
-                onChange={(checked) => onChange({ keepBackground: checked })}
-              />
               {settings.keepBackground ? (
                 <PaidSlider
                   label="Background level"
