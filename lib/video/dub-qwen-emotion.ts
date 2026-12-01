@@ -10,7 +10,7 @@ const MAX_WINDOW_SEC = 28;
 const MAX_SEGMENTS_PER_WINDOW = 14;
 const WINDOW_PAD_SEC = 0.25;
 const HEALTH_TIMEOUT_MS = 6_000;
-const CHUNK_TIMEOUT_MS = 45_000;
+const CHUNK_TIMEOUT_MS = 75_000;
 
 type QwenHealthState = {
   status?: string;
