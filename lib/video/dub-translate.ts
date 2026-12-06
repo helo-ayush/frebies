@@ -22,14 +22,109 @@ const SEGMENT_BATCH_SIZE = 90;
 const THINKING_TOKENS = 6_000;
 const TRIP_LLM_MAX_WORDS = 1400;
 
+/** What the video is about and how its recurring names and terms read in one language. */
+export type DubGlossary = {
+  theme: string;
+  terms: Array<{ source: string; target: string }>;
+};
+
+/** One glossary for a whole run: the theme, and each term's wording in every language of the run. */
+export type DubRunGlossary = {
+  theme: string;
+  terms: Array<{ source: string; targets: Partial<Record<DubTargetLanguageCode, string>> }>;
+};
+
 export type TranslateDubInput = {
   segments: DubSegment[];
   sourceLanguage: DubLanguageCode | string;
   targetLanguage: DubTargetLanguageCode;
   tone: DubTone;
   engine?: DubTtsEngine;
+  /** Read once for the whole video, so every batch names things the same way. */
+  glossary?: DubGlossary | null;
   onTripProgress?: (tripIndex: number, totalTrips: number, label: string) => void;
 };
+
+const GLOSSARY_TRANSCRIPT_CHARS = 14_000;
+const GLOSSARY_MAX_TERMS = 30;
+
+/**
+ * Reads the whole transcript once and writes down what the video is about and the names and terms that
+ * must read the same every time they come up, in every language of the run. Translation batches only
+ * see a window of lines, so without this a name or a technical term can change from one batch to the next.
+ */
+export async function buildDubGlossary(input: {
+  sourceTexts: string[];
+  sourceLanguage: DubLanguageCode | string;
+  targetLanguages: DubTargetLanguageCode[];
+}): Promise<DubRunGlossary | null> {
+  const transcript = input.sourceTexts
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, GLOSSARY_TRANSCRIPT_CHARS);
+  if (transcript.length < 40 || input.targetLanguages.length === 0) return null;
+  const languages = input.targetLanguages.map((code) => ({ code, language: getDubLanguageLabel(code) }));
+  const sourceLabel =
+    input.sourceLanguage === "auto" ? "the language(s) spoken in it" : getDubLanguageLabel(input.sourceLanguage);
+
+  const system = [
+    `You prepare a dubbing glossary. Read the transcript (spoken in ${sourceLabel}) as a whole.`,
+    "1. theme: one or two sentences on what the video is about, who is speaking to whom, and its register (casual, formal, technical, playful...).",
+    `2. terms: up to ${GLOSSARY_MAX_TERMS} names and terms that must be translated the same way every time they come up: people, places, brands, products, titles, technical terms, coined words, catchphrases. Skip ordinary words.`,
+    "For each term give the exact wording to use in every target language: keep names as they are, written in the target language's own script when it uses another script; use the established local term when there is one.",
+    'Respond ONLY with JSON: {"theme":"...","terms":[{"source":"...","targets":{"<code>":"..."}}]} with one entry in targets for every code given.',
+  ].join("\n");
+  const payload = { targetLanguages: languages, transcript };
+
+  try {
+    const { content } = await callDubLlmWithCascade(system, JSON.stringify(payload), 4096);
+    const parsed = extractJsonObject(content);
+    const theme = typeof parsed.theme === "string" ? parsed.theme.trim().slice(0, 400) : "";
+    const terms: DubRunGlossary["terms"] = [];
+    const inScript = (code: DubTargetLanguageCode, text: string) =>
+      scriptGuard(code)(JSON.stringify({ segments: [{ translatedText: text }] }));
+    for (const row of Array.isArray(parsed.terms) ? parsed.terms : []) {
+      const item = row as { source?: unknown; targets?: unknown };
+      if (typeof item.source !== "string" || !item.source.trim() || !item.targets || typeof item.targets !== "object") continue;
+      const targets: Partial<Record<DubTargetLanguageCode, string>> = {};
+      for (const { code } of languages) {
+        const value = (item.targets as Record<string, unknown>)[code];
+        // A term written in the wrong script would teach every batch the wrong thing: leave it out.
+        if (typeof value === "string" && value.trim() && inScript(code, value)) targets[code] = value.trim();
+      }
+      if (Object.keys(targets).length > 0) terms.push({ source: item.source.trim(), targets });
+      if (terms.length >= GLOSSARY_MAX_TERMS) break;
+    }
+    if (!theme && terms.length === 0) return null;
+    return { theme, terms };
+  } catch {
+    // Translation still works without it, batch by batch.
+    return null;
+  }
+}
+
+/** The part of a run's glossary for one language. */
+export function glossaryFor(run: DubRunGlossary | null | undefined, code: DubTargetLanguageCode): DubGlossary | null {
+  if (!run) return null;
+  const terms = run.terms
+    .filter((t) => t.targets[code])
+    .map((t) => ({ source: t.source, target: t.targets[code]! }));
+  if (!run.theme && terms.length === 0) return null;
+  return { theme: run.theme, terms };
+}
+
+/** Prompt line and payload fields that carry the glossary into a translation or rewrite call. */
+function glossaryRule(glossary: DubGlossary | null | undefined): string | null {
+  if (!glossary || glossary.terms.length === 0) return glossary?.theme ? "`videoTopic` says what the whole video is about: keep its register." : null;
+  return "`videoTopic` says what the whole video is about: keep its register. Wherever a `fixedTerms` source term appears, write exactly its `target` wording, every time.";
+}
+
+function glossaryPayload(glossary: DubGlossary | null | undefined): Record<string, unknown> {
+  if (!glossary) return {};
+  const lines = glossary.terms.length > 0 ? { fixedTerms: glossary.terms } : {};
+  return { ...(glossary.theme ? { videoTopic: glossary.theme } : {}), ...lines };
+}
 
 export type ChunkAndTranslateInput = {
   words: DeepgramWord[];
@@ -949,6 +1044,7 @@ async function translateBatch(
         ". Respect `pacingStyle` and `heardArousal` for pauses (`...`, `—`) vs emphasis!",
     "- Keep each line within `minChars..maxChars` (never exceed `maxChars`, and never pad with filler bloat) so the voice speaks comfortably near 1.0x speed.",
     "- Preserve numbers, proper nouns, and conversational flow.",
+    ...(glossaryRule(input.glossary) ? [`- ${glossaryRule(input.glossary)}`] : []),
     "- Never output translator notes or markdown outside the JSON object.",
     useIndexTts
       ? 'Respond ONLY as valid JSON: {"detectedLanguage":"<language name>","segments":[{"id":"...","translatedText":"...","emotion":"calm","intensity":0.55}]}'
@@ -963,6 +1059,7 @@ async function translateBatch(
     })),
     targetLanguage: targetLabel,
     translateEveryLineInto: targetLabel,
+    ...glossaryPayload(input.glossary),
     baselineCharsPerSec: cps,
     segments: batch.map((seg) => {
       const durationSec = Math.max(0.6, Number((seg.endSec - seg.startSec).toFixed(2)));
@@ -1120,6 +1217,7 @@ export async function fitLinesToTime(input: {
   tone: DubTone;
   /** Exact character targets by line id, from measured voice lengths. Only these lines are rewritten. */
   targets?: Map<string, number>;
+  glossary?: DubGlossary | null;
 }): Promise<{ segments: DubSegment[]; changed: number; changedIds: string[] }> {
   const cps = voiceCharsPerSecond(input.targetLanguage);
   const out = input.segments.map((s) => ({ ...s }));
@@ -1146,6 +1244,7 @@ export async function fitLinesToTime(input: {
     "Too short: say the same thing a little more fully and naturally, never invent new content.",
     "Keep the speaker's tone and any [bracketed] delivery cues at the same places. Write natural spoken language.",
     `Every rewritten line must be entirely in ${label}; never switch any part of it to another language.`,
+    ...(glossaryRule(input.glossary) ? [glossaryRule(input.glossary)!] : []),
     'Respond ONLY with JSON: {"segments":[{"id":"...","translatedText":"..."}]}',
   ].join("\n");
 
@@ -1155,6 +1254,7 @@ export async function fitLinesToTime(input: {
     const payload = {
       targetLanguage: label,
       tone: input.tone,
+      ...glossaryPayload(input.glossary),
       lines: batch.map(({ i, fits }) => ({
         id: out[i].id,
         sourceText: out[i].sourceText,

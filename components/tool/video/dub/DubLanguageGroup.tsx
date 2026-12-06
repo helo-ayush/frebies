@@ -1,18 +1,32 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, Download, Film, Languages, Loader2, RefreshCw, Trash2 } from "lucide-react";
+import { ChevronDown, Download, Film, Languages, Loader2, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { AudioPlayer } from "@/components/tool/audio/AudioPlayer";
 import { formatBytes, formatTime } from "@/components/tool/audio/format";
 import { GenerationExpiryBadge } from "@/components/tool/GenerationRetentionBadge";
 import { JobBar, HistoryButton, HistoryRow, HistoryThumb } from "@/components/tool/kit/History";
-import { ToolIcon, ToolText } from "@/components/tool/kit";
+import { Note, ToolIcon, ToolText } from "@/components/tool/kit";
 import { getDubLanguageLabel, type DubJobSnapshot } from "@/lib/video/dub-types";
 
 const RUNNING = new Set(["queued", "separating", "waiting_for_server", "transcribing", "translating", "synthesizing", "mixing"]);
 
 export function isDubRunning(job: DubJobSnapshot): boolean {
   return RUNNING.has(job.status);
+}
+
+/** Shows that changed lines are being voiced, or why the last change failed. */
+export function LineEditState({ job }: { job: DubJobSnapshot }) {
+  if (job.editing) {
+    return (
+      <p role="status" className="flex items-center gap-2 text-[13px] text-ink">
+        <Loader2 size={14} className="animate-spin text-accent-deep" aria-hidden />
+        {job.stageLabel}
+      </p>
+    );
+  }
+  if (job.lastEditError) return <Note tone="error">{job.lastEditError}</Note>;
+  return null;
 }
 
 /** The dubs of one multi-language run, in the order their languages were picked. */
@@ -79,6 +93,7 @@ export function DubLanguageGroupRow({
   onAddAllToVideo,
   onDelete,
   onDownloadText,
+  onEditLines,
 }: {
   jobs: DubJobSnapshot[];
   active: boolean;
@@ -90,6 +105,7 @@ export function DubLanguageGroupRow({
   onAddAllToVideo: (jobs: DubJobSnapshot[]) => void;
   onDelete: (jobs: DubJobSnapshot[]) => void;
   onDownloadText: (content: string, fileName: string) => void;
+  onEditLines: (job: DubJobSnapshot) => void;
 }) {
   const [zipping, setZipping] = useState<string | null>(null);
   const [zipError, setZipError] = useState<string | null>(null);
@@ -247,10 +263,16 @@ export function DubLanguageGroupRow({
                     compact
                     tone="light"
                   />
+                  <LineEditState job={job} />
                   <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
                     {canPlayWithVideo ? (
                       <ToolText onClick={() => onPlayWithVideo(job)} icon={<RefreshCw size={14} aria-hidden />}>
                         Play with the video
+                      </ToolText>
+                    ) : null}
+                    {job.editable ? (
+                      <ToolText onClick={() => onEditLines(job)} disabled={job.editing} icon={<Pencil size={14} aria-hidden />}>
+                        Edit lines
                       </ToolText>
                     ) : null}
                     {job.srtText ? <span className="ml-1">Subtitles</span> : null}

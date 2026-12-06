@@ -364,6 +364,14 @@ export type DubJobSnapshot = {
   groupId: string | null;
   /** This language's place in its group, in the order it was picked. */
   groupOrder: number;
+  /** The dub kept what it needs for single lines to be changed and voiced again. */
+  editable: boolean;
+  /** Lines are being voiced again right now (the dub itself stays playable). */
+  editing: boolean;
+  /** Goes up each time edited lines are voiced in, so players load the new audio. */
+  revision: number;
+  /** Why the last line edit did not go through, if it did not. */
+  lastEditError: string | null;
   status: DubJobStatus;
   progress: number;
   stageLabel: string;

@@ -623,6 +623,31 @@ export function sliceSegmentEmotionAudio(
 }
 
 /**
+ * A voice reference that carries one line's delivery: the speaker's usual clip, a short pause, then the
+ * original audio of that line. The voice model keeps the speaker's sound from the first part and takes
+ * the pace, energy and mood from the part right before it speaks, which is this line's own.
+ */
+export function joinReferenceClips(baseWav: Buffer, lineWavBase64: string): string | null {
+  try {
+    const base = parseWav(baseWav);
+    const line = parseWav(Buffer.from(lineWavBase64, "base64"));
+    if (
+      base.bitsPerSample !== 16 ||
+      line.bitsPerSample !== 16 ||
+      base.numChannels !== 1 ||
+      line.numChannels !== 1 ||
+      base.sampleRate !== line.sampleRate
+    ) {
+      return null;
+    }
+    const gap = Buffer.alloc(Math.round(base.sampleRate * 0.35) * 2);
+    return buildWav(Buffer.concat([base.pcmData, gap, line.pcmData]), base.sampleRate, 1, 16, 1).toString("base64");
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Where the speaker really pauses, measured on the voice track: stretches of at least `minPauseSec`
  * below the speech threshold. Used to cut phrases when the transcript's word times run back to back.
  */

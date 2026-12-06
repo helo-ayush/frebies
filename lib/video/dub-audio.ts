@@ -427,6 +427,106 @@ function boostInstrumentalPresence(wavBuffer: Buffer, isInstrumentalStem?: boole
 }
 
 /**
+ * The background bed with the untouched original audio wherever nobody speaks. The separated music only
+ * fills in under speech, where the voice must go, so separation's watery artifacts can only ever sit under
+ * the dub's own voice, and every pause, cut and sound effect between lines is the original itself.
+ * "Nobody speaks" means: outside every transcribed line (with a margin) and quiet on the separated voice
+ * track, so a laugh or a shout the transcript missed never comes back in the original language.
+ */
+export function keepOriginalBetweenLines(params: {
+  background: Buffer;
+  original: Buffer;
+  vocals: Buffer;
+  segments: Array<{ startSec: number; endSec: number }>;
+}): { wav: Buffer; originalSec: number } | null {
+  let bg: ReturnType<typeof parseWav>;
+  let orig: ReturnType<typeof parseWav>;
+  let voc: ReturnType<typeof parseWav>;
+  try {
+    bg = parseWav(params.background);
+    orig = parseWav(params.original);
+    voc = parseWav(params.vocals);
+  } catch {
+    return null;
+  }
+  if (
+    bg.bitsPerSample !== 16 ||
+    orig.bitsPerSample !== 16 ||
+    voc.bitsPerSample !== 16 ||
+    bg.sampleRate !== orig.sampleRate ||
+    bg.numChannels !== orig.numChannels
+  ) {
+    return null;
+  }
+  const rate = bg.sampleRate;
+  const ch = Math.max(1, bg.numChannels);
+  const bgFrames = Math.floor(bg.pcmData.length / (2 * ch));
+  const origFrames = Math.floor(orig.pcmData.length / (2 * ch));
+  // The two must line up sample for sample; a bed that came back a different length cannot be trusted to.
+  if (Math.abs(bgFrames - origFrames) > rate * 0.1) return null;
+  const frames = Math.min(bgFrames, origFrames);
+
+  // How loud the separated voice is, every 20 ms.
+  const FRAME = 0.02;
+  const vCh = Math.max(1, voc.numChannels);
+  const vFrames = Math.floor(voc.pcmData.length / (2 * vCh));
+  const step = Math.max(1, Math.round(voc.sampleRate * FRAME));
+  const count = Math.ceil(frames / rate / FRAME);
+  const rms = new Float32Array(count);
+  for (let f = 0; f < count; f += 1) {
+    const from = f * step;
+    const to = Math.min(vFrames, from + step);
+    let sum = 0;
+    let n = 0;
+    for (let i = from; i < to; i += 2) {
+      const v = voc.pcmData.readInt16LE(i * vCh * 2);
+      sum += v * v;
+      n += 1;
+    }
+    rms[f] = n > 0 ? Math.sqrt(sum / n) : 0;
+  }
+  const sorted = Array.from(rms).sort((a, b) => a - b);
+  const loud = sorted[Math.floor(sorted.length * 0.95)] || 0;
+  const quiet = Math.max(150, loud * 0.04);
+
+  const allowed = new Uint8Array(count);
+  for (let f = 0; f < count; f += 1) allowed[f] = rms[f] < quiet ? 1 : 0;
+  for (const seg of params.segments) {
+    const a = Math.max(0, Math.floor((seg.startSec - 0.3) / FRAME));
+    const b = Math.min(count, Math.ceil((seg.endSec + 0.3) / FRAME));
+    for (let f = a; f < b; f += 1) allowed[f] = 0;
+  }
+
+  const out = Buffer.from(bg.pcmData.subarray(0, frames * 2 * ch));
+  const fade = Math.round(rate * 0.08);
+  let originalSec = 0;
+  let runStart = -1;
+  for (let f = 0; f <= count; f += 1) {
+    const ok = f < count && allowed[f] === 1;
+    if (ok && runStart < 0) runStart = f;
+    if (ok || runStart < 0) continue;
+    // A stretch of at least 0.6 s with nobody speaking: the original goes there, faded in and out.
+    if ((f - runStart) * FRAME >= 0.6) {
+      const a = Math.round((runStart * FRAME + 0.05) * rate);
+      const b = Math.min(frames, Math.round((f * FRAME - 0.05) * rate));
+      const len = b - a;
+      const edge = Math.min(fade, Math.floor(len / 2));
+      for (let i = a; i < b; i += 1) {
+        const w = Math.min(1, (i - a) / edge, (b - 1 - i) / edge);
+        for (let c = 0; c < ch; c += 1) {
+          const at = (i * ch + c) * 2;
+          const mixed = (1 - w) * bg.pcmData.readInt16LE(at) + w * orig.pcmData.readInt16LE(at);
+          out.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(mixed))), at);
+        }
+      }
+      originalSec += len / rate;
+    }
+    runStart = -1;
+  }
+  return { wav: buildWav(out, rate, ch, 16, bg.audioFormat), originalSec };
+}
+
+/**
  * Mix optional original audio bed ducked underneath active speech windows into a single stereo MP3 via ffmpeg.
  */
 async function mixSpeechAndBackgroundToMp3(params: {
@@ -546,6 +646,8 @@ export async function assembleDubbedSpeechTrack(options: {
   isInstrumentalStem?: boolean;
   /** The take each segment's audio was cut from: segments of one take share one speed. */
   groupIds?: number[];
+  /** Hands over the voice-only track (44.1 kHz mono WAV on disk) before it is mixed, to keep for editing. */
+  onSpeechTrack?: (speechWavPath: string) => Promise<void>;
 }): Promise<{
   mp3Buffer: Buffer;
   mimeType: "audio/mpeg" | "audio/wav";
@@ -772,6 +874,7 @@ export async function assembleDubbedSpeechTrack(options: {
         const inPath = path.join(shortDir, "speech.wav");
         const outPath = path.join(shortDir, "dubbed.mp3");
         await fsp.writeFile(inPath, wavBuffer);
+        await options.onSpeechTrack?.(inPath).catch(() => {});
         await encodeSpeechMp3(ffmpeg, inPath, outPath, options.title, options.voiceLabel);
         return {
           mp3Buffer: await fsp.readFile(outPath),
@@ -851,6 +954,8 @@ export async function assembleDubbedSpeechTrack(options: {
     } finally {
       await fh.close();
     }
+
+    await options.onSpeechTrack?.(speechWavPath).catch(() => {});
 
     const loudest = Math.max(...Array.from(bucketRaw), 0.001);
     const peaks = Array.from(bucketRaw).map((v) =>
@@ -935,4 +1040,104 @@ async function encodeSpeechMp3(
     `comment=Voice: ${voiceLabel}`,
     outMp3Path,
   ]);
+}
+
+/**
+ * One edited line, ready to drop into the voice track: trimmed, at the track's rate, sped up only as
+ * much as its place needs (never past the usual 1.3×) or slowed a touch to fill the original line's
+ * time, levelled like every other line and with soft edges.
+ */
+export async function fitEditedLine(
+  rawWav: Buffer,
+  opts: { windowSec: number; slotSec: number },
+): Promise<{ pcm16Mono: Buffer; durationSec: number; speed: number }> {
+  const parsed = parseWav(rawWav);
+  const cleaned = trimChunkSilence(parsed.pcmData, parsed.sampleRate, parsed.numChannels, parsed.bitsPerSample);
+  const spokenSec = cleaned.length / ((parsed.bitsPerSample / 8) * parsed.numChannels) / parsed.sampleRate;
+  const speed =
+    spokenSec > opts.windowSec
+      ? Math.min(MAX_ATEMPO, spokenSec / opts.windowSec)
+      : Math.max(MIN_ATEMPO, Math.min(1, spokenSec / Math.min(opts.windowSec, opts.slotSec)));
+  const fitted = await normalizeAndFitWav(rawWav, OUTPUT_SAMPLE_RATE, speed);
+  const pcm = Buffer.from(fitted.pcm16Mono);
+  levelSegmentSpeechRms(pcm, OUTPUT_SAMPLE_RATE);
+  applySoftEdgeFades(pcm, OUTPUT_SAMPLE_RATE);
+  return { pcm16Mono: pcm, durationSec: pcm.length / 2 / OUTPUT_SAMPLE_RATE, speed };
+}
+
+/**
+ * The voice track with some lines swapped: each old line is faded out of its place and the new one is
+ * laid in at the same start. A new line never runs into the next line: past `limitEndSec` it fades out.
+ */
+export function replaceLinesInSpeechTrack(
+  speechWav: Buffer,
+  swaps: Array<{ oldStartSec: number; oldEndSec: number; startSec: number; limitEndSec: number; pcm16Mono: Buffer }>,
+): Buffer {
+  const parsed = parseWav(speechWav);
+  if (parsed.bitsPerSample !== 16 || parsed.numChannels !== 1) throw new Error("Unexpected voice track format.");
+  const rate = parsed.sampleRate;
+  let pcm = Buffer.from(parsed.pcmData);
+  const edge = Math.round(rate * 0.012);
+  for (const swap of swaps) {
+    // Lines never overlap and each already fades in and out, so the old one simply goes silent.
+    const a = Math.max(0, Math.round(swap.oldStartSec * rate));
+    const b = Math.min(Math.floor(pcm.length / 2), Math.round(swap.oldEndSec * rate) + Math.round(rate * 0.005));
+    pcm.fill(0, a * 2, Math.max(a, b) * 2);
+    const start = Math.round(swap.startSec * rate);
+    const limit = Math.round(swap.limitEndSec * rate);
+    const newLen = Math.floor(swap.pcm16Mono.length / 2);
+    const end = Math.min(start + newLen, Math.max(start + edge * 2, limit));
+    if (end * 2 > pcm.length) {
+      pcm = Buffer.concat([pcm, Buffer.alloc(end * 2 - pcm.length)]);
+    }
+    const fadeOut = Math.round(rate * 0.03);
+    for (let i = start; i < end; i += 1) {
+      let v = swap.pcm16Mono.readInt16LE((i - start) * 2);
+      // Cut short at the next line: faded out instead of clipped off.
+      if (end < start + newLen && i > end - fadeOut) v = Math.round(v * ((end - i) / fadeOut));
+      const mixed = pcm.readInt16LE(i * 2) + v;
+      pcm.writeInt16LE(Math.max(-32768, Math.min(32767, mixed)), i * 2);
+    }
+  }
+  return buildWav(pcm, rate, 1, 16, 1);
+}
+
+/** Mixes a voice track over its bed again (or alone), exactly as a new dub is mixed. */
+export async function remixSpeechTrack(params: {
+  speechWav: Buffer;
+  bedWav: Buffer | null;
+  backgroundLevel: number;
+  isInstrumentalStem: boolean;
+  title: string;
+  voiceLabel: string;
+}): Promise<{ mp3Buffer: Buffer; peaks: number[]; durationSeconds: number }> {
+  const ffmpeg = resolveFfmpegPath();
+  if (!ffmpeg) throw new Error("ffmpeg is needed to mix the dub.");
+  const parsed = parseWav(params.speechWav);
+  const peaks = computeWavPeaks(parsed.pcmData, 16, 1, 80);
+  const durationSeconds = Number((parsed.pcmData.length / 2 / parsed.sampleRate).toFixed(2));
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "frebies-dub-remix-"));
+  try {
+    const speechPath = path.join(dir, "speech_canvas.wav");
+    const outPath = path.join(dir, "dubbed.mp3");
+    await fsp.writeFile(speechPath, params.speechWav);
+    const title = params.title.slice(0, 64) || "frebies dubbed audio";
+    if (params.bedWav && params.bedWav.length > 44) {
+      const mp3Buffer = await mixSpeechAndBackgroundToMp3({
+        speechWavPath: speechPath,
+        backgroundWavBuffer: params.bedWav,
+        backgroundLevel: params.backgroundLevel,
+        isInstrumentalStem: params.isInstrumentalStem,
+        title,
+        voiceLabel: params.voiceLabel,
+        outMp3Path: outPath,
+        ffmpeg,
+      });
+      return { mp3Buffer, peaks, durationSeconds };
+    }
+    await encodeSpeechMp3(ffmpeg, speechPath, outPath, title, params.voiceLabel);
+    return { mp3Buffer: await fsp.readFile(outPath), peaks, durationSeconds };
+  } finally {
+    await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
 }

@@ -10,6 +10,7 @@ import {
   Languages,
   Loader2,
   Lock,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -73,8 +74,9 @@ import {
   type VadReferenceInfo,
 } from "@/lib/video/dub-types";
 import { BindVideoModal } from "./BindVideoModal";
+import { DubLineEditor } from "./DubLineEditor";
 import { DubControls } from "./DubControls";
-import { DubLanguageGroupRow, downloadDubsZip, isDubRunning, sortGroup } from "./DubLanguageGroup";
+import { DubLanguageGroupRow, LineEditState, downloadDubsZip, isDubRunning, sortGroup } from "./DubLanguageGroup";
 import { castToSpeakerVoices, newCastEntry, type CastEntry, type ScriptSpeaker } from "./DubCast";
 import {
   buildVad20sReferenceFromBuffer,
@@ -193,6 +195,8 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
   const [pool, setPool] = useState<PoolStatusSnapshot | null>(null);
   const [jobs, setJobs] = useState<DubJobSnapshot[]>([]);
   const [storage, setStorage] = useState<GenerationStorageStats | null>(null);
+  const [lineEditJobId, setLineEditJobId] = useState<string | null>(null);
+  const lineEditJob = lineEditJobId ? jobs.find((j) => j.id === lineEditJobId && j.editable) ?? null : null;
   const [workerAuth, setWorkerAuth] = useState<{ url: string; token: string; expiresAt: number } | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [gateOpen, setGateOpen] = useState(false);
@@ -256,7 +260,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
   }, [isLoaded, isSignedIn, ownerUserId, fetchStatus]);
 
   const hasActiveJobs = useMemo(
-    () => jobs.some((j) => ACTIVE_DUB_STATUSES.has(j.status)),
+    () => jobs.some((j) => ACTIVE_DUB_STATUSES.has(j.status) || j.editing),
     [jobs],
   );
 
@@ -1704,6 +1708,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                           }
                         }}
                         onDownloadText={downloadTextBlob}
+                        onEditLines={(picked) => setLineEditJobId(picked.id)}
                       />
                     );
                   }
@@ -1800,6 +1805,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                             compact
                             tone="light"
                           />
+                          <LineEditState job={job} />
                           <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
                             {media && (
                               <ToolText
@@ -1810,6 +1816,15 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                                 icon={<RefreshCw size={14} aria-hidden />}
                               >
                                 Play with the video
+                              </ToolText>
+                            )}
+                            {job.editable && (
+                              <ToolText
+                                onClick={() => setLineEditJobId(job.id)}
+                                disabled={job.editing}
+                                icon={<Pencil size={14} aria-hidden />}
+                              >
+                                Edit lines
                               </ToolText>
                             )}
                             {(job.srtText || sourceSrt || dualSrt) && <span className="ml-1">Subtitles</span>}
@@ -1848,6 +1863,14 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
           </HistorySection>
         </div>
       </StudioFrame>
+
+      {lineEditJob && (
+        <DubLineEditor
+          job={lineEditJob}
+          onClose={() => setLineEditJobId(null)}
+          onStarted={(updated) => setJobs((cur) => cur.map((j) => (j.id === updated.id ? updated : j)))}
+        />
+      )}
 
       <BindVideoModal
         job={bindModalJob}

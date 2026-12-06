@@ -148,16 +148,44 @@ export async function ensureIndexTtsReady(
   throw new Error("Timed out waiting for ModelScope AudioEngine (IndexTTS 2.5) to become ready.");
 }
 
+export type IndexTtsSpeakerToRegister = {
+  speakerId: string;
+  audioBase64: string;
+  referenceText?: string;
+  /** Nice to have: when it cannot be registered, its lines use `fallbackSpeakerId` instead of failing. */
+  optional?: boolean;
+  fallbackSpeakerId?: string;
+};
+
+/** Voices this worker registered recently, so a second pass (re-voicing a few lines) does not redo them. */
+const recentlyRegistered = new Map<string, number>();
+const REGISTERED_FRESH_MS = 30 * 60_000;
+
+/**
+ * Registers voices one at a time. The voice server answers 429 when two registrations overlap (even
+ * two at once), so they are never sent together, and a 429 is waited out and sent again.
+ * Returns the ids that are ready; an optional voice that could not be registered is left out.
+ */
 export async function registerIndexTtsSpeakers(
-  speakers: Array<{ speakerId: string; audioBase64: string; referenceText?: string }>,
+  speakers: IndexTtsSpeakerToRegister[],
+  onEach?: (done: number, total: number) => void,
 ): Promise<Map<string, string>> {
   const baseUrl = getIndexTtsBaseUrl();
   const headers = buildAuthHeaders({ "Content-Type": "application/json" });
   const registered = new Map<string, string>();
 
-  await Promise.all(
-    speakers.map(async (item) => {
-      const res = await fetchJsonWithTimeout<{ speaker_id?: string; detail?: string }>(
+  let done = 0;
+  for (const item of speakers) {
+    const seen = recentlyRegistered.get(item.speakerId);
+    if (seen && Date.now() - seen < REGISTERED_FRESH_MS) {
+      registered.set(item.speakerId, item.speakerId);
+      onEach?.(++done, speakers.length);
+      continue;
+    }
+    let lastError = "";
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      type Registered = { speaker_id?: string; detail?: string };
+      const res: { ok: boolean; status: number; data: Registered | null } = await fetchJsonWithTimeout<Registered>(
         `${baseUrl}/v1/speakers/register`,
         {
           method: "POST",
@@ -169,15 +197,21 @@ export async function registerIndexTtsSpeakers(
           }),
         },
         45_000,
-      );
-      if (!res.ok || !res.data?.speaker_id) {
-        throw new Error(
-          res.data?.detail || `Failed registering speaker ${item.speakerId} (HTTP ${res.status})`,
-        );
+      ).catch((err) => ({ ok: false, status: 0, data: { detail: err instanceof Error ? err.message : "" } }));
+      if (res.ok && res.data?.speaker_id) {
+        registered.set(item.speakerId, res.data.speaker_id);
+        recentlyRegistered.set(item.speakerId, Date.now());
+        lastError = "";
+        break;
       }
-      registered.set(item.speakerId, res.data.speaker_id);
-    }),
-  );
+      lastError = res.data?.detail || `Failed registering speaker ${item.speakerId} (HTTP ${res.status})`;
+      // Busy (429), a gateway hiccup or a dropped connection: wait a little and send it again.
+      if (res.status !== 429 && res.status !== 0 && res.status < 500) break;
+      await new Promise((r) => setTimeout(r, 1_200 * (attempt + 1)));
+    }
+    if (lastError && !item.optional) throw new Error(lastError);
+    onEach?.(++done, speakers.length);
+  }
 
   return registered;
 }
@@ -295,7 +329,7 @@ async function callIndexTtsSynthesize(
 export async function synthesizeWithIndexTtsPool(options: {
   tasks: IndexTtsSegmentTask[];
   lang: DubTargetLanguageCode;
-  speakersToRegister: Array<{ speakerId: string; audioBase64: string; referenceText?: string }>;
+  speakersToRegister: IndexTtsSpeakerToRegister[];
   onWaiting?: (studioLabel: string | null, phase: string | null) => void;
   onProgress?: (done: number, total: number, studioLabel: string | null) => void;
   onStageLabel?: (label: string) => void;
@@ -305,8 +339,37 @@ export async function synthesizeWithIndexTtsPool(options: {
   const studioLabel =
     workers > 1 ? `Fish Audio Drama 3 FP8 (${workers}× L20)` : "Fish Audio Drama 3 FP8 (L20)";
 
-  options.onStageLabel?.(`Registering ${options.speakersToRegister.length} cloned speaker profile(s)...`);
-  await registerIndexTtsSpeakers(options.speakersToRegister);
+  // Only the voices these lines use: a second pass over a few lines registers just theirs.
+  const used = new Set(options.tasks.map((t) => t.speakerId));
+  for (const s of options.speakersToRegister) {
+    if (s.optional && s.fallbackSpeakerId && used.has(s.speakerId)) used.add(s.fallbackSpeakerId);
+  }
+  // Every voice first, then the lines' own deliveries, so a voice a fallback needs is always ready.
+  const toRegister = options.speakersToRegister
+    .filter((s) => used.has(s.speakerId))
+    .sort((a, b) => Number(Boolean(a.optional)) - Number(Boolean(b.optional)));
+  const speakers = toRegister.filter((s) => !s.optional).length;
+  const ownDelivery = toRegister.length - speakers;
+  options.onStageLabel?.(
+    ownDelivery > 0
+      ? `Preparing ${speakers} voice(s) and ${ownDelivery} lines' own delivery...`
+      : `Registering ${speakers} cloned speaker profile(s)...`,
+  );
+  const ready = await registerIndexTtsSpeakers(toRegister, (done, total) => {
+    if (ownDelivery > 0 && done % 5 === 0) {
+      options.onStageLabel?.(`Preparing each line's own delivery (${done}/${total})...`);
+    }
+  });
+  // A line whose own-delivery voice could not be registered is voiced with its speaker's usual voice.
+  const fallbackOf = new Map(toRegister.filter((s) => s.optional).map((s) => [s.speakerId, s.fallbackSpeakerId]));
+  options = {
+    ...options,
+    tasks: options.tasks.map((t) =>
+      fallbackOf.has(t.speakerId) && !ready.has(t.speakerId)
+        ? { ...t, speakerId: fallbackOf.get(t.speakerId) || t.speakerId }
+        : t,
+    ),
+  };
 
   const wavs: (Buffer | null)[] = new Array(options.tasks.length).fill(null);
   let done = 0;
