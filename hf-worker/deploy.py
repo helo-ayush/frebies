@@ -43,6 +43,12 @@ SECRETS = {
     # Its own signing secret, made once and kept in .env.local (see read_env).
     "COMPILER3_WORKER_SECRET": "WORKER_SECRET",
     # Storage: set any of these in .env.local and they go to the Space too.
+    # The S3_* set is the Tigris bucket (endpoint t3.storage.dev); the storage code reads it first.
+    "S3_ENDPOINT": "S3_ENDPOINT",
+    "S3_REGION": "S3_REGION",
+    "S3_BUCKET_NAME": "S3_BUCKET_NAME",
+    "S3_ACCESS_KEY_ID": "S3_ACCESS_KEY_ID",
+    "S3_SECRET_ACCESS_KEY": "S3_SECRET_ACCESS_KEY",
     "TIGRIS_ACCESS_KEY_ID": "TIGRIS_ACCESS_KEY_ID",
     "TIGRIS_SECRET_ACCESS_KEY": "TIGRIS_SECRET_ACCESS_KEY",
     "TIGRIS_BUCKET_NAME": "TIGRIS_BUCKET_NAME",
