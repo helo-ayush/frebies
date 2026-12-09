@@ -33,6 +33,10 @@ export const metadata: Metadata = {
   title: "Frebies: every tool you need, mostly free",
   description:
     "A growing toolbox of file converters, image tools and PDF utilities. Free for everyday work, credits only for AI tools.",
+  // Defaults for pages that set none of their own (pages with their own openGraph replace this whole block).
+  openGraph: { type: "website", siteName: "frebies", locale: "en_US" },
+  twitter: { card: "summary_large_image" },
+  formatDetection: { telephone: false, email: false, address: false },
 };
 
 export const viewport: Viewport = {

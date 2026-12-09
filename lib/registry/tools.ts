@@ -141,7 +141,7 @@ export const categories: Category[] = [
     singular: "Audio",
     title: "Audio tools",
     description: "Convert and trim audio, or turn speech into text and back.",
-    metaTitle: "Free Audio Tools — Convert, Trim, Transcribe & Text to Speech",
+    metaTitle: "Free Audio Tools — Convert, Trim & Text to Speech",
     metaDescription:
       "Free online audio tools for converting and trimming files, plus AI text to speech and speech to text with clear credit pricing.",
     intro: [
@@ -226,9 +226,9 @@ export const tools: Tool[] = [
     limits: { maxSizeMB: 25, formats: ["JPG", "PNG", "WebP", "AVIF", "HEIC", "SVG", "TIFF", "BMP", "ICO", "TGA", "GIF", "EPS"] },
     resumeBehavior: "auto",
     seo: {
-      title: "Image Converter — Convert JPG, PNG, WebP, HEIC & AVIF Free",
+      title: "Image Converter — JPG, PNG, WebP, HEIC & AVIF Free",
       metaDescription:
-        "Convert JPG, PNG, WebP, AVIF, HEIC, SVG, BMP & ICO in your browser. Single image or batch conversion with quality, sizing and background controls. Free, private and no sign-up.",
+        "Convert JPG, PNG, WebP, AVIF, HEIC, SVG, BMP and ICO in your browser, one image or a batch of 20. Free, private, no sign-up.",
       howItWorks: [
         "Choose one image or drop a batch of up to 20 files (JPG, PNG, WebP, AVIF, HEIC, SVG, BMP, ICO).",
         "Pick your target format, adjust quality, customize background color or resize as needed.",
@@ -653,7 +653,7 @@ export const tools: Tool[] = [
     seo: {
       title: "Edit PDF Online Free — Change Text, Images & Pages",
       metaDescription:
-        "Free PDF editor in your browser. Click text to change it, move it and pick a font, add and resize images, sign, highlight, fill forms, and add, reorder or delete pages. No upload, no sign-up.",
+        "Free PDF editor in your browser. Change text, add images, sign, fill forms, and add, reorder or delete pages. No upload, no sign-up.",
       howItWorks: [
         "Drop a PDF on the page. It opens on your device, with every page ready to edit.",
         "Click text to change it, drag things to move them, and add pictures, signatures, shapes, links or more pages.",
@@ -896,11 +896,36 @@ export const tools: Tool[] = [
     seo: {
       title: "OCR Online — Extract Text from Images & PDFs",
       metaDescription:
-        "Extract text from scans, screenshots and PDFs with OCR. Clear credit pricing and no subscription required.",
-      howItWorks: [],
-      benefits: [],
-      faq: [],
-      related: ["pdf-to-jpg", "ai-editor", "merge-pdf"],
+        "Extract text from scanned PDFs, photos and screenshots with OCR that runs in your browser. Copy it, edit it, or download TXT or Markdown.",
+      howItWorks: [
+        "Drop a scanned PDF, a photo or a screenshot (JPG, PNG or WebP).",
+        "Pick the document language, or leave it on auto detect, and choose plain text or Markdown.",
+        "Read the text next to the page, fix anything you need, then copy it or download it.",
+      ],
+      benefits: [
+        "Recognition runs on your device, so the scan itself is not uploaded.",
+        "Edit the result in place before you copy or download it.",
+        "Plain text or Markdown output, ready for documents, notes or search.",
+      ],
+      faq: [
+        {
+          q: "Is my document uploaded?",
+          a: "No. The OCR model downloads to your browser once and the text is read on your device, so the file stays with you.",
+        },
+        {
+          q: "What files can I use?",
+          a: "Scanned or photographed PDFs, plus JPG, PNG and WebP images, up to 25 MB.",
+        },
+        {
+          q: "How do I get the most accurate text?",
+          a: "Use a sharp, straight, well-lit scan at a decent resolution, and set the document language if auto detect misreads it.",
+        },
+        {
+          q: "Can I make a PDF searchable?",
+          a: "This tool gives you the text to copy or download. To change text inside the PDF itself, use Edit PDF.",
+        },
+      ],
+      related: ["edit-pdf", "pdf-to-jpg", "merge-pdf"],
     },
   },
   {
@@ -1275,9 +1300,9 @@ export const tools: Tool[] = [
     },
     resumeBehavior: "confirm",
     seo: {
-      title: "AI Video & Audio Dubbing — Translate, Clone & Bind Multi-Track MP4",
+      title: "AI Video Dubbing — Translate & Dub Videos Online",
       metaDescription:
-        "Dub videos and audio up to 2 hours into Hindi, Spanish, French, German, Japanese, English and more. Zero video upload: extract audio locally, clone the speaker from a 20s VAD sample or custom upload, and bind multi-audio & subtitles back onto your video.",
+        "Dub videos into Hindi, Spanish, French, German, Japanese and more, keeping the speaker's own voice. Get MP4 with new audio tracks and SRT subtitles.",
       howItWorks: [
         "Add a video or audio file, up to 2 hours long. Your browser takes the audio out of it, so the video itself is never uploaded.",
         "The speech is transcribed and translated into lines you can edit. About 20 seconds of clear speech becomes the voice sample, or you upload your own.",

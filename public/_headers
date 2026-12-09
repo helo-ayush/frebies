@@ -2,3 +2,11 @@
 /ort-wasm/*
   Cross-Origin-Resource-Policy: cross-origin
   Cache-Control: public, max-age=31536000, immutable
+
+# Link-preview images are written without a file extension; say they are PNGs.
+/opengraph-image*
+  Content-Type: image/png
+/:category/opengraph-image*
+  Content-Type: image/png
+/:category/:tool/opengraph-image*
+  Content-Type: image/png

@@ -179,7 +179,7 @@ export function Hero() {
             <span aria-hidden className="absolute bottom-0 left-[31%] top-0 hidden w-px bg-[var(--fb-line)] md:block" />
             <span aria-hidden className="absolute bottom-0 left-[83%] top-0 hidden w-px bg-[var(--fb-line)] md:block" />
 
-            <h1 className="sr-only">Every tool you need, mostly free.</h1>
+            <h1 className="sr-only">Every tool you need, mostly free: online PDF, image, audio and video tools.</h1>
             <div aria-hidden className="absolute left-[var(--fb-pad)] top-[calc(var(--fb-nav)+2svh)]">
               <MaskLines immediate delay={0.1} className={headline} lines={["Every tool", "you need,"]} />
             </div>
