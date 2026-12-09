@@ -6,6 +6,7 @@ import { formatTime } from "@/components/tool/audio/format";
 import { Note, ToolIcon } from "@/components/tool/kit";
 import { buttonClasses } from "@/components/ui/Button";
 import { getDubLanguageLabel, type DubJobSnapshot } from "@/lib/video/dub-types";
+import { apiFetch } from "@/lib/worker/client";
 
 const MAX_EDITS = 60;
 
@@ -49,7 +50,7 @@ export function DubLineEditor({
     setSending(true);
     setError(null);
     try {
-      const res = await fetch(`/api/video/dub/jobs/${encodeURIComponent(job.id)}/lines`, {
+      const res = await apiFetch(`/api/video/dub/jobs/${encodeURIComponent(job.id)}/lines`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({

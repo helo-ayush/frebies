@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useSignUp } from "@clerk/nextjs";
+import { useSignUp } from "@clerk/react";
 import { KeyRound, UserPlus } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { AUTH_ROUTES, sanitizeRedirectUrl } from "@/lib/auth/clerk-config";

@@ -19,6 +19,7 @@ import {
   verifyVideoMatchesDubDuration,
   type DurationMatchCheck,
 } from "./video-audio-utils";
+import { apiFetch } from "@/lib/worker/client";
 
 export type BindVideoModalProps = {
   job: DubJobSnapshot | null;
@@ -228,7 +229,7 @@ export function BindVideoModal({
         }
       }
       if (!res) {
-        res = await fetch(`/api/video/dub/jobs/${currentJob.id}`, {
+        res = await apiFetch(`/api/video/dub/jobs/${currentJob.id}`, {
           method: "POST",
           body: form,
         });

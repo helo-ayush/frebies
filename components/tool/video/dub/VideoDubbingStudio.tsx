@@ -88,6 +88,7 @@ import {
   type ExtractedSpeakerRef,
   type NormalizedBrowserAudio,
 } from "./video-audio-utils";
+import { apiFetch } from "@/lib/worker/client";
 
 const ACTIVE_DUB_STATUSES = new Set([
   "queued",
@@ -225,7 +226,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
   const fetchStatus = useCallback(async (opts?: { wake?: boolean }) => {
     try {
       const qs = opts?.wake ? "?wake=1" : "";
-      const res = await fetch(`/api/video/dub/status${qs}`, { cache: "no-store" });
+      const res = await apiFetch(`/api/video/dub/status${qs}`, { cache: "no-store" });
       if (!res.ok) return;
       const data = (await res.json()) as {
         pool: PoolStatusSnapshot;
@@ -550,7 +551,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
           }
         }
         if (!res) {
-          res = await fetch("/api/video/dub/transcribe", {
+          res = await apiFetch("/api/video/dub/transcribe", {
             method: "POST",
             body: form,
             signal: abort.signal,
@@ -641,7 +642,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
     setStatusError(null);
     setTranslating(true);
     try {
-      const res = await fetch("/api/video/dub/translate", {
+      const res = await apiFetch("/api/video/dub/translate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -772,12 +773,12 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
         }
         res =
           directRes ??
-          (await fetch("/api/video/dub/jobs", {
+          (await apiFetch("/api/video/dub/jobs", {
             method: "POST",
             body: form,
           }));
       } else {
-        res = await fetch("/api/video/dub/jobs", {
+        res = await apiFetch("/api/video/dub/jobs", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
@@ -862,7 +863,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
   }
 
   async function handleDeleteJob(jobId: string) {
-    const res = await fetch(`/api/video/dub/jobs/${jobId}`, { method: "DELETE" });
+    const res = await apiFetch(`/api/video/dub/jobs/${jobId}`, { method: "DELETE" });
     if (res.ok) {
       setJobs((cur) => cur.filter((j) => j.id !== jobId));
       if (activeDubJobId === jobId) setActiveDubJobId(null);

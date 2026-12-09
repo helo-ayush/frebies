@@ -3,17 +3,16 @@ import { fileURLToPath } from "node:url";
 
 const root = dirname(fileURLToPath(import.meta.url));
 
-/** @type {import('next').NextConfig} */
+/**
+ * The site is exported as plain files (out/) and served by Cloudflare. Everything that needs a server
+ * (sign-in checks, jobs, saved files) is on the Hugging Face worker; see lib/worker/client.ts.
+ * @type {import('next').NextConfig}
+ */
 const nextConfig = {
   reactStrictMode: true,
-  serverExternalPackages: ["ffmpeg-static"],
-  outputFileTracingIncludes: {
-    "/api/**": ["./node_modules/ffmpeg-static/**/*"],
-  },
+  output: "export",
+  images: { unoptimized: true },
   turbopack: { root },
-  experimental: {
-    proxyClientMaxBodySize: "120mb",
-  },
 };
 
 export default nextConfig;

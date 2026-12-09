@@ -8,3 +8,5 @@ next-env.d.ts
 .shots
 *.rar
 *.zip
+/out/
+/.wrangler/

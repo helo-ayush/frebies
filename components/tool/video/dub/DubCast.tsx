@@ -8,6 +8,7 @@ import { VOICES } from "@/components/tool/audio/tts/model";
 import { savedVoiceSampleUrl } from "@/components/tool/audio/tts/voice-clone-utils";
 import { formatTime } from "@/components/tool/audio/format";
 import { normalizeCustomCloneAudioFile } from "./video-audio-utils";
+import { voiceSampleUrl } from "@/lib/worker/client";
 
 /** What one speaker sounds like in the dub. */
 export type CastVoice =
@@ -226,7 +227,7 @@ function SpeakerCard({
           : "Their own voice, cloned";
   const preview: { key: string; url: string } | null =
     voice.kind === "studio"
-      ? { key: `studio-${voice.voiceId}`, url: `/api/audio/tts/voices/${voice.voiceId}/sample` }
+      ? { key: `studio-${voice.voiceId}`, url: voiceSampleUrl(voice.voiceId) }
       : voice.kind === "saved" && own
         ? { key: own.id, url: savedVoiceSampleUrl(own) }
         : voice.kind === "custom"
@@ -338,7 +339,7 @@ function SpeakerCard({
                   detail={v.descriptor}
                   selected={voice.kind === "studio" && voice.voiceId === v.id}
                   playing={playing === `studio-${v.id}`}
-                  onPlay={() => onPlay(`studio-${v.id}`, `/api/audio/tts/voices/${v.id}/sample`)}
+                  onPlay={() => onPlay(`studio-${v.id}`, voiceSampleUrl(v.id))}
                   onPick={() => onChange({ kind: "studio", voiceId: v.id as VoiceId })}
                 />
               ))}

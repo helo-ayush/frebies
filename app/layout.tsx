@@ -1,13 +1,11 @@
 import type { Metadata, Viewport } from "next";
 import { Anybody, Host_Grotesk } from "next/font/google";
-import { ClerkProvider } from "@clerk/nextjs";
+import { ClerkRoot } from "@/components/auth/ClerkRoot";
 import { SoundEffects } from "@/components/ui/sound";
 import { ArcLinkProvider } from "@/components/ArcLinkProvider";
 import { AuthSessionProvider } from "@/components/auth/AuthContext";
 import {
-  AUTH_ROUTES,
   getClerkPublishableKey,
-  hasClerkServerConfig,
 } from "@/lib/auth/clerk-config";
 import "@/components/arc/foundation.css";
 import "./globals.css";
@@ -43,7 +41,8 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   const publishableKey = getClerkPublishableKey();
-  const clerkEnabled = Boolean(publishableKey && hasClerkServerConfig());
+  // Only the publishable key is needed: sign-ins are checked by the media worker, not by this site.
+  const clerkEnabled = Boolean(publishableKey);
 
   const appTree = (
     <AuthSessionProvider clerkEnabled={clerkEnabled}>
@@ -62,16 +61,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     >
       <body className="font-sans">
         {clerkEnabled ? (
-          <ClerkProvider
-            publishableKey={publishableKey}
-            signInUrl={AUTH_ROUTES.signIn}
-            signUpUrl={AUTH_ROUTES.signUp}
-            signInFallbackRedirectUrl={AUTH_ROUTES.afterAuth}
-            signUpFallbackRedirectUrl={AUTH_ROUTES.afterAuth}
-            afterSignOutUrl={AUTH_ROUTES.afterAuth}
-          >
-            {appTree}
-          </ClerkProvider>
+          <ClerkRoot publishableKey={publishableKey!}>{appTree}</ClerkRoot>
         ) : (
           appTree
         )}

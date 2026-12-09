@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { HandleSSOCallback } from "@clerk/nextjs";
+import { HandleSSOCallback } from "@clerk/react";
 import { Wordmark } from "@/components/brand/Wordmark";
 import { IsoBlock } from "@/components/site/blocks";
 import { buttonClasses } from "@/components/ui/Button";

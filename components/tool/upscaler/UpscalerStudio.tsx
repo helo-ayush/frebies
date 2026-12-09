@@ -67,6 +67,7 @@ import {
   type UpscaleSettings,
 } from "./model";
 import { UpscalerControls } from "./UpscalerControls";
+import { apiFetch } from "@/lib/worker/client";
 
 type GpuStatusPayload = {
   state: "ready" | "booting" | "sleeping" | "error";
@@ -295,7 +296,7 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
 
   const fetchStatus = useCallback(async (force = false) => {
     try {
-      const res = await fetch(`/api/image/upscale/status${force ? "?force=1" : ""}`, {
+      const res = await apiFetch(`/api/image/upscale/status${force ? "?force=1" : ""}`, {
         cache: "no-store",
       });
       if (!res.ok) return;
@@ -316,7 +317,7 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
       return;
     }
     try {
-      const res = await fetch("/api/image/upscale/jobs", { cache: "no-store" });
+      const res = await apiFetch("/api/image/upscale/jobs", { cache: "no-store" });
       if (res.status === 401) return;
       if (!res.ok) return;
       const data = (await res.json()) as {
@@ -407,7 +408,7 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
     }
     setWakingGpu(true);
     try {
-      const res = await fetch("/api/image/upscale/status", { method: "POST" });
+      const res = await apiFetch("/api/image/upscale/status", { method: "POST" });
       if (res.status === 401) {
         setShowCreditGate(true);
         return;
@@ -489,7 +490,7 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
       return;
     }
     setErrorMsg(null);
-    const res = await fetch(`/api/image/upscale/jobs/${encodeURIComponent(id)}`, {
+    const res = await apiFetch(`/api/image/upscale/jobs/${encodeURIComponent(id)}`, {
       method: "POST",
     });
     const data = (await res.json().catch(() => null)) as {
@@ -505,7 +506,7 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
   }
 
   async function handleDeleteJob(id: string) {
-    const res = await fetch(`/api/image/upscale/jobs/${encodeURIComponent(id)}`, {
+    const res = await apiFetch(`/api/image/upscale/jobs/${encodeURIComponent(id)}`, {
       method: "DELETE",
     });
     if (!res.ok) {

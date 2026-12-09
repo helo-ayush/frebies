@@ -70,6 +70,7 @@ import {
   type VoiceId,
 } from "./model";
 import { loadSavedClonedVoices, persistSavedClonedVoices } from "./voice-clone-utils";
+import { apiFetch } from "@/lib/worker/client";
 
 const ACTIVE_STATUSES = new Set([
   "queued",
@@ -309,7 +310,7 @@ export function TextToSpeechStudio() {
       if (opts?.force) qs.set("force", "1");
       const query = qs.toString();
       const url = `/api/audio/tts/status${query ? `?${query}` : ""}`;
-      const res = await fetch(url, { cache: "no-store" });
+      const res = await apiFetch(url, { cache: "no-store" });
       if (!res.ok) throw new Error(`Status check failed (${res.status})`);
       const data = (await res.json()) as {
         pool: PoolStatusSnapshot;
@@ -490,7 +491,7 @@ export function TextToSpeechStudio() {
     setSubmitError(null);
 
     try {
-      const res = await fetch("/api/audio/tts/jobs", {
+      const res = await apiFetch("/api/audio/tts/jobs", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -556,7 +557,7 @@ export function TextToSpeechStudio() {
     setRetryingId(jobId);
     setSubmitError(null);
     try {
-      const res = await fetch(`/api/audio/tts/jobs/${encodeURIComponent(jobId)}`, {
+      const res = await apiFetch(`/api/audio/tts/jobs/${encodeURIComponent(jobId)}`, {
         method: "POST",
       });
       if (res.status === 401) {
@@ -593,7 +594,7 @@ export function TextToSpeechStudio() {
     }
     setDeletingId(jobId);
     try {
-      const res = await fetch(`/api/audio/tts/jobs/${encodeURIComponent(jobId)}`, {
+      const res = await apiFetch(`/api/audio/tts/jobs/${encodeURIComponent(jobId)}`, {
         method: "DELETE",
       });
       if (res.status === 401) {

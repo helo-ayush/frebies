@@ -79,6 +79,7 @@ import {
   type VocalSettings,
 } from "./model";
 import { VocalControls } from "./VocalControls";
+import { apiFetch } from "@/lib/worker/client";
 
 type GpuStatusPayload = {
   state: "ready" | "booting" | "sleeping" | "error";
@@ -334,7 +335,7 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
 
   const fetchStatus = useCallback(async (force = false) => {
     try {
-      const res = await fetch(`/api/audio/vocal/status${force ? "?force=1" : ""}`, {
+      const res = await apiFetch(`/api/audio/vocal/status${force ? "?force=1" : ""}`, {
         cache: "no-store",
       });
       if (!res.ok) return;
@@ -355,7 +356,7 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
       return;
     }
     try {
-      const res = await fetch("/api/audio/vocal/jobs", { cache: "no-store" });
+      const res = await apiFetch("/api/audio/vocal/jobs", { cache: "no-store" });
       if (res.status === 401 || !res.ok) return;
       const data = (await res.json()) as {
         jobs?: VocalJobSnapshot[];
@@ -667,7 +668,7 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
     }
     setWakingGpu(true);
     try {
-      const res = await fetch("/api/audio/vocal/status", { method: "POST" });
+      const res = await apiFetch("/api/audio/vocal/status", { method: "POST" });
       if (res.status === 401) {
         setShowCreditGate(true);
         return;
@@ -745,7 +746,7 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
       return;
     }
     setErrorMsg(null);
-    const res = await fetch(`/api/audio/vocal/jobs/${encodeURIComponent(id)}`, {
+    const res = await apiFetch(`/api/audio/vocal/jobs/${encodeURIComponent(id)}`, {
       method: "POST",
     });
     const data = (await res.json().catch(() => null)) as {
@@ -761,7 +762,7 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
   }
 
   async function handleDeleteJob(id: string) {
-    const res = await fetch(`/api/audio/vocal/jobs/${encodeURIComponent(id)}`, {
+    const res = await apiFetch(`/api/audio/vocal/jobs/${encodeURIComponent(id)}`, {
       method: "DELETE",
     });
     if (!res.ok) {

@@ -22,6 +22,7 @@ import {
   type VoiceCategory,
   type VoiceId,
 } from "./model";
+import { voiceSampleUrl } from "@/lib/worker/client";
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -372,7 +373,7 @@ export function VoicePanel({
                     playing={isPlaying}
                     loading={isLoading}
                     onToggle={() =>
-                      toggleSample(sampleKey, `/api/audio/tts/voices/${encodeURIComponent(entry.id)}/sample`)
+                      toggleSample(sampleKey, voiceSampleUrl(entry.id))
                     }
                   />
 
