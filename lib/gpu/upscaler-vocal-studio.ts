@@ -90,7 +90,7 @@ async function fetchJsonSafe<T>(
   url: string,
   init: RequestInit,
   timeoutMs: number,
-): Promise<{ ok: boolean; status: number; data: T | null }> {
+): Promise<{ ok: boolean; status: number; data: T | null; text: string }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -102,9 +102,10 @@ async function fetchJsonSafe<T>(
     } catch {
       data = null;
     }
-    return { ok: res.ok, status: res.status, data };
-  } catch {
-    return { ok: false, status: 0, data: null };
+    return { ok: res.ok, status: res.status, data, text };
+  } catch (err) {
+    const reason = controller.signal.aborted ? `no answer in ${timeoutMs / 1000}s` : (err as Error)?.message || "request failed";
+    return { ok: false, status: 0, data: null, text: reason };
   } finally {
     clearTimeout(timer);
   }
@@ -187,6 +188,10 @@ async function pollOnce(wakeIfDown: boolean): Promise<GpuStudioStatusSnapshot> {
     return snap;
   }
 
+  // Say why the studio's /health check failed (HTTP code or timeout), so a stuck "Starting the server" can be traced.
+  const healthFailure = `GPU studio health check (${new URL(baseUrl).host}): ${health.status ? `HTTP ${health.status}` : "no response"} ${health.text.slice(0, 160).replace(/\s+/g, " ")}`.trim();
+  console.warn(`[gpu-studio] ${healthFailure}`);
+
   // Check ModelScope platform API to distinguish sleeping vs building/deploying
   let platformStatus = "";
   const token = getModelScopeApiToken();
@@ -236,7 +241,7 @@ async function pollOnce(wakeIfDown: boolean): Promise<GpuStudioStatusSnapshot> {
     hardware: null,
     bootElapsedMs: bootStartedAt ? Math.max(0, now - bootStartedAt) : 0,
     checkedAt: now,
-    lastError: null,
+    lastError: isActiveBoot || wakeIfDown ? `${healthFailure} (platform: ${platformStatus || "unknown"})` : null,
   };
   cachedSnapshot = snap;
   lastCheckedAt = now;
