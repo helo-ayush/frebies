@@ -1,0 +1,4 @@
+# Not uploaded to Cloudflare (25 MiB per-file limit). They are onnxruntime's WebGPU builds; OCR loads
+# onnxruntime-web/wasm (CPU), which only needs ort-wasm-simd-threaded.{mjs,wasm}.
+ort-wasm/ort-wasm-simd-threaded.jsep.wasm
+ort-wasm/ort-wasm-simd-threaded.asyncify.wasm

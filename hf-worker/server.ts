@@ -15,6 +15,7 @@ import {
   type TtsStyle,
   type VoiceId,
 } from "@/components/tool/audio/tts/model";
+import { transcribeSpeechForm } from "@/lib/audio/stt-deepgram";
 import { getTtsManager, type TtsJobInput } from "@/lib/audio/tts-manager";
 import { getVocalManager, type CreateVocalJobInput } from "@/lib/audio/vocal-manager";
 import { getUpscaleManager, type CreateUpscaleJobInput } from "@/lib/image/upscale-manager";
@@ -1662,6 +1663,11 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith("/api/video/dub/")) {
       const handled = await handleDubRoutes(req, res, url, auth);
       if (handled) return;
+    }
+    if (url.pathname === "/api/audio/stt" && req.method === "POST") {
+      const result = await transcribeSpeechForm(await toWebRequest(req, url).formData());
+      sendJson(res, result.status, result.body);
+      return;
     }
     sendJson(res, 404, { error: "Worker route not found." });
   } catch (err) {

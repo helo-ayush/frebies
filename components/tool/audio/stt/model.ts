@@ -43,3 +43,82 @@ export const STT_FORMATS: { value: SttFormat; label: string; hint: string }[] = 
 export function sttCredits(duration: number): number {
   return Math.max(2, Math.ceil(duration / 60) * 2);
 }
+
+export type SttUtterance = {
+  start: number;
+  end: number;
+  speaker: number;
+  transcript: string;
+};
+
+export type SttResult = {
+  detectedLanguage: string | null;
+  duration: number;
+  transcript: string;
+  utterances: SttUtterance[];
+};
+
+function pad2(n: number) {
+  return String(Math.floor(n)).padStart(2, "0");
+}
+
+function pad3(n: number) {
+  return String(Math.floor(n)).padStart(3, "0");
+}
+
+function formatSubtitleTime(seconds: number, separator: "," | "."): string {
+  const s = Math.max(0, seconds);
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const secs = Math.floor(s % 60);
+  const ms = Math.round((s - Math.floor(s)) * 1000) % 1000;
+  return `${pad2(hrs)}:${pad2(mins)}:${pad2(secs)}${separator}${pad3(ms)}`;
+}
+
+function formatInlineTime(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const secs = s % 60;
+  return hrs > 0 ? `${pad2(hrs)}:${pad2(mins)}:${pad2(secs)}` : `${pad2(mins)}:${pad2(secs)}`;
+}
+
+export function formatSttOutput(result: SttResult, settings: SttSettings): string {
+  const utterances = result.utterances;
+
+  if (!utterances.length) {
+    return result.transcript.trim();
+  }
+
+  if (settings.format === "srt") {
+    return utterances
+      .map((u, idx) => {
+        const speakerPrefix = settings.speakers ? `Speaker ${u.speaker + 1}: ` : "";
+        return `${idx + 1}\n${formatSubtitleTime(u.start, ",")} --> ${formatSubtitleTime(u.end, ",")}\n${speakerPrefix}${u.transcript}`;
+      })
+      .join("\n\n");
+  }
+
+  if (settings.format === "vtt") {
+    const body = utterances
+      .map((u) => {
+        const speakerTag = settings.speakers ? `<v Speaker ${u.speaker + 1}>` : "";
+        return `${formatSubtitleTime(u.start, ".")} --> ${formatSubtitleTime(u.end, ".")}\n${speakerTag}${u.transcript}`;
+      })
+      .join("\n\n");
+    return `WEBVTT\n\n${body}`;
+  }
+
+  // TXT format
+  if (!settings.timestamps && !settings.speakers) {
+    return utterances.map((u) => u.transcript).join("\n\n");
+  }
+
+  return utterances
+    .map((u) => {
+      const time = settings.timestamps ? `[${formatInlineTime(u.start)}] ` : "";
+      const speaker = settings.speakers ? `Speaker ${u.speaker + 1}: ` : "";
+      return `${time}${speaker}${u.transcript}`;
+    })
+    .join("\n");
+}
