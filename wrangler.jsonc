@@ -4,6 +4,12 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "frebies",
   "compatibility_date": "2026-12-01",
+  // The site's own domain (the frebies.in zone is on this Cloudflare account). workers.dev stays on too.
+  "routes": [
+    { "pattern": "frebies.in", "custom_domain": true },
+    { "pattern": "www.frebies.in", "custom_domain": true }
+  ],
+  "workers_dev": true,
   "assets": {
     "directory": "./out",
     "html_handling": "auto-trailing-slash",

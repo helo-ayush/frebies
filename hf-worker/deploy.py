@@ -61,7 +61,7 @@ SECRETS = {
 VARIABLES = {
     "PUBLIC_URL": "https://helo-ayush-compiler3.hf.space",
     # Sites whose Clerk sign-ins this worker accepts (add a custom domain here when there is one).
-    "ALLOWED_ORIGINS": "https://frebies.frebies.workers.dev,http://localhost:3000,http://localhost:8787,http://127.0.0.1:8787",
+    "ALLOWED_ORIGINS": "https://frebies.in,https://www.frebies.in,https://frebies.frebies.workers.dev,http://localhost:3000,http://localhost:8787,http://127.0.0.1:8787",
 }
 
 IMPORT_RE = re.compile(r"""(?:from|import)\s*\(?\s*["']([^"']+)["']""")
