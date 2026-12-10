@@ -48,7 +48,7 @@ export type Business = {
 export const BUSINESS: Business = {
   legalName: "Ayush Kumar",
   email: "aditya836867@gmail.com",
-  phone: "",
+  phone: "+91 83686 73207",
   hours: "",
   street: "Old Tejab Mill, Bholanath Nagar, Shahdara",
   city: "Delhi",
@@ -59,7 +59,7 @@ export const BUSINESS: Business = {
     name: "Ayush Kumar",
     designation: "Owner and Grievance Officer",
     email: "aditya836867@gmail.com",
-    phone: "",
+    phone: "+91 83686 73207",
   },
 };
 
