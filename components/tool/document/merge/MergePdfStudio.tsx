@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Reorder, motion } from "motion/react";
-import { ArrowDownUp, Download, FilePlus2, Layers3, X } from "lucide-react";
+import { ArrowDownUp, FilePlus2, Layers3, Loader2, X } from "lucide-react";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import {
   ActionRow,
@@ -18,11 +18,13 @@ import {
   ToolText,
 } from "@/components/tool/kit";
 import { DropOver } from "@/components/tool/viewer/DropOver";
-import { PdfBytesReader } from "@/components/tool/viewer/PdfReader";
+import { PdfReader } from "@/components/tool/viewer/PdfReader";
 import { DropChip } from "@/components/tool/kit/Dropzone";
+import { PdfJobCancelled, runMerge, type PdfJobRun } from "../jobs/pdf-jobs";
 import { PdfDropzone } from "../PdfDropzone";
-import { fileStem, formatBytes } from "../model";
-import { MergeCancelled, mergePdfs, type MergeOutcome } from "./merge-engine";
+import { usePdfDocument } from "../PdfPages";
+import { everyFew, fileStem, formatBytes } from "../model";
+import type { MergeOutcome } from "./merge-engine";
 import { MergeDocRow } from "./MergeDocRow";
 import { MergeSettings } from "./MergeSettings";
 import {
@@ -31,7 +33,7 @@ import {
   outputFileName,
   type MergeSettings as MergeSettingsValue,
 } from "./merge-model";
-import { MAX_MERGE_FILES, useMergeQueue } from "./useMergeQueue";
+import { useMergeQueue } from "./useMergeQueue";
 
 type Phase = "idle" | "running" | "done" | "error";
 
@@ -40,7 +42,8 @@ type MergeResult = {
   name: string;
   size: number;
   pageCount: number;
-  bytes: Uint8Array;
+  /** The merged file, kept by the browser (on disk when it is large), not as an array in the page. */
+  blob: Blob;
 };
 
 const VIEWS = [
@@ -52,8 +55,8 @@ function plural(count: number, noun: string) {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
-export function MergePdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
-  const queue = useMergeQueue({ maxFiles: MAX_MERGE_FILES, maxSizeMB });
+export function MergePdfStudio() {
+  const queue = useMergeQueue();
   const [settings, setSettings] = useState<MergeSettingsValue>(DEFAULT_MERGE_SETTINGS);
   const [phase, setPhase] = useState<Phase>("idle");
   const [progress, setProgress] = useState({ value: 0, label: "Preparing…" });
@@ -64,7 +67,7 @@ export function MergePdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
 
   const resultRef = useRef<MergeResult | null>(null);
   const runIdRef = useRef(0);
-  const cancelledRef = useRef(false);
+  const jobRef = useRef<PdfJobRun<MergeOutcome> | null>(null);
 
   resultRef.current = result;
 
@@ -84,6 +87,7 @@ export function MergePdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
 
   useEffect(
     () => () => {
+      jobRef.current?.cancel();
       if (resultRef.current) URL.revokeObjectURL(resultRef.current.url);
     },
     [],
@@ -120,6 +124,7 @@ export function MergePdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
   }
 
   function clearAll() {
+    jobRef.current?.cancel();
     queue.clear();
     revokeResult();
     setView("files");
@@ -129,28 +134,33 @@ export function MergePdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
     setProgress({ value: 0, label: "Preparing…" });
   }
 
-  async function runMerge() {
+  async function startMerge() {
     if (!canRun) return;
     setPhase("running");
     setRunError(null);
     setProgress({ value: 0, label: "Preparing…" });
-    cancelledRef.current = false;
     const runId = ++runIdRef.current;
     const startedSignature = signature;
 
-    try {
-      const outcome: MergeOutcome = await mergePdfs(
-        queue.sources,
-        settings,
-        (value, label) => {
+    // The work happens in a worker, so the page stays responsive and Cancel stops it at once.
+    const job = runMerge(
+      queue.sources,
+      settings,
+      everyFew(
+        (value: number, label: string) => {
           if (runIdRef.current === runId) setProgress({ value, label });
         },
-        () => cancelledRef.current || runIdRef.current !== runId,
-      );
+        120,
+        (value) => value >= 1,
+      ),
+    );
+    jobRef.current = job;
 
-      if (cancelledRef.current || runIdRef.current !== runId) return;
+    try {
+      const outcome = await job.result;
+      if (runIdRef.current !== runId) return;
 
-      const blob = new Blob([outcome.bytes], { type: "application/pdf" });
+      const blob = outcome.blob.type ? outcome.blob : new Blob([outcome.blob], { type: "application/pdf" });
       const url = URL.createObjectURL(blob);
       revokeResult();
       const next: MergeResult = {
@@ -158,7 +168,7 @@ export function MergePdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
         name: outputName,
         size: blob.size,
         pageCount: outcome.pageCount,
-        bytes: outcome.bytes,
+        blob,
       };
       resultRef.current = next;
       setResult(next);
@@ -167,24 +177,24 @@ export function MergePdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
       setPhase("done");
       setProgress({ value: 1, label: "Done" });
     } catch (error) {
-      if (
-        error instanceof MergeCancelled ||
-        cancelledRef.current ||
-        runIdRef.current !== runId
-      ) {
-        setPhase("idle");
-        setProgress({ value: 0, label: "Preparing…" });
+      if (error instanceof PdfJobCancelled || runIdRef.current !== runId) {
+        if (runIdRef.current === runId) {
+          setPhase("idle");
+          setProgress({ value: 0, label: "Preparing…" });
+        }
         return;
       }
       setRunError(
-        error instanceof Error ? error.message : "The PDF could not be merged. Try again.",
+        error instanceof Error && error.message ? error.message : "The PDF could not be merged. Try again.",
       );
       setPhase("error");
+    } finally {
+      if (jobRef.current === job) jobRef.current = null;
     }
   }
 
   function cancelRun() {
-    cancelledRef.current = true;
+    jobRef.current?.cancel();
     setPhase("idle");
     setProgress({ value: 0, label: "Preparing…" });
   }
@@ -192,6 +202,7 @@ export function MergePdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
   const fileCount = queue.items.length;
   const fresh = result && !stale ? result : null;
   const showMerged = Boolean(fresh) && view === "merged";
+  const merged = usePdfDocument(showMerged && fresh ? fresh.blob : null);
   const mergeLabel = queue.reading
     ? "Reading PDFs…"
     : readyCount === 0
@@ -225,7 +236,7 @@ export function MergePdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
               title="Drop PDFs to merge"
               description="Add two or more PDFs, drag them into order and export one document."
               buttonLabel="Choose PDFs"
-              limits={`PDF · up to ${maxSizeMB} MB each · ${MAX_MERGE_FILES} files`}
+              limits="PDF · no limit on file size or number of files"
               onChoose={() => queue.openPicker()}
               dragging={queue.dragging}
               onDragOver={queue.onDragOver}
@@ -252,7 +263,7 @@ export function MergePdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                     <>
                       <ToolText
                         onClick={() => queue.openPicker()}
-                        disabled={busy || fileCount >= MAX_MERGE_FILES}
+                        disabled={busy}
                         icon={<FilePlus2 size={14} aria-hidden />}
                       >
                         Add PDFs
@@ -291,7 +302,27 @@ export function MergePdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
 
               {showMerged && fresh ? (
                 <div className="flex min-h-[60svh] flex-1 flex-col lg:min-h-0">
-                  <PdfBytesReader bytes={fresh.bytes} title={fresh.name} />
+                  {merged.pdf ? (
+                    <PdfReader
+                      pdf={merged.pdf}
+                      pageCount={merged.pageCount}
+                      firstPage={merged.firstPage}
+                      title={fresh.name}
+                    />
+                  ) : (
+                    <div className="fb-stage grid min-h-[260px] flex-1 place-items-center p-6 text-[14.5px] text-muted">
+                      {merged.error ? (
+                        <p role="alert" className="max-w-[420px] text-center text-danger">
+                          This PDF could not be shown here. Download it to open in your PDF reader.
+                        </p>
+                      ) : (
+                        <p className="flex items-center gap-2.5">
+                          <Loader2 size={17} className="animate-spin" aria-hidden />
+                          Opening the PDF…
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <motion.div
@@ -375,7 +406,7 @@ export function MergePdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                   busy={busy}
                   progress={progress.value}
                   disabled={!canRun}
-                  onClick={() => void runMerge()}
+                  onClick={() => void startMerge()}
                   hint={mergeHint}
                 />
                 {busy ? (

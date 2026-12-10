@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Check, Play, Sparkles } from "lucide-react";
-import type { Category, Tool } from "@/lib/registry/tools";
+import { creditLabel, type Category, type Tool } from "@/lib/registry/tools";
+import { FREE_OFFER } from "@/lib/site/offer";
 import { Badge } from "@/components/ui/Badge";
 import { buttonClasses } from "@/components/ui/Button";
 import { ArrowRightGlyph, ChevronGlyph, ToolGlyph } from "@/components/icons/NavGlyph";
@@ -34,7 +35,7 @@ export function TextToSpeechHero({ tool, category }: { tool: Tool; category: Cat
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
               <Badge tone="credits">
-                <span className="h-1.5 w-1.5 rounded-full bg-accent" />1 credit / 1k chars
+                <span className="h-1.5 w-1.5 rounded-full bg-accent" />{creditLabel(tool, true)}
               </Badge>
               <Badge tone="neutral">AI voice</Badge>
             </div>
@@ -45,7 +46,7 @@ export function TextToSpeechHero({ tool, category }: { tool: Tool; category: Cat
           </h1>
           <p className="mt-3 max-w-[550px] text-[15px] leading-relaxed text-[#6a6156]">
             Turn a script into a natural voiceover. Pick a voice, tune the pace and
-            generate audio — one credit per 1,000 characters.
+            generate audio, for {creditLabel(tool)}.
           </p>
 
           <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-micro font-medium text-[#6e6458]">
@@ -73,7 +74,7 @@ export function TextToSpeechHero({ tool, category }: { tool: Tool; category: Cat
             </Link>
             <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-[#786e61]">
               <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />
-              25 free credits for new accounts
+              {FREE_OFFER.lines.join(" ")}
             </span>
           </div>
         </div>
@@ -95,7 +96,7 @@ export function TextToSpeechHero({ tool, category }: { tool: Tool; category: Cat
             </div>
             <div className="mt-4 flex items-center justify-between border-t border-line-soft pt-2.5 text-[8px]">
               <span className="text-faint">≈ 0:52</span>
-              <span className="font-medium text-[#a8432c]">1 credit</span>
+              <span className="font-medium text-[#a8432c]">{creditLabel(tool, true)}</span>
             </div>
           </div>
 
@@ -125,7 +126,7 @@ export function TextToSpeechHero({ tool, category }: { tool: Tool; category: Cat
           </span>
           <span className="absolute right-[8px] top-[28px] inline-flex rotate-3 items-center gap-1.5 rounded-full border border-white/80 bg-white px-2.5 py-1 text-[8.5px] font-medium text-[#6e6458] shadow-sm">
             <Sparkles size={9} className="text-accent" />
-            1 credit per 1k chars
+            {creditLabel(tool, true)}
           </span>
         </div>
       </div>

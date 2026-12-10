@@ -27,6 +27,21 @@ import {
   Zap,
 } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthContext";
+import { useCredits } from "@/components/billing/CreditsProvider";
+import { durationText } from "@/components/billing/format";
+import { minutesDetail } from "@/components/billing/rules";
+import {
+  CreditShortNotice,
+  PaidAgainIcon,
+  PaidText,
+  RunCost,
+  ceilingFor,
+  priceAskFor,
+  useCreditsBack,
+  useRefreshWhenJobsEnd,
+  useRunCredits,
+  type PriceAsk,
+} from "@/components/billing/RunCredits";
 import { buttonClasses } from "@/components/ui/Button";
 import { AudioPlayer } from "@/components/tool/audio/AudioPlayer";
 import { Waveform } from "@/components/tool/audio/Waveform";
@@ -63,14 +78,10 @@ import { CreditGate } from "@/components/tool/paid/CreditGate";
 import { useHeldFile } from "@/components/tool/paid/useHeldFile";
 import { asFileList } from "@/lib/held-file";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
-import {
-  submitWorkerMultipartForm,
-  type BrowserWorkerAuth,
-} from "@/lib/worker/browser-upload";
+import { vocalJobRequest, vocalRetryRequest } from "@/lib/worker/paid-requests";
 import {
   DEFAULT_VOCAL_SETTINGS,
   MIXER_PRESETS,
-  VOCAL_COST,
   formatBytes,
   formatElapsedClock,
   formatTime,
@@ -79,20 +90,30 @@ import {
   type VocalSettings,
 } from "./model";
 import { VocalControls } from "./VocalControls";
-import { apiFetch } from "@/lib/worker/client";
+import { apiFetch, newIdempotencyKey } from "@/lib/worker/client";
+import { creditShortfall, errorText, isAuthRequired, readWorkerJson, type CreditShortfall } from "@/lib/worker/errors";
+import { vocalCost } from "@/lib/billing/prices";
 
+/** How the server prices a separation, for the "new price" question. */
+const PRICE_REASON = "The server measured your track";
+
+/**
+ * What separating a track again costs: what its run held, while the media server still says, else the price
+ * of the length the server measured. Null when the server says the run was free.
+ */
+function vocalJobCredits(job: VocalJobSnapshot & { credits?: { amount: number; state: string } | null }): number | null {
+  if (job.credits) {
+    if (job.credits.state === "free") return null;
+    if (job.credits.amount > 0) return job.credits.amount;
+  }
+  return job.durationSec > 0 ? vocalCost({ durationSec: job.durationSec }) : null;
+}
+
+/** The engine's status. Only `state` is certain; the worker may leave the details out. */
 type GpuStatusPayload = {
   state: "ready" | "booting" | "sleeping" | "error";
-  warmupState: "ready" | "loading" | "error";
-  vocalModelsLoaded: string[];
-  hardware: {
-    device: string;
-    total_gb: number;
-    used_gb: number;
-    free_gb: number;
-  } | null;
-  bootElapsedMs: number;
-  lastError: string | null;
+  warmupState?: "ready" | "loading" | "error";
+  bootElapsedMs?: number;
 };
 
 const ACTIVE_STATUSES = new Set([
@@ -246,13 +267,17 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
   const demoUrlRef = useRef<string | null>(null);
 
   const [gpuStatus, setGpuStatus] = useState<GpuStatusPayload | null>(null);
-  const [workerAuth, setWorkerAuth] = useState<BrowserWorkerAuth | null>(null);
   const [jobs, setJobs] = useState<VocalJobSnapshot[]>([]);
   const [loadingJobs, setLoadingJobs] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [wakingGpu, setWakingGpu] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showCreditGate, setShowCreditGate] = useState(false);
+  /** The worker said 402: shown in the gate with both numbers. Nothing is sent again by itself. */
+  const [shortfall, setShortfall] = useState<CreditShortfall | null>(null);
+  /** The worker said 409: the run costs more than shown. It goes again only from the gate's "Run it". */
+  const [priceAsk, setPriceAsk] = useState<PriceAsk | null>(null);
+  const credits = useCredits();
   /** The job started from exactly this track and these settings. */
   const [lastRun, setLastRun] = useState<{ id: string; key: string } | null>(null);
 
@@ -334,21 +359,19 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
   );
 
   const fetchStatus = useCallback(async (force = false) => {
+    // The engine is only asked about by someone who can use it.
+    if (!isSignedIn) return;
     try {
       const res = await apiFetch(`/api/audio/vocal/status${force ? "?force=1" : ""}`, {
         cache: "no-store",
       });
       if (!res.ok) return;
-      const data = (await res.json()) as {
-        status?: GpuStatusPayload;
-        workerAuth?: BrowserWorkerAuth | null;
-      };
-      if (data.status) setGpuStatus(data.status);
-      if (data.workerAuth !== undefined) setWorkerAuth(data.workerAuth);
+      const data = (await res.json()) as { status?: GpuStatusPayload };
+      if (data.status?.state) setGpuStatus(data.status);
     } catch {
       // Ignore transient status polling error
     }
-  }, []);
+  }, [isSignedIn]);
 
   const fetchJobs = useCallback(async () => {
     if (!isSignedIn) {
@@ -365,36 +388,34 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
       if (Array.isArray(data.jobs)) {
         setJobs(data.jobs);
       }
-      if (data.status) setGpuStatus(data.status);
+      if (data.status?.state) setGpuStatus(data.status);
     } catch {
       // Ignore transient polling error
     }
   }, [isSignedIn]);
 
   useEffect(() => {
-    void fetchStatus(false);
     if (!isLoaded) return;
     if (isSignedIn) {
+      void fetchStatus(false);
       setLoadingJobs(true);
       void fetchJobs().finally(() => setLoadingJobs(false));
     } else {
       setJobs([]);
+      setGpuStatus(null);
       setLoadingJobs(false);
     }
   }, [fetchStatus, fetchJobs, isLoaded, isSignedIn]);
 
   useEffect(() => {
+    // Signed out, nothing is polled: the engine is not theirs to watch.
+    if (!isSignedIn) return;
     const intervalMs = hasActiveJobs ? 1000 : gpuStatus?.state === "booting" ? 4000 : 25000;
-    if (!hasActiveJobs && gpuStatus?.state !== "booting" && !isSignedIn) return;
     const timer = window.setInterval(() => {
-      if (isSignedIn) {
-        void fetchJobs();
-      } else {
-        void fetchStatus(false);
-      }
+      void fetchJobs();
     }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [fetchJobs, fetchStatus, gpuStatus, hasActiveJobs, isSignedIn]);
+  }, [fetchJobs, gpuStatus?.state, hasActiveJobs, isSignedIn]);
 
   const mixerJob = useMemo(() => {
     if (mixerJobId) {
@@ -669,12 +690,11 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
     setWakingGpu(true);
     try {
       const res = await apiFetch("/api/audio/vocal/status", { method: "POST" });
-      if (res.status === 401) {
-        setShowCreditGate(true);
-        return;
-      }
-      const data = (await res.json().catch(() => null)) as { status?: GpuStatusPayload } | null;
-      if (data?.status) setGpuStatus(data.status);
+      const data = await readWorkerJson<{ status?: GpuStatusPayload }>(res);
+      if (data.status?.state) setGpuStatus(data.status);
+    } catch (err) {
+      if (isAuthRequired(err)) setShowCreditGate(true);
+      else setErrorMsg(errorText(err, "Could not wake the engine. Try again."));
     } finally {
       setWakingGpu(false);
     }
@@ -688,7 +708,11 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
       ? lastJob
       : null;
 
-  async function handleSubmitJob() {
+  /**
+   * Separates the track on the stage. `confirmed` is the price the person said yes to after the server asked
+   * for more (409); otherwise the ceiling is the price on screen.
+   */
+  async function handleSubmitJob(confirmed?: number) {
     if (!stagedAudio || runningJob) return;
     if (!isSignedIn) {
       setShowCreditGate(true);
@@ -697,77 +721,82 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
 
     setErrorMsg(null);
     setSubmitting(true);
+    // One key per click: a resent request still starts one job.
+    const idempotencyKey = newIdempotencyKey();
+    const ceiling = confirmed ?? ceilingFor(runCost);
 
     try {
-      const form = new FormData();
-      form.append("file", stagedAudio.file);
-      form.append("settings", JSON.stringify(settings));
+      const request = vocalJobRequest({ file: stagedAudio.file, settings }, { maxCredits: ceiling, idempotencyKey });
+      const res = await apiFetch(request.path, request.init);
+      const data = await readWorkerJson<{ job?: VocalJobSnapshot }>(res);
+      const job = data.job;
+      if (!job) throw new Error("Could not submit separation job.");
 
-      const res = await submitWorkerMultipartForm({
-        workerAuth,
-        refreshStatusUrl: "/api/audio/vocal/status",
-        onWorkerAuth: setWorkerAuth,
-        workerPath: "/api/audio/vocal/jobs",
-        proxyPath: "/api/audio/vocal/jobs",
-        form,
-        fileSizeBytes: stagedAudio.file.size,
-      });
-
-      if (res.status === 401) {
-        setShowCreditGate(true);
-        return;
-      }
-
-      const data = (await res.json().catch(() => null)) as {
-        job?: VocalJobSnapshot;
-        error?: string;
-      } | null;
-
-      if (!res.ok || !data?.job) {
-        throw new Error(data?.error || `Separation submission failed (HTTP ${res.status}).`);
-      }
-
-      setJobs((prev) => [data.job!, ...prev.filter((item) => item.id !== data.job!.id)]);
-      setLastRun({ id: data.job.id, key: runKey });
+      setJobs((prev) => [job, ...prev.filter((item) => item.id !== job.id)]);
+      setLastRun({ id: job.id, key: runKey });
       setPage(1);
       // The queued track shows its progress at the top of the stage.
       scrollToStageTop();
       void fetchJobs();
+      // The run's credits are held now.
+      void credits.refresh();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Could not submit separation job.");
+      const ask = priceAskFor(err, ceiling, (next) => void handleSubmitJob(next), PRICE_REASON);
+      const short = creditShortfall(err);
+      if (ask) {
+        setPriceAsk(ask);
+        setShowCreditGate(true);
+      } else if (short) {
+        setShortfall(short);
+        setShowCreditGate(true);
+        void credits.refresh();
+      } else if (isAuthRequired(err)) setShowCreditGate(true);
+      else setErrorMsg(errorText(err, "Could not submit separation job."));
     } finally {
       setSubmitting(false);
     }
   }
 
-  async function handleRetryJob(id: string) {
+  /** Separates a track again as a new job, for `ceiling` at most: the price its key showed, or one said yes to. */
+  async function handleRetryJob(id: string, ceiling: number) {
     if (!isSignedIn) {
       setShowCreditGate(true);
       return;
     }
     setErrorMsg(null);
-    const res = await apiFetch(`/api/audio/vocal/jobs/${encodeURIComponent(id)}`, {
-      method: "POST",
-    });
-    const data = (await res.json().catch(() => null)) as {
-      job?: VocalJobSnapshot;
-      error?: string;
-    } | null;
-    if (!res.ok || !data?.job) {
-      setErrorMsg(data?.error || "Could not retry vocal separation job.");
-      return;
+    try {
+      const request = vocalRetryRequest(id, { maxCredits: ceiling, idempotencyKey: newIdempotencyKey() });
+      const res = await apiFetch(request.path, request.init);
+      const data = await readWorkerJson<{ job?: VocalJobSnapshot }>(res);
+      const job = data.job;
+      if (!job) throw new Error("Could not retry vocal separation job.");
+      setJobs((prev) => [job, ...prev.filter((item) => item.id !== job.id)]);
+      setPage(1);
+      void credits.refresh();
+    } catch (err) {
+      const ask = priceAskFor(err, ceiling, (next) => void handleRetryJob(id, next), PRICE_REASON);
+      const short = creditShortfall(err);
+      if (ask) {
+        setPriceAsk(ask);
+        setShowCreditGate(true);
+      } else if (short) {
+        setShortfall(short);
+        setShowCreditGate(true);
+        void credits.refresh();
+      } else if (isAuthRequired(err)) setShowCreditGate(true);
+      else setErrorMsg(errorText(err, "Could not retry vocal separation job."));
     }
-    setJobs((prev) => [data.job!, ...prev]);
-    setPage(1);
   }
 
   async function handleDeleteJob(id: string) {
-    const res = await apiFetch(`/api/audio/vocal/jobs/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    });
-    if (!res.ok) {
-      const data = (await res.json().catch(() => null)) as { error?: string } | null;
-      setErrorMsg(data?.error || "Cannot delete job right now.");
+    try {
+      const res = await apiFetch(`/api/audio/vocal/jobs/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      await readWorkerJson<Record<string, unknown>>(res);
+    } catch (err) {
+      if (isAuthRequired(err)) setShowCreditGate(true);
+      else setErrorMsg(errorText(err, "Cannot delete job right now."));
       return;
     }
     if (mixerJobId === id) {
@@ -782,12 +811,27 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
   const pagedJobs = jobs.slice((safePage - 1) * ITEMS_PER_PAGE, safePage * ITEMS_PER_PAGE);
 
   const signedOut = isLoaded && !isSignedIn;
+  // A finished or failed separation settles its credits: read the balance again.
+  useRefreshWhenJobsEnd(jobs, (job) => ACTIVE_STATUSES.has(job.status));
+  /** What this track costs, from its decoded length (the worker measures it again, so "≈"). */
+  const trackSec = stagedAudio?.duration ?? 0;
+  const runCost = trackSec > 0 ? vocalCost({ durationSec: trackSec }) : null;
+  /** Credits a failed separation is giving back that the balance on screen doesn't show yet. */
+  const creditsBackFor = useCreditsBack(jobs, (job) => job.status === "failed");
+  const runCredits = useRunCredits(
+    runCost,
+    trackSec > 0 ? vocalCost({ durationSec: Math.max(0, trackSec - 1.5) }) : null,
+    creditsBackFor(jobs[0]),
+  );
+  const blockLabel = stagedAudio && !signedOut ? runCredits.blockLabel : null;
+  /** "2 min × 2": a track a little over a minute pays for two started minutes, so say so. */
+  const costDetail = trackSec > 0 ? minutesDetail(trackSec, vocalCost({ durationSec: 60 })) : null;
   const latestJob = jobs[0] ?? null;
   const mixerProgress = mixerDuration ? mixerCurrentTime / mixerDuration : 0;
 
   const stagedMeta = stagedAudio
     ? [
-        stagedAudio.duration > 0 ? formatTime(stagedAudio.duration) : null,
+        stagedAudio.duration > 0 ? durationText(stagedAudio.duration) : null,
         stagedAudio.sampleRate > 0 ? `${Math.round(stagedAudio.sampleRate / 100) / 10} kHz` : null,
         stagedAudio.channels > 0 ? (stagedAudio.channels > 1 ? "Stereo" : "Mono") : null,
         formatBytes(stagedAudio.size),
@@ -873,9 +917,14 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
                   <span className="min-w-0 flex-1 basis-[200px] break-words">
                     {latestJob.sourceFileName}: {latestJob.error || "Vocal separation failed."}
                   </span>
-                  <ToolText onClick={() => void handleRetryJob(latestJob.id)} icon={<RotateCcw size={14} aria-hidden />}>
-                    Try again
-                  </ToolText>
+                  {/* A new paid run, with its price on the key. */}
+                  <PaidText
+                    label="Try again"
+                    cost={vocalJobCredits(latestJob)}
+                    back={creditsBackFor(latestJob)}
+                    onRun={() => void handleRetryJob(latestJob.id, ceilingFor(vocalJobCredits(latestJob)))}
+                    icon={<RotateCcw size={14} aria-hidden />}
+                  />
                 </span>
               </Note>
             ) : null
@@ -1071,8 +1120,9 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
                 onMixer={mixerJobId === finishedJob.id ? null : () => showMixer(finishedJob)}
               />
             ) : (
+              <>
               <PrimaryAction
-                label={stagedAudio && signedOut ? "Sign in to separate" : "Separate vocals"}
+                label={stagedAudio && signedOut ? "Sign in to separate" : (blockLabel ?? "Separate vocals")}
                 busyLabel={runningJob ? "Separating…" : "Uploading…"}
                 progress={runningJob ? runningJob.progress / 100 : undefined}
                 icon={
@@ -1083,17 +1133,23 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
                   )
                 }
                 busy={submitting || Boolean(runningJob)}
-                disabled={!stagedAudio}
+                disabled={!stagedAudio || Boolean(blockLabel)}
                 onClick={() => void handleSubmitJob()}
                 hint={
                   stagedAudio ? (
                     <>
-                      <span className="tabular-nums">{VOCAL_COST} credits</span>
+                      <RunCost
+                        cost={runCost}
+                        estimate
+                        detail={costDetail}
+                        fallback={`${vocalCost({ durationSec: 60 })} credits per minute`}
+                      />
                       {gpuStatus?.state === "booting" ? (
                         <>
                           <span aria-hidden>·</span>
                           <span className="tabular-nums">
-                            engine starting {formatElapsedClock(gpuStatus.bootElapsedMs)}
+                            engine starting
+                            {gpuStatus.bootElapsedMs ? ` ${formatElapsedClock(gpuStatus.bootElapsedMs)}` : "…"}
                           </span>
                         </>
                       ) : null}
@@ -1103,6 +1159,10 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
                   )
                 }
               />
+              {runCredits.notice && runCost !== null && !runningJob && !submitting ? (
+                <CreditShortNotice cost={runCost} estimate className="mt-2.5" />
+              ) : null}
+              </>
             )
           }
         >
@@ -1115,9 +1175,11 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
 
           <EngineStatus
             status={gpuStatus}
+            signedOut={signedOut}
             waking={wakingGpu}
             onWake={() => void handleWakeGpu()}
             onRefresh={() => void fetchStatus(true)}
+            onSignIn={() => setShowCreditGate(true)}
           />
         </StudioRail>
 
@@ -1196,12 +1258,16 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
                           ) : null}
                           {!isRunning ? (
                             <>
-                              <ToolIcon
+                              {/* A new paid run: it asks first, with its price. */}
+                              <PaidAgainIcon
                                 label={`Separate ${job.sourceFileName} again`}
-                                onClick={() => void handleRetryJob(job.id)}
+                                title={`Separate ${job.sourceFileName} again?`}
+                                cost={vocalJobCredits(job)}
+                                back={creditsBackFor(job)}
+                                onRun={() => void handleRetryJob(job.id, ceilingFor(vocalJobCredits(job)))}
                               >
                                 <RotateCcw size={15} aria-hidden />
-                              </ToolIcon>
+                              </PaidAgainIcon>
                               <ToolIcon
                                 label={`Delete ${job.sourceFileName}`}
                                 slot="history-remove"
@@ -1254,9 +1320,22 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
 
       <CreditGate
         open={showCreditGate}
-        onClose={() => setShowCreditGate(false)}
+        onClose={() => {
+          setShowCreditGate(false);
+          setShortfall(null);
+          setPriceAsk(null);
+        }}
+        shortfall={shortfall}
+        priceChange={priceAsk}
+        onConfirmPrice={() => {
+          const ask = priceAsk;
+          setPriceAsk(null);
+          setShowCreditGate(false);
+          ask?.run(ask.required);
+        }}
         action="separate vocals"
-        cost={VOCAL_COST}
+        cost={runCost}
+        estimate
         file={stagedAudio?.file}
         settings={settings}
       />
@@ -1452,15 +1531,30 @@ function StemBlock({
 /** Whether the separation engine is awake, with the manual wake / refresh. */
 function EngineStatus({
   status,
+  signedOut,
   waking,
   onWake,
   onRefresh,
+  onSignIn,
 }: {
   status: GpuStatusPayload | null;
+  signedOut: boolean;
   waking: boolean;
   onWake: () => void;
   onRefresh: () => void;
+  onSignIn: () => void;
 }) {
+  if (signedOut) {
+    return (
+      <EngineRow
+        state="asleep"
+        label="Sign in to start the engine."
+        actionLabel="Sign in"
+        onAction={onSignIn}
+        icon={<Lock size={14} aria-hidden />}
+      />
+    );
+  }
   const state = status?.state;
   const asleep = Boolean(status) && state !== "ready";
   return (
@@ -1470,7 +1564,9 @@ function EngineStatus({
         state === "ready"
           ? "Engine ready"
           : state === "booting"
-            ? `Engine starting · ${formatElapsedClock(status?.bootElapsedMs ?? 0)}`
+            ? status?.bootElapsedMs
+              ? `Engine starting · ${formatElapsedClock(status.bootElapsedMs)}`
+              : "Engine starting…"
             : "Engine asleep. It wakes when you start."
       }
       actionLabel={asleep ? "Wake now" : "Refresh"}

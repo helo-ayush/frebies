@@ -10,3 +10,6 @@ next-env.d.ts
 *.zip
 /out/
 /.wrangler/
+.env.development
+.env.test
+.dev.vars

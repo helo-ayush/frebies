@@ -1,9 +1,15 @@
+import { devEndpoint } from "@/lib/security/dev-endpoints";
+import { badRequest } from "@/lib/security/errors";
 import { buildFallbackSegmentsFromWords } from "./dub-deepgram";
 import {
   DUB_TARGET_LANGUAGES,
   DUB_TRIP_DURATION_SEC,
+  MAX_DUB_TRANSLATED_LINE_CHARS,
   computeDubTripWindows,
   getDubLanguageLabel,
+  isDubCancelled,
+  throwIfCancelled,
+  timeoutSignal,
   type DeepgramWord,
   type DubLanguageCode,
   type DubSegment,
@@ -12,8 +18,9 @@ import {
   type DubTtsEngine,
 } from "./dub-types";
 
-const OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions";
-const NVIDIA_CHAT_URL = "https://integrate.api.nvidia.com/v1/chat/completions";
+// The LLM APIs (local fakes in test runs, see lib/security/dev-endpoints.ts).
+const OPENROUTER_CHAT_URL = devEndpoint("OPENROUTER_CHAT_URL", "https://openrouter.ai/api/v1/chat/completions");
+const NVIDIA_CHAT_URL = devEndpoint("NVIDIA_CHAT_URL", "https://integrate.api.nvidia.com/v1/chat/completions");
 const SEGMENT_BATCH_SIZE = 90;
 /**
  * Most the model may think before it answers. Unlimited, it thinks past 28k tokens on a 90-line batch and
@@ -21,6 +28,48 @@ const SEGMENT_BATCH_SIZE = 90;
  */
 const THINKING_TOKENS = 6_000;
 const TRIP_LLM_MAX_WORDS = 1400;
+/** Most tokens one answer may use, thinking included, whatever a caller asks for. */
+const MAX_COMPLETION_TOKENS = 24_000;
+/** Most characters a line may have per second of its time: well past what any voice says (about 18). */
+const MAX_LINE_CHARS_PER_SEC = 30;
+
+/** Token counts one LLM answer reported. Billing reads these. */
+export type DubLlmUsage = {
+  provider: "nvidia" | "openrouter";
+  model: string;
+  /** What the call was for: glossary, chunk, translate or fit. */
+  purpose: string;
+  promptTokens: number;
+  completionTokens: number;
+  reasoningTokens?: number;
+  totalTokens: number;
+  /** In US dollars, when the provider says. */
+  costUsd?: number;
+};
+
+/** What every LLM call of one dub shares: the owner's stop signal, and where token counts go. */
+export type DubLlmContext = {
+  /** Aborts when the owner stops the dub: the request in flight ends and no other is sent. */
+  signal?: AbortSignal | null;
+  onUsage?: (usage: DubLlmUsage) => void;
+  /** Put in front of each usage log line, such as the job id. */
+  logTag?: string;
+};
+
+/**
+ * Shortens a line the model made far too long for its time (a confused or misled answer), so one line
+ * cannot ask the voice for minutes of speech. Lines of a normal length are left as they are.
+ */
+function clampLineToSlot(text: string, slotSec: number): string {
+  const limit = Math.min(
+    MAX_DUB_TRANSLATED_LINE_CHARS,
+    Math.max(80, Math.ceil(Math.max(0, slotSec) * MAX_LINE_CHARS_PER_SEC)),
+  );
+  if (text.length <= limit) return text;
+  const cut = text.slice(0, limit);
+  const space = cut.lastIndexOf(" ");
+  return (space > limit * 0.8 ? cut.slice(0, space) : cut).trim();
+}
 
 /** What the video is about and how its recurring names and terms read in one language. */
 export type DubGlossary = {
@@ -43,6 +92,7 @@ export type TranslateDubInput = {
   /** Read once for the whole video, so every batch names things the same way. */
   glossary?: DubGlossary | null;
   onTripProgress?: (tripIndex: number, totalTrips: number, label: string) => void;
+  llm?: DubLlmContext;
 };
 
 const GLOSSARY_TRANSCRIPT_CHARS = 14_000;
@@ -57,6 +107,7 @@ export async function buildDubGlossary(input: {
   sourceTexts: string[];
   sourceLanguage: DubLanguageCode | string;
   targetLanguages: DubTargetLanguageCode[];
+  llm?: DubLlmContext;
 }): Promise<DubRunGlossary | null> {
   const transcript = input.sourceTexts
     .map((t) => t.trim())
@@ -78,7 +129,10 @@ export async function buildDubGlossary(input: {
   const payload = { targetLanguages: languages, transcript };
 
   try {
-    const { content } = await callDubLlmWithCascade(system, JSON.stringify(payload), 4096);
+    const { content } = await callDubLlmWithCascade(system, JSON.stringify(payload), 4096, undefined, {
+      purpose: "glossary",
+      llm: input.llm,
+    });
     const parsed = extractJsonObject(content);
     const theme = typeof parsed.theme === "string" ? parsed.theme.trim().slice(0, 400) : "";
     const terms: DubRunGlossary["terms"] = [];
@@ -91,14 +145,15 @@ export async function buildDubGlossary(input: {
       for (const { code } of languages) {
         const value = (item.targets as Record<string, unknown>)[code];
         // A term written in the wrong script would teach every batch the wrong thing: leave it out.
-        if (typeof value === "string" && value.trim() && inScript(code, value)) targets[code] = value.trim();
+        if (typeof value === "string" && value.trim() && inScript(code, value)) targets[code] = value.trim().slice(0, 120);
       }
-      if (Object.keys(targets).length > 0) terms.push({ source: item.source.trim(), targets });
+      if (Object.keys(targets).length > 0) terms.push({ source: item.source.trim().slice(0, 120), targets });
       if (terms.length >= GLOSSARY_MAX_TERMS) break;
     }
     if (!theme && terms.length === 0) return null;
     return { theme, terms };
-  } catch {
+  } catch (err) {
+    if (isDubCancelled(err)) throw err;
     // Translation still works without it, batch by batch.
     return null;
   }
@@ -134,6 +189,7 @@ export type ChunkAndTranslateInput = {
   engine?: DubTtsEngine;
   autoTranslate?: boolean;
   onTripProgress?: (tripIndex: number, totalTrips: number, label: string) => void;
+  llm?: DubLlmContext;
 };
 
 export type TranslateDubResult = {
@@ -208,11 +264,14 @@ export function scriptGuard(targetLanguage: string): (content: string) => boolea
 }
 
 /**
- * Fallback only: the same Nemotron 3.5 Super VL served by OpenRouter, free first, then the cheap paid route.
+ * Fallback only: the same Nemotron 3.5 Super VL served by OpenRouter, free first. The paid route costs
+ * money per token, so it is used only when OPENROUTER_ALLOW_PAID=1 is set (off by default).
  * No other model families: their free queues are far too slow for dubbing.
  */
 function getOpenRouterModels(): string[] {
-  return ["nvidia/nemotron-3.5-super-vl:free", "nvidia/nemotron-3.5-super-vl"];
+  const models = ["nvidia/nemotron-3.5-super-vl:free"];
+  if ((process.env.OPENROUTER_ALLOW_PAID || "").trim() === "1") models.push("nvidia/nemotron-3.5-super-vl");
+  return models;
 }
 
 /**
@@ -300,6 +359,50 @@ function matchingBrace(text: string, start: number): number {
   return -1;
 }
 
+type RawLlmUsage = {
+  prompt_tokens?: unknown;
+  completion_tokens?: unknown;
+  total_tokens?: unknown;
+  completion_tokens_details?: { reasoning_tokens?: unknown } | null;
+  cost?: unknown;
+};
+
+function tokenCount(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.round(value) : 0;
+}
+
+/** Logs the token counts an answer reported and hands them to the dub (billing will read them). */
+function reportUsage(
+  raw: RawLlmUsage | null | undefined,
+  meta: { provider: DubLlmUsage["provider"]; model: string; purpose: string; llm?: DubLlmContext },
+): void {
+  if (!raw || typeof raw !== "object") return;
+  const promptTokens = tokenCount(raw.prompt_tokens);
+  const completionTokens = tokenCount(raw.completion_tokens);
+  const reasoning = tokenCount(raw.completion_tokens_details?.reasoning_tokens);
+  const usage: DubLlmUsage = {
+    provider: meta.provider,
+    model: meta.model,
+    purpose: meta.purpose,
+    promptTokens,
+    completionTokens,
+    totalTokens: tokenCount(raw.total_tokens) || promptTokens + completionTokens,
+    ...(reasoning > 0 ? { reasoningTokens: reasoning } : {}),
+    ...(typeof raw.cost === "number" && Number.isFinite(raw.cost) ? { costUsd: raw.cost } : {}),
+  };
+  const tag = meta.llm?.logTag ? ` ${meta.llm.logTag}` : "";
+  console.info(
+    `[dub-llm]${tag} ${usage.purpose} ${usage.provider}/${usage.model} prompt=${usage.promptTokens} ` +
+      `completion=${usage.completionTokens}${usage.reasoningTokens ? ` reasoning=${usage.reasoningTokens}` : ""} ` +
+      `total=${usage.totalTokens}${usage.costUsd !== undefined ? ` cost=$${usage.costUsd}` : ""}`,
+  );
+  try {
+    meta.llm?.onUsage?.(usage);
+  } catch {
+    // Counting must never break the dub.
+  }
+}
+
 async function postChatCompletion(params: {
   url: string;
   apiKey: string;
@@ -310,9 +413,12 @@ async function postChatCompletion(params: {
   extraBody?: Record<string, unknown>;
   maxTokens?: number;
   timeoutMs?: number;
+  provider: DubLlmUsage["provider"];
+  purpose: string;
+  llm?: DubLlmContext;
 }): Promise<string> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? 110_000);
+  throwIfCancelled(params.llm?.signal);
+  const { signal, done } = timeoutSignal(params.timeoutMs ?? 110_000, params.llm?.signal);
 
   try {
     const res = await fetch(params.url, {
@@ -325,14 +431,14 @@ async function postChatCompletion(params: {
       body: JSON.stringify({
         model: params.model,
         temperature: 0.25,
-        max_tokens: params.maxTokens ?? 16384,
         ...params.extraBody,
+        max_tokens: Math.min(MAX_COMPLETION_TOKENS, params.maxTokens ?? 16384),
         messages: [
           { role: "system", content: params.systemPrompt },
           { role: "user", content: params.userPrompt },
         ],
       }),
-      signal: controller.signal,
+      signal,
       cache: "no-store",
     });
 
@@ -343,7 +449,14 @@ async function postChatCompletion(params: {
 
     const json = (await res.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
+      usage?: RawLlmUsage | null;
     };
+    reportUsage(json.usage, {
+      provider: params.provider,
+      model: params.model,
+      purpose: params.purpose,
+      llm: params.llm,
+    });
     const rawContent = json.choices?.[0]?.message?.content;
     const content =
       typeof rawContent === "string" ? rawContent.replace(/<think>[\s\S]*?<\/think>/gi, "").trim() : rawContent;
@@ -351,8 +464,11 @@ async function postChatCompletion(params: {
       throw new Error(`${params.model} returned empty output.`);
     }
     return content;
+  } catch (err) {
+    throwIfCancelled(params.llm?.signal);
+    throw err;
   } finally {
-    clearTimeout(timer);
+    done();
   }
 }
 
@@ -373,9 +489,12 @@ async function callDubLlmWithCascade(
   preferredMaxTokens = 16384,
   /** Rejects an answer that should not be used, such as one in the wrong script. */
   accept: (content: string) => boolean = () => true,
+  call?: { purpose?: string; llm?: DubLlmContext },
 ): Promise<{ content: string; modelUsed: string }> {
   const orKey = getOpenRouterKey();
   const errors: string[] = [];
+  const purpose = call?.purpose || "translate";
+  const llm = call?.llm;
   // An answer that failed the check, kept in case nothing better comes.
   let spare: { content: string; modelUsed: string } | null = null;
 
@@ -398,11 +517,15 @@ async function callDubLlmWithCascade(
           maxTokens,
           timeoutMs,
           extraBody: { chat_template_kwargs: { enable_thinking: true, reasoning_budget: THINKING_TOKENS } },
+          provider: "nvidia",
+          purpose,
+          llm,
         });
         if (accept(content)) return { content, modelUsed: model };
         spare ??= { content, modelUsed: model };
         errors.push(`nvidia/${model}: answer failed the script check (attempt ${attempt})`);
       } catch (err) {
+        if (isDubCancelled(err)) throw err;
         errors.push(`nvidia/${model}: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
@@ -424,17 +547,24 @@ async function callDubLlmWithCascade(
             systemPrompt,
             userPrompt,
             maxTokens: tokenBudgets[i] + THINKING_TOKENS,
+            // The 110 s default: long enough for a free-queue answer, short enough not to stall the dub.
+            timeoutMs: 110_000,
             extraHeaders: {
               "HTTP-Referer": process.env.NEXT_PUBLIC_SITE_URL || "https://frebies.app",
               "X-Title": "frebies AI Dubbing Studio",
             },
-            extraBody: buildExtraBodyForModel(model),
+            // `usage.include` asks OpenRouter for the cost of the answer along with its token counts.
+            extraBody: { ...buildExtraBodyForModel(model), usage: { include: true } },
+            provider: "openrouter",
+            purpose,
+            llm,
           });
           if (accept(content)) return { content, modelUsed: model };
           spare ??= { content, modelUsed: model };
           errors.push(`openrouter/${model}: answer failed the script check`);
           break;
         } catch (err) {
+          if (isDubCancelled(err)) throw err;
           const msg = err instanceof Error ? err.message : String(err);
           errors.push(`openrouter/${model}: ${msg}`);
           if (/\b401\b/.test(msg)) break outer;
@@ -828,11 +958,12 @@ async function callChunkAndTranslateWindow(
     JSON.stringify(payload),
     16384,
     scriptGuard(input.targetLanguage),
+    { purpose: "chunk", llm: input.llm },
   );
   const parsed = extractJsonObject(content);
   const detectedLanguage =
     typeof parsed.detectedLanguage === "string" && parsed.detectedLanguage.trim()
-      ? parsed.detectedLanguage.trim()
+      ? parsed.detectedLanguage.trim().slice(0, 60)
       : getDubLanguageLabel(input.sourceLanguage);
 
   const rawSegs = Array.isArray(parsed.segments) ? parsed.segments : [];
@@ -856,10 +987,11 @@ async function callChunkAndTranslateWindow(
     const clampedE = Math.min(maxEnd + 0.5, Math.max(clampedS + 0.35, rawE));
     lastEnd = clampedS;
 
-    const cleanTranslated = useIndexTts
-      ? stripMarkupForIndexTts(translatedText || sourceText)
-      : translatedText || sourceText;
-    const rawEmo = typeof obj.emotion === "string" ? obj.emotion.trim().toLowerCase() : undefined;
+    const cleanTranslated = clampLineToSlot(
+      useIndexTts ? stripMarkupForIndexTts(translatedText || sourceText) : translatedText || sourceText,
+      clampedE - clampedS,
+    );
+    const rawEmo = typeof obj.emotion === "string" ? obj.emotion.trim().toLowerCase().slice(0, 40) : undefined;
     const rawInt = typeof obj.intensity === "number" && Number.isFinite(obj.intensity) ? obj.intensity : 0.55;
     const emoVector = useIndexTts ? emotionLabelToVector(rawEmo, rawInt) : undefined;
 
@@ -867,7 +999,7 @@ async function callChunkAndTranslateWindow(
       id: `seg_${batchTag}_${segments.length + 1}`,
       startSec: Number(clampedS.toFixed(2)),
       endSec: Number(clampedE.toFixed(2)),
-      sourceText: sourceText || cleanTranslated,
+      sourceText: (sourceText || cleanTranslated).slice(0, MAX_DUB_TRANSLATED_LINE_CHARS),
       translatedText: autoTranslate ? cleanTranslated : "",
       speaker: typeof obj.speaker === "number" ? obj.speaker : 0,
       ...(rawEmo ? { emotion: rawEmo } : {}),
@@ -899,7 +1031,8 @@ async function chunkAndTranslateWordWindowWithBisect(
 ): Promise<{ detectedLanguage: string; segments: DubSegment[]; modelUsed: string }> {
   try {
     return await callChunkAndTranslateWindow(batchWords, batchTag, input, contextTail);
-  } catch {
+  } catch (err) {
+    if (isDubCancelled(err)) throw err;
     if (batchWords.length >= 240 && depth < 3) {
       const midIdx = findBestWordSplitIndex(
         batchWords,
@@ -947,6 +1080,7 @@ async function chunkAndTranslateWordWindowWithBisect(
     sourceLanguage: input.sourceLanguage,
     targetLanguage: input.targetLanguage,
     tone: input.tone,
+    llm: input.llm,
   });
 }
 
@@ -977,6 +1111,7 @@ export async function chunkAndTranslateWordsWithOpenRouter(
 
     const subBatches = splitWordSubBatches(trip.words, TRIP_LLM_MAX_WORDS);
     for (let sIdx = 0; sIdx < subBatches.length; sIdx += 1) {
+      throwIfCancelled(input.llm?.signal);
       const subWords = subBatches[sIdx];
       const part = await chunkAndTranslateWordWindowWithBisect(
         subWords,
@@ -1093,14 +1228,16 @@ async function translateBatch(
     JSON.stringify(payload),
     12288,
     scriptGuard(input.targetLanguage),
+    { purpose: "translate", llm: input.llm },
   );
   const parsed = extractJsonObject(content);
   const detectedLanguage =
     typeof parsed.detectedLanguage === "string" && parsed.detectedLanguage.trim()
-      ? parsed.detectedLanguage.trim()
+      ? parsed.detectedLanguage.trim().slice(0, 60)
       : input.sourceLanguage === "auto"
         ? "English"
         : getDubLanguageLabel(input.sourceLanguage);
+  const slotById = new Map(batch.map((seg) => [seg.id, seg.endSec - seg.startSec]));
 
   const translations = new Map<string, string>();
   const emotions = new Map<string, { emotion?: string; emoVector?: number[] }>();
@@ -1108,11 +1245,14 @@ async function translateBatch(
   for (const item of outSegments) {
     if (!item || typeof item !== "object") continue;
     const obj = item as { id?: unknown; translatedText?: unknown; emotion?: unknown; intensity?: unknown };
-    if (typeof obj.id === "string" && typeof obj.translatedText === "string") {
-      const cleanTxt = useIndexTts ? stripMarkupForIndexTts(obj.translatedText) : obj.translatedText.trim();
+    if (typeof obj.id === "string" && typeof obj.translatedText === "string" && slotById.has(obj.id)) {
+      const cleanTxt = clampLineToSlot(
+        useIndexTts ? stripMarkupForIndexTts(obj.translatedText) : obj.translatedText.trim(),
+        slotById.get(obj.id) ?? 0,
+      );
       translations.set(obj.id, cleanTxt);
       if (useIndexTts && typeof obj.emotion === "string") {
-        const emo = obj.emotion.trim().toLowerCase();
+        const emo = obj.emotion.trim().toLowerCase().slice(0, 40);
         const intensity = typeof obj.intensity === "number" && Number.isFinite(obj.intensity) ? obj.intensity : 0.55;
         emotions.set(obj.id, {
           emotion: emo,
@@ -1132,7 +1272,7 @@ async function translateBatch(
 export async function translateDubSegments(input: TranslateDubInput): Promise<TranslateDubResult> {
   const nonEmpty = input.segments.filter((s) => s.sourceText.trim().length > 0);
   if (nonEmpty.length === 0) {
-    throw new Error("No dialogue lines available to translate.");
+    throw badRequest("There are no spoken lines to translate.", "NO_SPEECH");
   }
 
   const out: DubSegment[] = input.segments.map((seg) => ({ ...seg }));
@@ -1155,6 +1295,7 @@ export async function translateDubSegments(input: TranslateDubInput): Promise<Tr
     input.onTripProgress?.(t, tripEntries.length, `Trip ${t + 1}/${tripEntries.length} (${startMin}m–${endMin}m)`);
 
     for (let start = 0; start < tripSegs.length; start += SEGMENT_BATCH_SIZE) {
+      throwIfCancelled(input.llm?.signal);
       const batch = tripSegs.slice(start, start + SEGMENT_BATCH_SIZE);
       const firstBatchSeg = batch[0];
       const contextBefore = firstBatchSeg
@@ -1218,6 +1359,7 @@ export async function fitLinesToTime(input: {
   /** Exact character targets by line id, from measured voice lengths. Only these lines are rewritten. */
   targets?: Map<string, number>;
   glossary?: DubGlossary | null;
+  llm?: DubLlmContext;
 }): Promise<{ segments: DubSegment[]; changed: number; changedIds: string[] }> {
   const cps = voiceCharsPerSecond(input.targetLanguage);
   const out = input.segments.map((s) => ({ ...s }));
@@ -1262,8 +1404,15 @@ export async function fitLinesToTime(input: {
         targetChars: Math.round(input.targets ? fits : fits * 0.95),
       })),
     };
+    throwIfCancelled(input.llm?.signal);
     try {
-      const { content } = await callDubLlmWithCascade(system, JSON.stringify(payload), 8192, scriptGuard(input.targetLanguage));
+      const { content } = await callDubLlmWithCascade(
+        system,
+        JSON.stringify(payload),
+        8192,
+        scriptGuard(input.targetLanguage),
+        { purpose: "fit", llm: input.llm },
+      );
       const parsed = extractJsonObject(content);
       const rows = Array.isArray(parsed.segments) ? parsed.segments : [];
       for (const row of rows) {
@@ -1271,7 +1420,7 @@ export async function fitLinesToTime(input: {
         if (typeof item.id !== "string" || typeof item.translatedText !== "string") continue;
         const hit = batch.find(({ i }) => out[i].id === item.id);
         if (!hit) continue;
-        const next = item.translatedText.trim();
+        const next = clampLineToSlot(item.translatedText.trim(), hit.slot);
         const nextLen = spokenText(next).length;
         // Only keep a rewrite that really is closer to the time the line has.
         if (next && Math.abs(nextLen - hit.fits) < Math.abs(hit.len - hit.fits)) {
@@ -1280,7 +1429,8 @@ export async function fitLinesToTime(input: {
           changedIds.push(out[hit.i].id);
         }
       }
-    } catch {
+    } catch (err) {
+      if (isDubCancelled(err)) throw err;
       // The lines keep their first translation; the timeline still fits them as well as it can.
     }
   }

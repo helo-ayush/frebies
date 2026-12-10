@@ -1,3 +1,5 @@
+import { sttCost } from "@/lib/billing/prices";
+
 export type SttLanguage = "auto" | "en" | "hi" | "es" | "fr";
 export type SttModel = "fast" | "balanced" | "precise";
 export type SttFormat = "txt" | "srt" | "vtt";
@@ -40,8 +42,9 @@ export const STT_FORMATS: { value: SttFormat; label: string; hint: string }[] = 
   { value: "vtt", label: "VTT", hint: "Web subtitles with cues" },
 ];
 
+/** What a recording costs by its length (lib/billing/prices.ts: per started minute). */
 export function sttCredits(duration: number): number {
-  return Math.max(2, Math.ceil(duration / 60) * 2);
+  return sttCost({ durationSec: Number.isFinite(duration) && duration > 0 ? duration : 0 });
 }
 
 export type SttUtterance = {

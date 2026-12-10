@@ -1,12 +1,16 @@
-import { execFile, spawnSync } from "node:child_process";
-import fs from "node:fs";
 import fsp from "node:fs/promises";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
-
-const execFileAsync = promisify(execFile);
+import { aiLabelArgs, labelWavBytes } from "@/lib/media/ai-label";
+import {
+  mediaTimeoutMs,
+  probeOwnMediaFile,
+  resetMediaBinary,
+  resolveMediaBinary,
+  runMediaTool,
+  safeInputArgs,
+  sniffMediaExtension,
+} from "@/lib/media/probe";
 
 export type ParsedWav = {
   audioFormat: number;
@@ -52,8 +56,41 @@ export function parseWav(buf: Buffer): ParsedWav {
   if (!foundFmt || !pcmData) {
     throw new Error("Incomplete WAV structure (missing fmt or data chunk)");
   }
+  // Header numbers size buffers further on: anything outside real audio is refused here.
+  if (
+    numChannels < 1 ||
+    numChannels > 32 ||
+    sampleRate < 1000 ||
+    sampleRate > 768_000 ||
+    ![8, 16, 24, 32, 64].includes(bitsPerSample)
+  ) {
+    throw new Error("Unsupported WAV format");
+  }
 
   return { audioFormat, numChannels, sampleRate, bitsPerSample, pcmData };
+}
+
+/** True when the bytes start like a RIFF/WAVE file. */
+export function isWavBuffer(buf: Buffer): boolean {
+  return buf.length >= 44 && buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WAVE";
+}
+
+/** Seconds of audio in a WAV buffer (0 when it can't be read). */
+export function wavDurationSec(buf: Buffer): number {
+  try {
+    const p = parseWav(buf);
+    return p.pcmData.length / ((p.bitsPerSample / 8) * p.numChannels) / p.sampleRate;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * ffmpeg input arguments for a WAV file this server wrote itself: read as WAV and from the local file only,
+ * so ffmpeg never guesses its format.
+ */
+export function wavInputArgs(filePath: string): string[] {
+  return safeInputArgs(filePath, { demuxer: "wav" });
 }
 
 export function buildWav(
@@ -214,8 +251,10 @@ export function concatWavSegments(segments: WavSegment[]): {
     parts.push(seg.pcmData);
     totalPcmBytes += seg.pcmData.length;
 
-    if (i < parsed.length - 1 && seg.pauseAfterMs > 0) {
-      const pauseFrames = Math.round((ref.sampleRate * seg.pauseAfterMs) / 1000);
+    // A pause is never longer than 10 s, and one that is not a number is no pause.
+    const pauseMs = Number.isFinite(seg.pauseAfterMs) ? Math.min(10_000, Math.max(0, seg.pauseAfterMs)) : 0;
+    if (i < parsed.length - 1 && pauseMs > 0) {
+      const pauseFrames = Math.round((ref.sampleRate * pauseMs) / 1000);
       const silence = Buffer.alloc(pauseFrames * blockAlign);
       parts.push(silence);
       totalPcmBytes += silence.length;
@@ -264,81 +303,16 @@ export function computeWavPeaks(
   return raw.map((v) => Math.max(0.06, Math.min(1, Math.pow(v / loudest, 0.72))));
 }
 
-let cachedFfmpegPath: string | null | undefined;
-let ffmpegStaticPathChecked = false;
-let ffmpegStaticResolvedPath: string | null = null;
-
-function resolveBundledFfmpegStatic(): string | null {
-  if (!ffmpegStaticPathChecked) {
-    ffmpegStaticPathChecked = true;
-    try {
-      const req = createRequire(import.meta.url);
-      const mod = req("ffmpeg-static");
-      if (typeof mod === "string" && mod.trim()) {
-        ffmpegStaticResolvedPath = mod.trim();
-      }
-    } catch {
-      // Optional or untraced
-    }
-  }
-  if (ffmpegStaticResolvedPath && fs.existsSync(/*turbopackIgnore: true*/ ffmpegStaticResolvedPath)) {
-    return ffmpegStaticResolvedPath;
-  }
-
-  const binName = process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg";
-  const fallbacks = [
-    path.join(process.cwd(), "node_modules", "ffmpeg-static", binName),
-    "/var/task/node_modules/ffmpeg-static/ffmpeg",
-  ];
-  for (const cand of fallbacks) {
-    if (fs.existsSync(/*turbopackIgnore: true*/ cand)) return cand;
-  }
-  return null;
-}
-
-function probeFfmpegExecutable(candidate: string): boolean {
-  try {
-    if (candidate !== "ffmpeg" && !fs.existsSync(/*turbopackIgnore: true*/ candidate)) {
-      return false;
-    }
-    const probe = spawnSync(candidate, ["-version"], {
-      stdio: "ignore",
-      timeout: 4000,
-    });
-    return !probe.error && probe.status === 0;
-  } catch {
-    return false;
-  }
-}
-
+/** Where ffmpeg lives (FFMPEG_PATH, the bundled ffmpeg-static, then the usual places), or null. */
 export function resolveFfmpegPath(): string | null {
-  if (cachedFfmpegPath !== undefined) {
-    return cachedFfmpegPath;
-  }
-
-  const candidates = [
-    process.env.FFMPEG_PATH,
-    resolveBundledFfmpegStatic(),
-    "/usr/bin/ffmpeg",
-    "/usr/local/bin/ffmpeg",
-    "C:\\ffmpeg\\bin\\ffmpeg.exe",
-    "ffmpeg",
-  ].filter(Boolean) as string[];
-
-  for (const cand of candidates) {
-    if (probeFfmpegExecutable(cand)) {
-      cachedFfmpegPath = cand;
-      return cand;
-    }
-  }
-
-  cachedFfmpegPath = null;
-  return null;
+  return resolveMediaBinary("ffmpeg");
 }
 
 export function buildAtempoChain(factor: number): string[] {
   const filters: string[] = [];
-  let rem = factor;
+  // Kept to 0.01x-100x, and anything that is not a positive number means no change: zero or infinity
+  // would never leave the loops below.
+  let rem = Number.isFinite(factor) && factor > 0 ? Math.min(100, Math.max(0.01, factor)) : 1;
   while (rem > 2.0) {
     filters.push("atempo=2.0");
     rem /= 2.0;
@@ -359,6 +333,11 @@ export type PostProcessOptions = {
   metadata: boolean;
   voiceName: string;
   title: string;
+  /**
+   * Synthetic speech (Text to Speech, Video Dubbing): the file says so in its comment and description
+   * (lib/media/ai-label.ts), whatever `metadata` is, on every path out of here.
+   */
+  aiSpeechLabel?: boolean;
 };
 
 /**
@@ -384,11 +363,14 @@ export async function postProcessWav(
   const pitch = Math.max(0.75, Math.min(1.5, options.pitch || 1));
   const needsFilter = Math.abs(speed - 1) > 0.01 || Math.abs(pitch - 1) > 0.01;
   const needsMp3 = options.format === "mp3";
+  const label = Boolean(options.aiSpeechLabel);
+  /** The WAV as it came, when ffmpeg can't be used: still labelled when it is synthetic speech. */
+  const plainWav = () => (label ? labelWavBytes(wavBuffer) : wavBuffer);
 
   const ffmpeg = resolveFfmpegPath();
   if (!ffmpeg) {
     return {
-      buffer: wavBuffer,
+      buffer: plainWav(),
       format: "wav",
       mimeType: "audio/wav",
       durationSeconds: rawDuration,
@@ -396,7 +378,7 @@ export async function postProcessWav(
     };
   }
 
-  if (!needsFilter && !needsMp3 && !options.metadata) {
+  if (!needsFilter && !needsMp3 && !options.metadata && !label) {
     return {
       buffer: wavBuffer,
       format: "wav",
@@ -410,6 +392,7 @@ export async function postProcessWav(
   const inPath = path.join(workDir, "in.wav");
   const outWavPath = path.join(workDir, "processed.wav");
   const outMp3Path = path.join(workDir, "out.mp3");
+  const timeoutMs = mediaTimeoutMs(rawDuration);
 
   try {
     await fsp.writeFile(inPath, wavBuffer);
@@ -425,19 +408,22 @@ export async function postProcessWav(
 
     let wavForMetrics = wavBuffer;
     if (filterChain.length > 0) {
-      await execFileAsync(ffmpeg, [
-        "-y",
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-i",
-        inPath,
-        "-filter:a",
-        filterChain.join(","),
-        "-c:a",
-        "pcm_s16le",
-        outWavPath,
-      ]);
+      await runMediaTool(
+        "ffmpeg",
+        [
+          "-y",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          ...wavInputArgs(inPath),
+          "-filter:a",
+          filterChain.join(","),
+          "-c:a",
+          "pcm_s16le",
+          outWavPath,
+        ],
+        { timeoutMs },
+      );
       wavForMetrics = await fsp.readFile(outWavPath);
     } else {
       await fsp.copyFile(inPath, outWavPath);
@@ -448,32 +434,38 @@ export async function postProcessWav(
       finalParsed.pcmData.length / ((finalParsed.bitsPerSample / 8) * finalParsed.numChannels) / finalParsed.sampleRate;
     const finalPeaks = computeWavPeaks(finalParsed.pcmData, finalParsed.bitsPerSample, finalParsed.numChannels, 80);
 
-    const metaArgs = options.metadata
-      ? [
-          "-metadata",
-          `title=${options.title}`,
-          "-metadata",
-          "artist=frebies Voice Studio",
-          "-metadata",
-          `comment=Voice: ${options.voiceName}`,
-        ]
-      : ["-map_metadata", "-1"];
+    // With the label, the comment is the label (lib/media/ai-label.ts) instead of the voice's name.
+    const metaArgs = (format: "mp3" | "wav") => [
+      ...(options.metadata
+        ? [
+            "-metadata",
+            `title=${options.title}`,
+            "-metadata",
+            "artist=frebies Voice Studio",
+            ...(label ? [] : ["-metadata", `comment=Voice: ${options.voiceName}`]),
+          ]
+        : ["-map_metadata", "-1"]),
+      ...(label ? aiLabelArgs(format) : []),
+    ];
 
     if (needsMp3) {
-      await execFileAsync(ffmpeg, [
-        "-y",
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-i",
-        outWavPath,
-        "-c:a",
-        "libmp3lame",
-        "-b:a",
-        `${options.bitrate || 192}k`,
-        ...metaArgs,
-        outMp3Path,
-      ]);
+      await runMediaTool(
+        "ffmpeg",
+        [
+          "-y",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          ...wavInputArgs(outWavPath),
+          "-c:a",
+          "libmp3lame",
+          "-b:a",
+          `${options.bitrate || 192}k`,
+          ...metaArgs("mp3"),
+          outMp3Path,
+        ],
+        { timeoutMs },
+      );
       const mp3Buf = await fsp.readFile(outMp3Path);
       return {
         buffer: mp3Buf,
@@ -484,20 +476,24 @@ export async function postProcessWav(
       };
     }
 
-    if (options.metadata) {
+    if (options.metadata || label) {
+      // Tags only: the sound is copied as it is.
       const taggedWav = path.join(workDir, "tagged.wav");
-      await execFileAsync(ffmpeg, [
-        "-y",
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-i",
-        outWavPath,
-        "-c:a",
-        "copy",
-        ...metaArgs,
-        taggedWav,
-      ]);
+      await runMediaTool(
+        "ffmpeg",
+        [
+          "-y",
+          "-hide_banner",
+          "-loglevel",
+          "error",
+          ...wavInputArgs(outWavPath),
+          "-c:a",
+          "copy",
+          ...metaArgs("wav"),
+          taggedWav,
+        ],
+        { timeoutMs },
+      );
       const buf = await fsp.readFile(taggedWav);
       return {
         buffer: buf,
@@ -518,10 +514,10 @@ export async function postProcessWav(
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | null)?.code;
     if (code === "ENOENT" || code === "EACCES") {
-      cachedFfmpegPath = null;
+      resetMediaBinary("ffmpeg");
     }
     return {
-      buffer: wavBuffer,
+      buffer: plainWav(),
       format: "wav",
       mimeType: "audio/wav",
       durationSeconds: rawDuration,
@@ -535,13 +531,12 @@ export async function postProcessWav(
 /**
  * Decode compressed audio (FLAC/MP3/OGG/M4A) returned by GPU servers into canonical PCM_16 WAV.
  * If the buffer is already RIFF/WAVE, returns it immediately with zero overhead.
+ * Anything else is probed first and decoded with its probed demuxer forced; `maxDurationSec` also caps
+ * how much is decoded. Meant for audio from our own servers and storage: a buffer that is not plain
+ * audio throws a plain Error (a server fault), never a ClientError. User uploads go through the probe.
  */
-export async function ensureWavBuffer(buf: Buffer): Promise<Buffer> {
-  if (
-    buf.length >= 44 &&
-    buf.toString("ascii", 0, 4) === "RIFF" &&
-    buf.toString("ascii", 8, 12) === "WAVE"
-  ) {
+export async function ensureWavBuffer(buf: Buffer, opts: { maxDurationSec?: number } = {}): Promise<Buffer> {
+  if (isWavBuffer(buf)) {
     return buf;
   }
   const ffmpeg = resolveFfmpegPath();
@@ -549,14 +544,30 @@ export async function ensureWavBuffer(buf: Buffer): Promise<Buffer> {
     throw new Error("ffmpeg unavailable to decode compressed audio response.");
   }
   const workDir = await fsp.mkdtemp(path.join(os.tmpdir(), "frebies-dec-"));
-  const inPath = path.join(workDir, "in.bin");
+  const inPath = path.join(workDir, `in.${sniffMediaExtension(buf)}`);
   const outPath = path.join(workDir, "out.wav");
   try {
     await fsp.writeFile(inPath, buf);
-    await execFileAsync(
-      ffmpeg,
-      ["-y", "-hide_banner", "-loglevel", "error", "-i", inPath, "-c:a", "pcm_s16le", outPath],
-      { timeout: 90_000 },
+    const probe = await probeOwnMediaFile(inPath, { kinds: ["audio"], maxDurationSec: opts.maxDurationSec });
+    if (!probe.hasAudio) throw new Error("ensureWavBuffer: the audio has no audio stream.");
+    const limit = typeof opts.maxDurationSec === "number" ? ["-t", String(opts.maxDurationSec)] : [];
+    await runMediaTool(
+      "ffmpeg",
+      [
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        ...safeInputArgs(inPath, probe),
+        "-vn",
+        "-sn",
+        "-dn",
+        ...limit,
+        "-c:a",
+        "pcm_s16le",
+        outPath,
+      ],
+      { timeoutMs: mediaTimeoutMs(probe.durationSec) },
     );
     return await fsp.readFile(outPath);
   } finally {
@@ -574,7 +585,7 @@ export async function compressWavForTransport(
   bitrateKbps = 256,
 ): Promise<{ buffer: Buffer; mimeType: string; ext: string }> {
   const ffmpeg = resolveFfmpegPath();
-  if (!ffmpeg) {
+  if (!ffmpeg || !isWavBuffer(wavBuf)) {
     return { buffer: wavBuf, mimeType: "audio/wav", ext: "wav" };
   }
   const workDir = await fsp.mkdtemp(path.join(os.tmpdir(), "frebies-tx-"));
@@ -583,11 +594,12 @@ export async function compressWavForTransport(
   const outPath = path.join(workDir, `out.${ext}`);
   try {
     await fsp.writeFile(inPath, wavBuf);
+    const input = ["-y", "-hide_banner", "-loglevel", "error", ...wavInputArgs(inPath)];
     const args =
       mode === "flac"
-        ? ["-y", "-hide_banner", "-loglevel", "error", "-i", inPath, "-c:a", "flac", "-compression_level", "3", outPath]
-        : ["-y", "-hide_banner", "-loglevel", "error", "-i", inPath, "-c:a", "libmp3lame", "-b:a", `${bitrateKbps}k`, outPath];
-    await execFileAsync(ffmpeg, args, { timeout: 90_000 });
+        ? [...input, "-c:a", "flac", "-compression_level", "3", outPath]
+        : [...input, "-c:a", "libmp3lame", "-b:a", `${bitrateKbps}k`, outPath];
+    await runMediaTool("ffmpeg", args, { timeoutMs: mediaTimeoutMs(wavDurationSec(wavBuf)) });
     const out = await fsp.readFile(outPath);
     if (out.length > 256 && out.length < wavBuf.length) {
       return {

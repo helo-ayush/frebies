@@ -96,6 +96,8 @@ function slicePcm16Mono(
   startSec: number,
   endSec: number,
 ): Int16Array {
+  // A time that is not a number slices nothing; every slice stays inside the audio it is cut from.
+  if (!Number.isFinite(startSec) || !Number.isFinite(endSec)) return new Int16Array(0);
   const bytesPerSample = bitsPerSample / 8;
   const blockAlign = bytesPerSample * numChannels;
   const totalFrames = Math.floor(pcmData.length / blockAlign);
@@ -338,14 +340,21 @@ export function extractVad20sCloneReference(params: {
         searchWords[i].start - searchWords[i - 1].end > 0.75 ||
         hitsForeign(searchWords[i - 1].end, searchWords[i].start);
       if (!isBreak) continue;
-      const runWords = searchWords.slice(runStartIdx, i);
+      let runWords = searchWords.slice(runStartIdx, i);
       runStartIdx = i;
       if (runWords.length === 0) continue;
+      // One long unbroken stretch: only its opening words are used, so no sample (and no buffer cut for
+      // it) is ever longer than a window, however long the speaker runs on.
+      const runLimit = runWords[0].start + maxWindowSec;
+      if (runWords[runWords.length - 1].end > runLimit) {
+        const opening = runWords.filter((w) => w.end <= runLimit);
+        runWords = opening.length > 0 ? opening : runWords.slice(0, 1);
+      }
 
       const s = Math.max(0, runWords[0].start - 0.08);
       const e = Math.min(totalDurSec, runWords[runWords.length - 1].end + 0.1);
       const dur = e - s;
-      if (dur < 1.2) continue;
+      if (!(dur >= 1.2) || dur > maxWindowSec + 0.5) continue;
 
       const vad = voicedRatioInRange(profile, s, e);
       const avgConf = runWords.reduce((acc, w) => acc + w.confidence, 0) / runWords.length;
@@ -582,6 +591,7 @@ export function sliceSegmentEmotionAudio(
   }
 
   if (parsed.bitsPerSample !== 16 || parsed.sampleRate <= 0) return null;
+  if (!Number.isFinite(startSec) || !Number.isFinite(endSec) || startSec < 0 || endSec < startSec) return null;
   const cappedEnd = Math.min(endSec, startSec + 12.0);
   if (cappedEnd - startSec < 0.75) return null;
 

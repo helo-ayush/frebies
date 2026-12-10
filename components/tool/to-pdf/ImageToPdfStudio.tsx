@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useState, type DragEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -11,11 +11,12 @@ import {
   Pencil,
   Plus,
   RotateCw,
+  Square,
   Trash2,
 } from "lucide-react";
 import { StudioDropzone, StudioChip } from "@/components/tool/studio/StudioDropzone";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
-import { useImageQueue } from "@/components/tool/studio/useImageQueue";
+import { stripSource, useImageQueue } from "@/components/tool/studio/useImageQueue";
 import {
   ActionRow,
   DownloadAction,
@@ -30,8 +31,10 @@ import {
   ToolText,
 } from "@/components/tool/kit";
 import { Filmstrip } from "@/components/tool/viewer/Filmstrip";
-import { canvasToBlob, downloadBlob, loadImageFile, formatBytes, transformImage } from "@/lib/image/encode";
-import { buildPdf, type PdfImagePage } from "@/lib/image/pdf";
+import { canvasToBlob, downloadBlob, formatBytes, transformCanvas } from "@/lib/image/encode";
+import { assertCanvasFits, breathe, decodeImage, releaseCanvas } from "@/lib/image/decode";
+import { failureSummary, imageErrorMessage, isTooBigError } from "@/lib/image/errors";
+import { buildPdfFromBlobs, type PdfBlobPage } from "@/lib/image/pdf";
 import { pagePixelSize, pagePoints, renderPdfPage } from "@/lib/image/pdf-page";
 import { PdfControls } from "./PdfControls";
 import {
@@ -44,8 +47,6 @@ import {
   pdfFilename,
   type PdfSettings,
 } from "./model";
-
-const MAX_FILES = 25;
 
 type StageView = "grid" | "single";
 
@@ -82,6 +83,8 @@ function PageImage({
         src={src}
         alt={alt}
         draggable={false}
+        loading="lazy"
+        decoding="async"
         className={`pointer-events-none absolute left-1/2 top-1/2 max-w-none select-none ${
           cover ? "object-cover" : "object-contain"
         }`}
@@ -96,7 +99,7 @@ function PageImage({
   );
 }
 
-export function ImageToPdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
+export function ImageToPdfStudio() {
   const {
     items,
     activeItem,
@@ -116,18 +119,20 @@ export function ImageToPdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
     reorderItem,
     reverseItems,
   } = useImageQueue({
-    maxFiles: MAX_FILES,
-    maxSizeMB,
+    // No limit on file size or page count: everything runs on this device.
     formatHint: "JPG, PNG or WebP",
     noun: "image",
+    thumbnails: true,
   });
 
   const [settings, setSettings] = useState<PdfSettings>(DEFAULT_PDF_SETTINGS);
   const [notice, setNotice] = useState<string | null>(null);
-  const [noticeTone, setNoticeTone] = useState<"success" | "error">("success");
+  const [noticeTone, setNoticeTone] = useState<"success" | "error" | "info">("success");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [result, setResult] = useState<{ blob: Blob; name: string; bytes: number } | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const stopRef = useRef(false);
 
   // "grid" is the page order, "single" previews one page at full size
   const [stageView, setStageView] = useState<StageView>("grid");
@@ -298,89 +303,140 @@ export function ImageToPdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
     setProgress({ done: 0, total: items.length });
     setNotice(null);
     setResult(null);
+    stopRef.current = false;
+    setStopping(false);
 
     try {
       const marginPercent = settings.pageSize === "fit" ? 0 : marginMeta(settings.margin).percent;
       const background = backgroundValue(settings.background);
       const textColor =
         settings.background === "black" ? "rgba(255,255,255,0.6)" : "#8b8578";
-      const pages: PdfImagePage[] = [];
+      const pages: PdfBlobPage[] = [];
+      const failed: { name: string; message: string }[] = [];
 
       for (let index = 0; index < items.length; index += 1) {
+        if (stopRef.current) {
+          setNoticeTone("info");
+          setNotice("Stopped before the PDF was made. Press Create PDF to start again.");
+          return;
+        }
         const item = items[index];
-        const image = await loadImageFile(item.file);
         const rotation = pageRotations[item.id] || 0;
 
-        // Apply per-page lossless rotation if user adjusted this page
-        let pageSource: CanvasImageSource = image;
-        let sourceW = image.naturalWidth || item.width || 1;
-        let sourceH = image.naturalHeight || item.height || 1;
-
-        if (rotation !== 0) {
-          pageSource = transformImage(image, { rotation });
-          if (rotation === 90 || rotation === 270) {
-            const temp = sourceW;
-            sourceW = sourceH;
-            sourceH = temp;
+        // One page at a time: decode, lay it out, keep only its JPEG, free the rest.
+        try {
+          // A page this browser cannot hold is reported before the picture is decoded.
+          if (item.width && item.height && (settings.pageSize === "fit" || rotation !== 0)) {
+            assertCanvasFits(item.width, item.height);
           }
+          const image = await decodeImage(item.file);
+          let turned: HTMLCanvasElement | null = null;
+          let canvas: HTMLCanvasElement | null = null;
+          try {
+            // Apply per-page lossless rotation if user adjusted this page
+            let pageSource: CanvasImageSource = image.source;
+            let sourceW = image.width || item.width || 1;
+            let sourceH = image.height || item.height || 1;
+
+            if (rotation !== 0) {
+              turned = transformCanvas(image.source, sourceW, sourceH, { rotation });
+              pageSource = turned;
+              if (rotation === 90 || rotation === 270) {
+                const temp = sourceW;
+                sourceW = sourceH;
+                sourceH = temp;
+              }
+            }
+
+            const points = pagePoints({
+              pageSize: settings.pageSize,
+              orientation: settings.orientation,
+              imageWidth: sourceW,
+              imageHeight: sourceH,
+            });
+            // "Fit image" pages keep the picture's own pixels, at any size.
+            // Paper sizes are drawn at print resolution.
+            const pixels =
+              settings.pageSize === "fit"
+                ? { width: sourceW, height: sourceH }
+                : pagePixelSize(points.widthPt, points.heightPt);
+
+            canvas = renderPdfPage(pageSource, {
+              width: pixels.width,
+              height: pixels.height,
+              marginPercent,
+              fit: settings.fit,
+              background,
+              pageNumber: settings.pageNumbers ? `${index + 1} / ${items.length}` : undefined,
+              pageNumberPosition: settings.pageNumberPosition,
+              textColor,
+              grayscale: settings.grayscale,
+            });
+            releaseCanvas(turned);
+            turned = null;
+            image.release();
+
+            const jpeg = await canvasToBlob(canvas, "jpeg", settings.quality / 100);
+            pages.push({
+              jpeg,
+              pixelWidth: canvas.width,
+              pixelHeight: canvas.height,
+              widthPt: points.widthPt,
+              heightPt: points.heightPt,
+            });
+          } finally {
+            releaseCanvas(turned);
+            releaseCanvas(canvas);
+            image.release();
+          }
+        } catch (thrown) {
+          // This page could not be made on this device; leave it out and carry on.
+          console.error("PDF page failed:", thrown);
+          failed.push({
+            name: item.file.name,
+            message: isTooBigError(thrown)
+              ? "This image is too big for this browser to handle. Try it on a computer with more memory, or pick a paper size such as A4."
+              : imageErrorMessage(thrown),
+          });
         }
-
-        const points = pagePoints({
-          pageSize: settings.pageSize,
-          orientation: settings.orientation,
-          imageWidth: sourceW,
-          imageHeight: sourceH,
-        });
-        const pixels = pagePixelSize(points.widthPt, points.heightPt);
-
-        const canvas = renderPdfPage(pageSource, {
-          width: pixels.width,
-          height: pixels.height,
-          marginPercent,
-          fit: settings.fit,
-          background,
-          pageNumber: settings.pageNumbers ? `${index + 1} / ${items.length}` : undefined,
-          pageNumberPosition: settings.pageNumberPosition,
-          textColor,
-          grayscale: settings.grayscale,
-        });
-
-        const jpegBlob = await canvasToBlob(canvas, "jpeg", settings.quality / 100);
-        pages.push({
-          jpeg: new Uint8Array(await jpegBlob.arrayBuffer()),
-          pixelWidth: canvas.width,
-          pixelHeight: canvas.height,
-          widthPt: points.widthPt,
-          heightPt: points.heightPt,
-        });
         setProgress({ done: index + 1, total: items.length });
+        await breathe();
+      }
+
+      if (pages.length === 0) {
+        setNoticeTone("error");
+        setNotice(failureSummary(failed, "added") || "The PDF could not be built. Try another image or page size.");
+        return;
       }
 
       const name = pdfFilename(settings.filename);
-      const pdf = buildPdf(pages, { title: name, creator: "frebies" });
+      const pdf = buildPdfFromBlobs(pages, { title: name, creator: "frebies" });
       downloadBlob(pdf, name);
       setResult({ blob: pdf, name, bytes: pdf.size });
-      setNoticeTone("success");
+      setNoticeTone(failed.length ? "error" : "success");
       setNotice(
         `Exported ${name} · ${pages.length} page${pages.length === 1 ? "" : "s"} · ${formatBytes(
           pdf.size,
-        )}.`,
+        )}.${failed.length ? ` ${failureSummary(failed, "added")}` : ""}`,
       );
     } catch (thrown) {
       setNoticeTone("error");
-      setNotice(
-        thrown instanceof Error
-          ? thrown.message
-          : "The PDF could not be built. Try another image or page size.",
-      );
+      setNotice(imageErrorMessage(thrown, "The PDF could not be built. Try another image or page size."));
     } finally {
       setBusy(false);
       setProgress(null);
+      setStopping(false);
     }
+  }
+
+  function stopRun() {
+    stopRef.current = true;
+    setStopping(true);
   }
 
   const pageWord = items.length === 1 ? "page" : "pages";
   const noticeError = noticeTone === "error" ? notice : null;
+  const noticeInfo = noticeTone === "info" ? notice : null;
   const pageNumberAlign =
     settings.pageNumberPosition === "bottom-right"
       ? "text-right"
@@ -397,7 +453,7 @@ export function ImageToPdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
             title="Drop images to make a PDF"
             description="Each image becomes one page. Put them in order, rotate any that are sideways, then pick a paper size."
             buttonLabel="Choose images"
-            limits={`JPG, PNG or WebP · up to ${maxSizeMB} MB each · up to ${MAX_FILES} pages`}
+            limits="JPG, PNG or WebP · No file size or page limit"
             onChoose={() => openPicker()}
             dragging={dragging}
             onDragOver={onDragOver}
@@ -514,13 +570,15 @@ export function ImageToPdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                                   className="block h-full w-full"
                                   style={{ padding: `${effectiveMarginPercent}%` }}
                                 >
-                                  <PageImage
-                                    src={item.preview}
-                                    alt=""
-                                    rotation={pageRot}
-                                    cover={settings.fit === "cover"}
-                                    grayscale={settings.grayscale}
-                                  />
+                                  {stripSource(item) ? (
+                                    <PageImage
+                                      src={stripSource(item) ?? ""}
+                                      alt=""
+                                      rotation={pageRot}
+                                      cover={settings.fit === "cover"}
+                                      grayscale={settings.grayscale}
+                                    />
+                                  ) : null}
                                 </span>
                                 {settings.pageNumbers && (
                                   <span
@@ -582,18 +640,16 @@ export function ImageToPdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                       );
                     })}
 
-                    {items.length < MAX_FILES && (
-                      <li className="flex">
-                        <button
-                          type="button"
-                          onClick={() => openPicker()}
-                          className="fb-hatch flex min-h-[150px] w-full flex-col items-center justify-center gap-3 border border-dashed border-line-strong text-[13px] font-semibold uppercase transition-colors hover:border-ink hover:bg-ink hover:text-white"
-                        >
-                          <Plus size={22} aria-hidden />
-                          Add images
-                        </button>
-                      </li>
-                    )}
+                    <li className="flex">
+                      <button
+                        type="button"
+                        onClick={() => openPicker()}
+                        className="fb-hatch flex min-h-[150px] w-full flex-col items-center justify-center gap-3 border border-dashed border-line-strong text-[13px] font-semibold uppercase transition-colors hover:border-ink hover:bg-ink hover:text-white"
+                      >
+                        <Plus size={22} aria-hidden />
+                        Add images
+                      </button>
+                    </li>
                   </ul>
                 </div>
               )}
@@ -687,11 +743,11 @@ export function ImageToPdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                 addLabel="Add images"
                 activeId={activeItem.id}
                 onSelect={setActiveId}
-                onAdd={items.length < MAX_FILES ? () => openPicker() : undefined}
+                onAdd={() => openPicker()}
                 items={items.map((item, index) => ({
                   id: item.id,
                   name: `page ${index + 1}: ${item.file.name}`,
-                  src: item.preview,
+                  src: stripSource(item),
                   badge: String(index + 1).padStart(2, "0"),
                 }))}
               />
@@ -721,6 +777,7 @@ export function ImageToPdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
 
         {error ? <Note tone="error" className="m-3 shrink-0">{error}</Note> : null}
         {noticeError ? <Note tone="error" className="m-3 shrink-0">{noticeError}</Note> : null}
+        {noticeInfo ? <Note className="m-3 shrink-0">{noticeInfo}</Note> : null}
       </StudioStage>
 
       <StudioRail
@@ -746,6 +803,7 @@ export function ImageToPdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
               </ActionRow>
             </>
           ) : (
+            <>
             <PrimaryAction
               label={
                 items.length > 0
@@ -768,6 +826,14 @@ export function ImageToPdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                   : "Add images to get started"
               }
             />
+            {busy ? (
+              <ActionRow>
+                <SecondaryAction onClick={stopRun} disabled={stopping} icon={<Square size={12} aria-hidden />}>
+                  {stopping ? "Stopping…" : "Stop"}
+                </SecondaryAction>
+              </ActionRow>
+            ) : null}
+            </>
           )
         }
       >

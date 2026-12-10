@@ -72,7 +72,15 @@ type Sheet = {
   more: number;
 };
 
-const MAX_ROWS = 4000;
+/**
+ * Rows laid out at most. Each costs about 90 KB of memory once laid out as pages, so a sheet past this
+ * would stop the tab: its other rows are named at the end instead of drawn. It follows the device's own
+ * memory where the browser tells it (20,000 rows open in about 35 s and under 2 GB on an 8 GB computer).
+ */
+const MAX_ROWS = (() => {
+  const memory = typeof navigator === "undefined" ? undefined : (navigator as { deviceMemory?: number }).deviceMemory;
+  return memory === undefined ? 10000 : memory >= 8 ? 20000 : memory >= 4 ? 10000 : 5000;
+})();
 const MAX_COLS = 1000;
 /** Rows and columns with nothing but looks are kept up to here after the last words. */
 const BARE_ROWS = 60;
@@ -293,7 +301,7 @@ function tableOf(
     return { cells, h: neat(h * scale), ...(r < sheet.head ? { head: true } : {}) };
   });
   if (sheet.more > 0) {
-    const text = `... and ${sheet.more.toLocaleString("en")} more rows`;
+    const text = `... and ${sheet.more.toLocaleString("en")} more rows, too many to open in a browser at once`;
     const note: FlowPara = {
       kind: "para",
       runs: [{ text, style: { size: neat(10 * scale), italic: true, color: "#666666" } }],

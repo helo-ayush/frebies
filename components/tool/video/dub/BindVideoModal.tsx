@@ -19,15 +19,17 @@ import {
   verifyVideoMatchesDubDuration,
   type DurationMatchCheck,
 } from "./video-audio-utils";
-import { apiFetch } from "@/lib/worker/client";
+import { apiFetch, newIdempotencyKey, withIdempotencyKey } from "@/lib/worker/client";
+import { errorText, isAuthRequired, readWorkerJson } from "@/lib/worker/errors";
 
 export type BindVideoModalProps = {
   job: DubJobSnapshot | null;
   /** Every finished language of a multi-language dub: all of them go into the video at once. */
   groupJobs?: DubJobSnapshot[] | null;
   loadedVideoFile: File | null;
-  workerAuth?: { url: string; token: string; expiresAt: number } | null;
   onClose: () => void;
+  /** The sign-in ran out: open the sign-in gate. */
+  onAuthRequired?: () => void;
   onDownloadText: (content: string, fileName: string) => void;
   onSavedToVault?: (updatedJob: DubJobSnapshot) => void;
 };
@@ -74,8 +76,8 @@ export function BindVideoModal({
   job,
   groupJobs,
   loadedVideoFile,
-  workerAuth,
   onClose,
+  onAuthRequired,
   onDownloadText,
   onSavedToVault,
 }: BindVideoModalProps) {
@@ -213,35 +215,17 @@ export function BindVideoModal({
       const form = new FormData();
       form.append("file", boundResult.blob, boundResult.fileName);
       form.append("fileName", boundResult.fileName);
-      let res: Response | null = null;
-      if (workerAuth && workerAuth.expiresAt > Date.now() + 60_000) {
-        try {
-          const direct = await fetch(`${workerAuth.url}/api/video/dub/jobs/${currentJob.id}`, {
-            method: "POST",
-            headers: { "x-worker-token": workerAuth.token },
-            body: form,
-          });
-          if (direct.status < 500) {
-            res = direct;
-          }
-        } catch {
-          // Fall back to Next.js API proxy
-        }
-      }
-      if (!res) {
-        res = await apiFetch(`/api/video/dub/jobs/${currentJob.id}`, {
-          method: "POST",
-          body: form,
-        });
-      }
-      const data = (await res.json()) as { job?: DubJobSnapshot; error?: string };
-      if (!res.ok || !data.job) {
-        throw new Error(data.error || "Could not upload bound MP4 to vault.");
-      }
+      const res = await apiFetch(
+        `/api/video/dub/jobs/${encodeURIComponent(currentJob.id)}`,
+        withIdempotencyKey({ method: "POST", body: form }, newIdempotencyKey()),
+      );
+      const data = await readWorkerJson<{ job?: DubJobSnapshot }>(res);
+      if (!data.job) throw new Error("Could not upload bound MP4 to vault.");
       setBoundResult((cur) => (cur ? { ...cur, savedToVault: true } : cur));
       onSavedToVault?.(data.job);
     } catch (err) {
-      setBindError(err instanceof Error ? err.message : "Upload failed.");
+      if (isAuthRequired(err) && onAuthRequired) onAuthRequired();
+      else setBindError(errorText(err, "Upload failed."));
     } finally {
       setSavingVault(false);
     }

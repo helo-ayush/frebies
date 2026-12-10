@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, FileText, ImageDown, Loader2, Pencil } from "lucide-react";
+import { Download, FileText, ImageDown, Loader2, Pencil, X } from "lucide-react";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import { RailSlider } from "@/components/tool/studio/RailSlider";
 import { RailCards, RailEnds } from "@/components/tool/studio/RailControls";
@@ -27,15 +27,18 @@ import { DropOver } from "@/components/tool/viewer/DropOver";
 import { ImageLightbox } from "@/components/tool/viewer/Lightbox";
 import { PdfLightbox, PdfReader } from "@/components/tool/viewer/PdfReader";
 import { DropChip } from "@/components/tool/kit/Dropzone";
-import { downloadAllAsZip, downloadBlob } from "@/lib/image/encode";
+import { downloadBlob } from "@/lib/image/encode";
 import { TextRow, ToggleRow } from "../DocumentKit";
 import { PdfDropzone } from "../PdfDropzone";
 import { PdfPageGrid, usePdfDocument, type PageSize } from "../PdfPages";
-import { fileStem, formatBytes, pagesOf, parseRanges, rangeLabel } from "../model";
+import { everyFew, fileStem, formatBytes, pagesOf, parseRanges, rangeLabel } from "../model";
+import { TOO_BIG, isTooBig } from "../too-big";
 import { usePdfQueue } from "../usePdfQueue";
+import { zipBlobs } from "../zip";
 import {
   outputPixels,
   renderPagesToImages,
+  type PageFailure,
   type PageImage,
   type PageImageFormat,
 } from "./render-engine";
@@ -73,7 +76,7 @@ function safeName(value: string) {
   return value.replace(/[<>:"/\\|?*\u0000-\u001f]+/g, "-").trim().slice(0, 90) || "pages";
 }
 
-export function PdfToJpgStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
+export function PdfToJpgStudio() {
   const {
     activeItem,
     error: queueError,
@@ -85,7 +88,7 @@ export function PdfToJpgStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
     onDragLeave,
     onDrop,
     clear,
-  } = usePdfQueue({ maxFiles: 1, maxSizeMB });
+  } = usePdfQueue({ maxFiles: 1 });
 
   const doc = usePdfDocument(activeItem?.file ?? null);
   const pageCount = doc.pageCount;
@@ -107,6 +110,8 @@ export function PdfToJpgStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
   const [size, setSize] = useState<PageSize>("m");
   const [readPage, setReadPage] = useState<number | null>(null);
   const [shown, setShown] = useState<number | null>(null);
+  const [failed, setFailed] = useState<PageFailure[]>([]);
+  const [zipping, setZipping] = useState(false);
   const imagesRef = useRef<PageImage[] | null>(null);
   const runRef = useRef(0);
 
@@ -123,6 +128,8 @@ export function PdfToJpgStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
     releaseImages();
     setImages(null);
     setRunError(null);
+    setFailed([]);
+    setBusy(false);
     const pages = pagesOf(pageCount);
     setSelected(new Set(pages));
     setRanges(pages.length > 0 ? `1-${pageCount}` : "");
@@ -141,7 +148,9 @@ export function PdfToJpgStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
     runRef.current += 1;
     releaseImages();
     setImages(null);
+    setFailed([]);
     setRunError(null);
+    setBusy(false);
   }
 
   function setPages(pages: number[]) {
@@ -177,37 +186,62 @@ export function PdfToJpgStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
     setBusy(true);
     setProgress(0);
     setRunError(null);
+    setFailed([]);
     try {
       const result = await renderPagesToImages(
         doc.pdf,
         selectedPages,
         { format, quality, dpi: Number(dpi), background, trimMargins, baseName },
-        (done, total) => setProgress(done / total),
+        everyFew(
+          (done: number, total: number) => {
+            if (runRef.current === run) setProgress(done / total);
+          },
+          120,
+          (done, total) => done >= total,
+        ),
         () => runRef.current !== run,
       );
       if (runRef.current !== run) {
-        result.forEach((image) => URL.revokeObjectURL(image.url));
+        result.images.forEach((image) => URL.revokeObjectURL(image.url));
         return;
       }
-      imagesRef.current = result;
-      setImages(result);
-    } catch {
-      setRunError("A page could not be rendered. Try a lower resolution or fewer pages.");
+      setFailed(result.failed);
+      if (result.images.length === 0) {
+        setRunError(result.failed[0]?.message ?? "No page could be drawn. Try a lower resolution.");
+        return;
+      }
+      imagesRef.current = result.images;
+      setImages(result.images);
+    } catch (error) {
+      if (runRef.current === run) setRunError(isTooBig(error) ? TOO_BIG : "The pages could not be drawn. Try again.");
     } finally {
-      setBusy(false);
+      if (runRef.current === run) setBusy(false);
     }
   }
 
-  function downloadAll() {
+  /** Stops after the page being drawn now; nothing of the run is kept. */
+  function cancelConvert() {
+    runRef.current += 1;
+    setBusy(false);
+    setProgress(0);
+  }
+
+  async function downloadAll() {
     if (!images || images.length === 0) return;
     if (images.length === 1) {
       downloadBlob(images[0].blob, images[0].name);
       return;
     }
-    void downloadAllAsZip(
-      images.map((image) => ({ blob: image.blob, name: image.name })),
-      `${baseName}-${format.toLowerCase()}.zip`,
-    );
+    // The ZIP is made of the pictures themselves, so it costs no extra memory however many there are.
+    setZipping(true);
+    try {
+      const zip = await zipBlobs(images.map((image) => ({ blob: image.blob, name: image.name })));
+      downloadBlob(zip, `${baseName}-${format.toLowerCase()}.zip`);
+    } catch (error) {
+      setRunError(isTooBig(error) ? TOO_BIG : "The ZIP could not be made. Save the pictures one by one.");
+    } finally {
+      setZipping(false);
+    }
   }
 
   function reset() {
@@ -227,7 +261,7 @@ export function PdfToJpgStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
             title="Drop a PDF to turn into images"
             description="Every page becomes a JPG, PNG or WebP. Pick the pages, choose a resolution and download."
             buttonLabel="Choose a PDF"
-            limits={`PDF · up to ${maxSizeMB} MB`}
+            limits="PDF · no file size limit"
             onChoose={() => openPicker()}
             dragging={dragging}
             onDragOver={onDragOver}
@@ -296,7 +330,15 @@ export function PdfToJpgStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                         className="fb-checker relative block flex-1 overflow-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={image.url} alt={`Page ${image.page}`} className="block h-auto w-full" />
+                        <img
+                          src={image.url}
+                          alt={`Page ${image.page}`}
+                          loading="lazy"
+                          decoding="async"
+                          width={image.width}
+                          height={image.height}
+                          className="block h-auto w-full"
+                        />
                         <span className="fb-num absolute bottom-0 left-0 bg-ink px-2 py-[5px] text-[12px] font-semibold leading-none text-white">
                           {image.page}
                         </span>
@@ -366,6 +408,15 @@ export function PdfToJpgStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
         {/* Drives the finished / problem sounds */}
         <span aria-hidden className="hidden" data-success={images ? `images-${images.length}` : undefined} data-error={error ?? undefined} />
         {error ? <Note tone="error" className="m-3 shrink-0">{error}</Note> : null}
+        {!error && images && failed.length > 0 ? (
+          <Note tone="warn" className="m-3 shrink-0">
+            {failed.length === 1 ? `Page ${failed[0].page} was left out. ` : `${failed.length} pages were left out (${failed
+              .slice(0, 8)
+              .map((item) => item.page)
+              .join(", ")}${failed.length > 8 ? "…" : ""}). `}
+            {failed[0].message}
+          </Note>
+        ) : null}
 
         <PdfLightbox
           open={readPage !== null && Boolean(doc.pdf)}
@@ -410,8 +461,15 @@ export function PdfToJpgStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
           images ? (
             <>
               <DownloadAction
-                label={images.length === 1 ? `Download ${format}` : `Download ${images.length} images (ZIP)`}
-                onClick={downloadAll}
+                label={
+                  zipping
+                    ? "Making the ZIP…"
+                    : images.length === 1
+                      ? `Download ${format}`
+                      : `Download ${images.length} images (ZIP)`
+                }
+                onClick={() => void downloadAll()}
+                disabled={zipping}
                 hint={`${images[0]?.width} × ${images[0]?.height} px · ${formatBytes(totalBytes)}`}
               />
               <ActionRow>
@@ -441,9 +499,16 @@ export function PdfToJpgStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
               busy={busy}
               progress={progress}
               disabled={!doc.pdf || count === 0}
-              onClick={handleConvert}
+              onClick={() => void handleConvert()}
               hint={activeItem ? "Free · runs in your browser · no watermark" : "Add a PDF to get started"}
             />
+            {busy ? (
+              <ActionRow>
+                <SecondaryAction onClick={cancelConvert} icon={<X size={13} aria-hidden />}>
+                  Cancel
+                </SecondaryAction>
+              </ActionRow>
+            ) : null}
             </>
           )
         }

@@ -1,4 +1,4 @@
-import { liveTools, type Category, type Faq, type Tool } from "@/lib/registry/tools";
+import { creditLabel, liveTools, type Category, type Faq, type Tool } from "@/lib/registry/tools";
 import { HOME_DESCRIPTION, SITE_NAME } from "@/lib/seo/metadata";
 import { absoluteUrl } from "@/lib/site";
 
@@ -7,7 +7,8 @@ type Json = Record<string, unknown>;
 const ORG_ID = absoluteUrl("/#organization");
 const SITE_ID = absoluteUrl("/#website");
 
-function faqJsonLd(items: Faq[]): Json {
+/** FAQPage structured data for a list of questions shown on the page. */
+export function faqJsonLd(items: Faq[]): Json {
   return {
     "@type": "FAQPage",
     mainEntity: items.map((item) => ({
@@ -88,7 +89,7 @@ export function toolJsonLd(tool: Tool, category: Category): Json {
       offers:
         tool.tier === "free"
           ? { "@type": "Offer", price: "0", priceCurrency: "INR" }
-          : { "@type": "Offer", description: `${tool.creditCost} credits per run` },
+          : { "@type": "Offer", description: `${creditLabel(tool)}, paid in credits` },
     },
     breadcrumbJsonLd([
       { name: "Home", path: "/" },

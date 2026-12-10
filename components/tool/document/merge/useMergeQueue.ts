@@ -1,23 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import type { PDFDocumentProxy } from "pdfjs-dist";
 import { useFileIntake } from "@/components/tool/studio/useFileIntake";
 import { parseRanges } from "../model";
+import { describePdf, openPdfBlob } from "../pdf-open";
+import { TOO_BIG, isTooBig } from "../too-big";
 import type { MergeSource } from "./merge-engine";
-import { MergeFileError, readPdfInfo } from "./merge-engine";
 import type { PdfInfo } from "./merge-model";
-import { renderPdfThumbnail, type PdfThumbnail } from "./pdf-thumbnail";
-
-export const MAX_MERGE_FILES = 12;
-export const MAX_MERGE_TOTAL_MB = 120;
-export const MAX_MERGE_PAGES = 1200;
+import { renderPdfPage, type PdfThumbnail } from "./pdf-thumbnail";
 
 export type MergeQueueItem = {
   id: string;
   file: File;
   name: string;
   size: number;
-  bytes: ArrayBuffer;
   pageCount: number;
   /** Selected pages, 1-based. */
   pages: number[];
@@ -28,11 +25,6 @@ export type MergeQueueItem = {
   info: PdfInfo;
   thumbnail: PdfThumbnail | null;
   thumbnailState: "idle" | "loading" | "ready";
-};
-
-type QueueOptions = {
-  maxFiles?: number;
-  maxSizeMB?: number;
 };
 
 function createId() {
@@ -46,19 +38,23 @@ function isPdfFile(file: File) {
   return file.type === "application/pdf" || /\.pdf$/i.test(file.name);
 }
 
-function looksLikePdf(bytes: ArrayBuffer) {
-  const head = new Uint8Array(bytes, 0, Math.min(bytes.byteLength, 1024));
+async function looksLikePdf(file: Blob) {
+  const head = new Uint8Array(await file.slice(0, 1024).arrayBuffer());
   return new TextDecoder("latin1").decode(head).includes("%PDF-");
 }
+
+const LOCKED = "This PDF is password-protected. Remove its password, then add the file again.";
 
 function fullRange(pageCount: number) {
   return pageCount === 1 ? "1" : `1-${pageCount}`;
 }
 
-export function useMergeQueue({
-  maxFiles = MAX_MERGE_FILES,
-  maxSizeMB = 25,
-}: QueueOptions = {}) {
+/**
+ * There is no cap on how many PDFs, pages or bytes go into one merge: files are only looked at here
+ * (page count, details, a thumbnail, read straight from disk by pdf.js) and read in full one at a time
+ * while merging, in a worker.
+ */
+export function useMergeQueue() {
   const [items, setItems] = useState<MergeQueueItem[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -82,21 +78,25 @@ export function useMergeQueue({
     );
   }, []);
 
+  /** Draws page 1 of the file, from `open` when it is already open, else opened again just for this. */
   const loadThumbnail = useCallback(
-    (id: string, bytes: ArrayBuffer, rotation: number) => {
+    async (id: string, file: File, rotation: number, open?: PDFDocumentProxy) => {
       const token = (thumbTokens.current.get(id) ?? 0) + 1;
       thumbTokens.current.set(id, token);
       patchItem(id, { thumbnailState: "loading" });
 
-      renderPdfThumbnail(bytes, 150, rotation)
-        .then((thumbnail) => {
-          if (!mounted.current || thumbTokens.current.get(id) !== token) return;
-          patchItem(id, { thumbnail, thumbnailState: "ready" });
-        })
-        .catch(() => {
-          if (!mounted.current || thumbTokens.current.get(id) !== token) return;
-          patchItem(id, { thumbnailState: "idle" });
-        });
+      let pdf: PDFDocumentProxy | null = open ?? null;
+      try {
+        pdf ??= await openPdfBlob(file);
+        const thumbnail = await renderPdfPage(pdf, 1, 150, rotation);
+        if (!mounted.current || thumbTokens.current.get(id) !== token) return;
+        patchItem(id, { thumbnail, thumbnailState: "ready" });
+      } catch {
+        if (!mounted.current || thumbTokens.current.get(id) !== token) return;
+        patchItem(id, { thumbnailState: "idle" });
+      } finally {
+        if (!open) void pdf?.destroy();
+      }
     },
     [patchItem],
   );
@@ -110,28 +110,11 @@ export function useMergeQueue({
       const issues: string[] = [];
       const accepted: File[] = [];
       const seen = new Set(existing.map((item) => `${item.name}:${item.size}`));
-      let slots = maxFiles - existing.length;
-      let totalBytes = existing.reduce((sum, item) => sum + item.size, 0);
-      let totalPages = existing.reduce((sum, item) => sum + item.pageCount, 0);
 
       for (const file of files) {
-        if (slots <= 0) {
-          issues.push(`You can merge up to ${maxFiles} PDFs at once.`);
-          break;
-        }
         if (!isPdfFile(file)) {
           issues.push(`“${file.name}” is not a PDF.`);
           continue;
-        }
-        if (file.size > maxSizeMB * 1024 * 1024) {
-          issues.push(`“${file.name}” is larger than ${maxSizeMB} MB.`);
-          continue;
-        }
-        if (totalBytes + file.size > MAX_MERGE_TOTAL_MB * 1024 * 1024) {
-          issues.push(
-            `Keep the queue under ${MAX_MERGE_TOTAL_MB} MB so merging stays fast in the browser.`,
-          );
-          break;
         }
         const key = `${file.name}:${file.size}`;
         if (seen.has(key)) {
@@ -140,8 +123,6 @@ export function useMergeQueue({
         }
         seen.add(key);
         accepted.push(file);
-        slots -= 1;
-        totalBytes += file.size;
       }
 
       if (accepted.length === 0) {
@@ -155,7 +136,6 @@ export function useMergeQueue({
         file,
         name: file.name,
         size: file.size,
-        bytes: new ArrayBuffer(0),
         pageCount: 0,
         pages: [],
         range: "",
@@ -169,60 +149,62 @@ export function useMergeQueue({
       setItems((current) => [...current, ...placeholders]);
 
       const readIssues: string[] = [];
+      const drop = (id: string) => setItems((current) => current.filter((item) => item.id !== id));
+      // One file at a time: each is opened by pdf.js, which reads only the parts it needs from disk.
       for (const placeholder of placeholders) {
-        let bytes: ArrayBuffer;
-        try {
-          bytes = await placeholder.file.arrayBuffer();
-        } catch {
-          readIssues.push(`“${placeholder.name}” could not be read from disk.`);
-          setItems((current) => current.filter((item) => item.id !== placeholder.id));
-          continue;
-        }
         if (!mounted.current) return;
-
-        if (!looksLikePdf(bytes)) {
-          readIssues.push(`“${placeholder.name}” does not contain a valid PDF.`);
-          setItems((current) => current.filter((item) => item.id !== placeholder.id));
-          continue;
-        }
-
-        let info: PdfInfo;
+        let pdf: PDFDocumentProxy | null = null;
         try {
-          info = await readPdfInfo(bytes);
+          if (!(await looksLikePdf(placeholder.file))) {
+            readIssues.push(`“${placeholder.name}” does not contain a valid PDF.`);
+            drop(placeholder.id);
+            continue;
+          }
+          pdf = await openPdfBlob(placeholder.file);
+          const about = await describePdf(pdf);
+          if (!mounted.current) return;
+          if (about.encrypted) {
+            readIssues.push(`“${placeholder.name}”: ${LOCKED}`);
+            drop(placeholder.id);
+            continue;
+          }
+          if (about.pageCount < 1) {
+            readIssues.push(`“${placeholder.name}”: This PDF has no pages to merge.`);
+            drop(placeholder.id);
+            continue;
+          }
+          const info: PdfInfo = {
+            pageCount: about.pageCount,
+            title: about.title,
+            author: about.author,
+            subject: about.subject,
+          };
+          patchItem(placeholder.id, {
+            pageCount: info.pageCount,
+            pages: Array.from({ length: info.pageCount }, (_, index) => index + 1),
+            range: fullRange(info.pageCount),
+            status: "ready",
+            info,
+          });
+          await loadThumbnail(placeholder.id, placeholder.file, 0, pdf);
         } catch (error) {
+          const name = (error as { name?: string } | null)?.name;
           readIssues.push(
-            error instanceof MergeFileError
-              ? `“${placeholder.name}”: ${error.message}`
-              : `“${placeholder.name}” could not be opened.`,
+            name === "PasswordException"
+              ? `“${placeholder.name}”: ${LOCKED}`
+              : isTooBig(error)
+                ? `“${placeholder.name}”: ${TOO_BIG}`
+                : `“${placeholder.name}” could not be opened. It may be damaged.`,
           );
-          setItems((current) => current.filter((item) => item.id !== placeholder.id));
-          continue;
+          drop(placeholder.id);
+        } finally {
+          void pdf?.destroy();
         }
-        if (!mounted.current) return;
-
-        if (totalPages + info.pageCount > MAX_MERGE_PAGES) {
-          readIssues.push(
-            `“${placeholder.name}” would push the merge past ${MAX_MERGE_PAGES} pages.`,
-          );
-          setItems((current) => current.filter((item) => item.id !== placeholder.id));
-          continue;
-        }
-        totalPages += info.pageCount;
-
-        patchItem(placeholder.id, {
-          bytes,
-          pageCount: info.pageCount,
-          pages: Array.from({ length: info.pageCount }, (_, index) => index + 1),
-          range: fullRange(info.pageCount),
-          status: "ready",
-          info,
-        });
-        loadThumbnail(placeholder.id, bytes, 0);
       }
 
       if (readIssues.length > 0 && mounted.current) setErrors(readIssues);
     },
-    [loadThumbnail, maxFiles, maxSizeMB, patchItem],
+    [loadThumbnail, patchItem],
   );
 
   useFileIntake((files) => void addFiles(files), setDragging);
@@ -242,7 +224,7 @@ export function useMergeQueue({
       const item = itemsRef.current.find((entry) => entry.id === id);
       patchItem(id, { rotation });
       if (item && item.status === "ready") {
-        loadThumbnail(id, item.bytes, rotation);
+        void loadThumbnail(id, item.file, rotation);
       }
     },
     [loadThumbnail, patchItem],
@@ -325,7 +307,7 @@ export function useMergeQueue({
   const sources: MergeSource[] = readyItems.map((item) => ({
     id: item.id,
     name: item.name,
-    bytes: item.bytes,
+    file: item.file,
     pages: item.pages,
     rotation: item.rotation,
     info: item.info,

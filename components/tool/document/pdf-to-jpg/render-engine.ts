@@ -1,6 +1,7 @@
 "use client";
 
 import type { PDFDocumentProxy } from "pdfjs-dist";
+import { PAGE_TOO_BIG, isTooBig } from "../too-big";
 
 export type PageImageFormat = "JPG" | "PNG" | "WebP";
 
@@ -12,6 +13,9 @@ export type PageImage = {
   width: number;
   height: number;
 };
+
+/** A page that could not be made, and why, in plain words. The other pages are still made. */
+export type PageFailure = { page: number; message: string };
 
 export type RenderOptions = {
   format: PageImageFormat;
@@ -32,7 +36,10 @@ const MIME: Record<PageImageFormat, string> = {
 
 const EXTENSION: Record<PageImageFormat, string> = { JPG: "jpg", PNG: "png", WebP: "webp" };
 
-/** Browsers fail silently past roughly this many canvas pixels. */
+/**
+ * Browsers fail silently past roughly this many canvas pixels, so a page that would be bigger is drawn
+ * as large as fits instead (a safety limit of the browser, not of the tool: A3 at 300 DPI is 17 million).
+ */
 const MAX_PIXELS = 32_000_000;
 
 /** Output pixel size for a page of the given point size at a DPI. */
@@ -50,7 +57,8 @@ export function outputPixels(widthPt: number, heightPt: number, dpi: number) {
 function toBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(new Error("The browser could not encode this page."))),
+      // No file back from a canvas means the browser had no room to encode it.
+      (blob) => (blob ? resolve(blob) : reject(new RangeError("The browser could not encode this page."))),
       type,
       quality,
     );
@@ -101,56 +109,176 @@ function trimCanvas(canvas: HTMLCanvasElement): HTMLCanvasElement {
   return cropped;
 }
 
-/** Renders the chosen pages to image files, one at a time, in the browser. */
+// ---------------------------------------------------------------------------
+// Encoding off the page (encode.worker.ts), with the browser's own toBlob where workers cannot do it
+// ---------------------------------------------------------------------------
+
+export type EncodeIn = { id: number; bitmap: ImageBitmap; type: string; quality?: number };
+export type EncodeOut = { id: number; blob: Blob } | { id: number; failed: string };
+
+type Encoder = { encode(bitmap: ImageBitmap, type: string, quality?: number): Promise<Blob> };
+
+let encoderReady: Promise<Encoder | null> | null = null;
+
+function startEncoder(): Promise<Encoder | null> {
+  if (typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined" || typeof createImageBitmap === "undefined") {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    let worker: Worker;
+    try {
+      worker = new Worker(new URL("./encode.worker.ts", import.meta.url), { type: "module" });
+    } catch {
+      resolve(null);
+      return;
+    }
+    let next = 0;
+    const pending = new Map<number, { resolve: (blob: Blob) => void; reject: (error: Error) => void }>();
+    const encoder: Encoder = {
+      encode(bitmap, type, quality) {
+        const id = ++next;
+        return new Promise<Blob>((done, fail) => {
+          pending.set(id, { resolve: done, reject: fail });
+          worker.postMessage({ id, bitmap, type, quality } satisfies EncodeIn, [bitmap]);
+        });
+      },
+    };
+    worker.onmessage = (event: MessageEvent<EncodeOut>) => {
+      const job = pending.get(event.data.id);
+      if (!job) return;
+      pending.delete(event.data.id);
+      if ("blob" in event.data) job.resolve(event.data.blob);
+      else job.reject(/RangeError/.test(event.data.failed) ? new RangeError(event.data.failed) : new Error(event.data.failed));
+    };
+    worker.onerror = (event) => {
+      event.preventDefault();
+      worker.terminate();
+      encoderReady = null;
+      for (const job of pending.values()) job.reject(new RangeError(event.message || "The encoder stopped."));
+      pending.clear();
+      resolve(null);
+    };
+    // A one-pixel picture first: proves the worker can encode here before any page is handed to it.
+    createImageBitmap(new ImageData(1, 1))
+      .then((bitmap) => encoder.encode(bitmap, "image/png"))
+      .then(
+        () => resolve(encoder),
+        () => {
+          worker.terminate();
+          resolve(null);
+        },
+      );
+  });
+}
+
+/** How many pages may wait to be encoded while the next ones are drawn. */
+const IN_FLIGHT = 2;
+
+/**
+ * Renders the chosen pages to image files, one at a time, in the browser. Each page is drawn on the page
+ * and encoded in a worker while the next one is drawn; its canvas is freed as soon as its pixels are
+ * handed over. Each picture is a Blob (the browser keeps big ones on disk). A page that fails is
+ * reported and skipped; the rest are still made.
+ */
 export async function renderPagesToImages(
   pdf: PDFDocumentProxy,
   pages: number[],
   options: RenderOptions,
   onProgress?: (done: number, total: number) => void,
   isCancelled?: () => boolean,
-): Promise<PageImage[]> {
-  const results: PageImage[] = [];
+): Promise<{ images: PageImage[]; failed: PageFailure[] }> {
+  const results: (PageImage | undefined)[] = [];
+  const failed: PageFailure[] = [];
   const transparent = options.background === "transparent" && options.format !== "JPG";
   const background = transparent ? "rgba(0,0,0,0)" : options.background === "transparent" ? "#ffffff" : options.background;
   const digits = String(pdf.numPages).length;
+  const type = MIME[options.format];
+  const quality = options.format === "PNG" ? undefined : options.quality / 100;
+  const encoder = await (encoderReady ??= startEncoder());
+  const waiting: Promise<void>[] = [];
+  let finished = 0;
+
+  const fail = (pageNumber: number, error: unknown) =>
+    failed.push({
+      page: pageNumber,
+      message: isTooBig(error) ? PAGE_TOO_BIG : "This page could not be drawn. The file may be damaged.",
+    });
+  const settle = (index: number, pageNumber: number, made: Promise<Blob>, width: number, height: number) =>
+    made
+      .then(
+        (blob) => {
+          results[index] = {
+            page: pageNumber,
+            name: `${options.baseName}-${String(pageNumber).padStart(digits, "0")}.${EXTENSION[options.format]}`,
+            blob,
+            url: URL.createObjectURL(blob),
+            width,
+            height,
+          };
+        },
+        (error) => fail(pageNumber, error),
+      )
+      .then(() => {
+        finished += 1;
+        onProgress?.(finished, pages.length);
+      });
 
   for (let index = 0; index < pages.length; index += 1) {
     if (isCancelled?.()) break;
     const pageNumber = pages[index];
-    const page = await pdf.getPage(pageNumber);
+    let canvas: HTMLCanvasElement | null = null;
     try {
-      const base = page.getViewport({ scale: 1 });
-      const { scale } = outputPixels(base.width, base.height, options.dpi);
-      const viewport = page.getViewport({ scale });
+      const page = await pdf.getPage(pageNumber);
+      try {
+        const base = page.getViewport({ scale: 1 });
+        const { scale } = outputPixels(base.width, base.height, options.dpi);
+        const viewport = page.getViewport({ scale });
 
-      let canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(viewport.width));
-      canvas.height = Math.max(1, Math.round(viewport.height));
-      await page.render({ canvas, viewport, background }).promise;
+        canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(viewport.width));
+        canvas.height = Math.max(1, Math.round(viewport.height));
+        // pdf.js makes its own canvas opaque, so a clear background came out black: it gets one with alpha.
+        const canvasContext = transparent
+          ? (canvas.getContext("2d", { alpha: true, willReadFrequently: true }) ?? undefined)
+          : undefined;
+        await page.render({ canvas, canvasContext, viewport, background }).promise;
 
-      if (options.trimMargins) canvas = trimCanvas(canvas);
+        if (options.trimMargins) {
+          const trimmed = trimCanvas(canvas);
+          if (trimmed !== canvas) {
+            canvas.width = 0;
+            canvas.height = 0;
+            canvas = trimmed;
+          }
+        }
 
-      const blob = await toBlob(
-        canvas,
-        MIME[options.format],
-        options.format === "PNG" ? undefined : options.quality / 100,
-      );
-      results.push({
-        page: pageNumber,
-        name: `${options.baseName}-${String(pageNumber).padStart(digits, "0")}.${EXTENSION[options.format]}`,
-        blob,
-        url: URL.createObjectURL(blob),
-        width: canvas.width,
-        height: canvas.height,
-      });
-      // Release the bitmap memory before the next page.
-      canvas.width = 0;
-      canvas.height = 0;
+        const { width, height } = canvas;
+        if (encoder) {
+          const bitmap = await createImageBitmap(canvas);
+          canvas.width = 0;
+          canvas.height = 0;
+          waiting.push(settle(index, pageNumber, encoder.encode(bitmap, type, quality), width, height));
+          if (waiting.length >= IN_FLIGHT) await waiting.shift();
+        } else {
+          await settle(index, pageNumber, toBlob(canvas, type, quality), width, height);
+        }
+      } finally {
+        page.cleanup();
+      }
+    } catch (error) {
+      fail(pageNumber, error);
+      finished += 1;
+      onProgress?.(finished, pages.length);
     } finally {
-      page.cleanup();
+      // Release the bitmap memory before the next page.
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
     }
-    onProgress?.(index + 1, pages.length);
   }
+  await Promise.all(waiting);
 
-  return results;
+  failed.sort((a, b) => a.page - b.page);
+  return { images: results.filter((image): image is PageImage => Boolean(image)), failed };
 }

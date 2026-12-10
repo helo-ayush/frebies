@@ -1,28 +1,27 @@
 "use client";
 
-import { apiFetch } from "./client";
-
-export type BrowserWorkerAuth = {
-  url: string;
-  token: string;
-  expiresAt: number;
-};
+import { apiFetch, withIdempotencyKey, withMaxCredits } from "./client";
 
 /**
- * Sends a multipart upload to the media worker. The browser always talks to the worker directly now,
- * so there is no size limit from a web proxy; the other fields are kept for the callers.
+ * Sends a multipart upload that starts a job to the media worker (the browser talks to it directly, as
+ * the signed-in user). Pass the click's Idempotency-Key so a resent request still starts one job, and the
+ * price the page showed (`maxCredits`, 0 for a run shown as free) so the worker never charges more.
+ * The studios build their requests with lib/worker/paid-requests.ts.
  */
 export async function submitWorkerMultipartForm({
   workerPath,
   form,
+  idempotencyKey,
+  maxCredits,
+  signal,
 }: {
-  workerAuth: BrowserWorkerAuth | null;
-  refreshStatusUrl: string;
-  onWorkerAuth?: (next: BrowserWorkerAuth | null) => void;
   workerPath: string;
-  proxyPath: string;
   form: FormData;
-  fileSizeBytes: number;
+  idempotencyKey?: string;
+  maxCredits: number;
+  signal?: AbortSignal;
 }): Promise<Response> {
-  return apiFetch(workerPath, { method: "POST", body: form });
+  const init: RequestInit = { method: "POST", body: form, signal };
+  const keyed = idempotencyKey ? withIdempotencyKey(init, idempotencyKey) : init;
+  return apiFetch(workerPath, withMaxCredits(keyed, Number.isFinite(maxCredits) && maxCredits > 0 ? Math.ceil(maxCredits) : 0));
 }

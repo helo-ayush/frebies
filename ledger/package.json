@@ -1,0 +1,26 @@
+{
+  "name": "frebies-ledger",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "frebies credit ledger: a Cloudflare Worker with D1 (balances, holds, payments).",
+  "scripts": {
+    "dev": "wrangler dev",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "migrate:local": "wrangler d1 migrations apply frebies-ledger --local",
+    "migrate:remote": "wrangler d1 migrations apply frebies-ledger --remote",
+    "deploy": "wrangler deploy",
+    "smoke": "node scripts/smoke.mjs",
+    "build:check": "wrangler deploy --dry-run --outdir .wrangler/dry-run"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.11.1",
+    "@cloudflare/workers-types": "^5.20261208.1",
+    "@types/node": "^24.10.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.172.1"
+  }
+}

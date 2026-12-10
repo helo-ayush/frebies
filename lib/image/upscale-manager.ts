@@ -1,13 +1,15 @@
-import { execFile } from "node:child_process";
 import crypto from "node:crypto";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
 import {
   ALL_UPSCALE_MODELS,
   DEFAULT_UPSCALE_SETTINGS,
   getUpscaleModelMeta,
+  UPSCALE_MAX_FILE_BYTES,
+  UPSCALE_MAX_INPUT_LONG_EDGE,
+  UPSCALE_MAX_INPUT_PIXELS,
+  UPSCALE_PROFILES,
   upscaleTarget,
   validateUpscaleRequest,
   type UpscaleContentProfile,
@@ -20,33 +22,154 @@ import {
   type UpscaleTier,
 } from "@/components/tool/upscaler/model";
 import { resolveFfmpegPath } from "@/lib/audio/wav-utils";
+import { settleStoppedRun, type JobCharge, type JobCredits } from "@/lib/billing/worker-billing";
 import {
   buildGpuStudioAuthHeaders,
   ensureGpuStudioReady,
   getGpuStudioBaseUrl,
+  getGpuStudioQueueDepth,
   getGpuStudioStatus,
+  toPublicGpuStudioStatus,
   withGpuStudioLock,
   type GpuStudioStatusSnapshot,
 } from "@/lib/gpu/upscaler-vocal-studio";
+import { probeMediaBuffer, probeMediaFile, runMediaTool, safeInputArgs } from "@/lib/media/probe";
+import {
+  badRequest,
+  ClientError,
+  isClientError,
+  rateLimited,
+  tooLarge,
+  unavailable,
+  unsupportedMedia,
+} from "@/lib/security/errors";
 import {
   getGenerationStore,
   type GenerationStorageStats,
   type StorageProviderKind,
 } from "@/lib/storage/generation-store";
+import { isOwnStorageUrl } from "@/lib/storage/r2-client";
 import { DEFAULT_GENERATION_TTL_MS } from "@/lib/storage/retention";
-
-const execFileAsync = promisify(execFile);
 
 export const UPSCALE_TOOL_SLUG = "image/upscaler";
 export const UPSCALE_SOURCE_TOOL_SLUG = "image/upscaler-source";
-const UPSCALE_MANAGER_REVISION = 3;
+const UPSCALE_MANAGER_REVISION = 4;
+
+/** Active (queued or running) jobs one owner may have at once. */
+const MAX_ACTIVE_JOBS_PER_OWNER = 3;
+/** Jobs waiting to start across everyone. */
+const MAX_QUEUED_JOBS = 50;
+/** Server-side pixel caps, on top of validateUpscaleRequest (which is stricter for most inputs). */
+const SERVER_MAX_INPUT_PIXELS = 40_000_000;
+const SERVER_MAX_OUTPUT_PIXELS_FAST = 64_000_000;
+const SERVER_MAX_OUTPUT_PIXELS_BEST = 4096 * 4096; // ~16.7 MP, 4K
+const PROBE_TIMEOUT_MS = 15_000;
+const GENERIC_JOB_ERROR = "Upscaling failed. Please try again.";
+const CANCELED_JOB_ERROR = "Canceled.";
+/** Rough seconds per job once the GPU is warm, and the cold-start allowance, for queue estimates. */
+const EST_SECONDS_PER_JOB = 10;
+const EST_COLD_START_SEC = 120;
+
+const UPSCALE_TIERS: readonly UpscaleTier[] = ["free", "pro"];
+const UPSCALE_TARGET_PRESET_IDS: readonly UpscaleTargetPreset[] = ["exact", "1080p", "2k", "4k"];
+const UPSCALE_FORMAT_IDS: readonly UpscaleFormat[] = ["png", "jpg", "webp"];
+
+class JobCanceledError extends Error {
+  constructor() {
+    super(CANCELED_JOB_ERROR);
+    this.name = "JobCanceledError";
+  }
+}
+
+/** Picks a known value, uses the fallback when the field is missing, and rejects anything else. */
+function pickEnum<T extends string | number>(value: unknown, allowed: readonly T[], fallback: T, field: string): T {
+  if (value === undefined || value === null || value === "") return fallback;
+  if ((allowed as readonly unknown[]).includes(value)) return value as T;
+  throw badRequest(`Unknown ${field} setting.`, "BAD_SETTING", { field });
+}
+
+function pickBoolean(value: unknown, fallback: boolean, field: string): boolean {
+  if (value === undefined || value === null || value === "") return fallback;
+  if (typeof value === "boolean") return value;
+  if (value === "true" || value === "1" || value === 1) return true;
+  if (value === "false" || value === "0" || value === 0) return false;
+  throw badRequest(`Unknown ${field} setting.`, "BAD_SETTING", { field });
+}
+
+function pickNumber(value: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+  if (typeof n !== "number" || !Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(n)));
+}
+
+/** Message safe to keep on a job: ClientError text as is, anything else becomes the generic line. */
+function publicJobError(err: unknown): string {
+  if (err instanceof JobCanceledError) return CANCELED_JOB_ERROR;
+  if (isClientError(err)) return err.message;
+  return GENERIC_JOB_ERROR;
+}
+
+/** Older saved errors could hold hosts, paths or upstream text; show those as the generic line. */
+function sanitizeStoredJobError(text: string | null | undefined): string | null {
+  if (!text) return text ?? null;
+  return /https?:|\/\/|\b[\w-]+\.(ai|com|dev|net|io|fun|cn)\b|[A-Za-z]:\\|\/(tmp|app|usr|home|var)\/|ffmpeg|stderr|HTTP \d{3}|\bGPU\b.*\berror\b/i.test(
+    text,
+  )
+    ? GENERIC_JOB_ERROR
+    : text;
+}
+
+const IMAGE_MIME_BY_DEMUXER: Record<string, string> = {
+  png_pipe: "image/png",
+  apng: "image/png",
+  jpeg_pipe: "image/jpeg",
+  jpegls_pipe: "image/jpeg",
+  webp_pipe: "image/webp",
+  gif: "image/gif",
+  gif_pipe: "image/gif",
+  bmp_pipe: "image/bmp",
+  tiff_pipe: "image/tiff",
+};
+
+function imageMimeFromProbe(demuxer: string, buf: Buffer): string {
+  const direct = IMAGE_MIME_BY_DEMUXER[demuxer];
+  if (direct) return direct;
+  // HEIF stills (AVIF, HEIC) come through the mp4 demuxer; their brand says which.
+  if (buf.length >= 12 && buf.toString("ascii", 4, 8) === "ftyp") {
+    const brand = buf.toString("ascii", 8, 12).toLowerCase();
+    if (brand === "avif" || brand === "avis") return "image/avif";
+    return "image/heic";
+  }
+  return "application/octet-stream";
+}
+
+/** A job as the worker sends it: the snapshot, plus its credits while this process knows them. */
+export type UpscaleJobView = UpscaleJobSnapshot & { credits?: JobCredits };
+
+/** Optional hooks of one upscale job's creation (new jobs and retries). */
+export type UpscaleJobHooks = {
+  /**
+   * Called once the image is measured and every check has passed, before anything is stored or queued, with
+   * the job's id and the output it will make (after any size-limit clamp). Returns the run's credits (the
+   * worker reserves them here); throw to refuse the job.
+   */
+  onMeasured?: (measured: {
+    jobId: string;
+    mode: "fast" | "best";
+    outWidth: number;
+    outHeight: number;
+  }) => Promise<JobCharge | null> | JobCharge | null;
+};
 
 export type CreateUpscaleJobInput = {
   ownerId: string;
   sourceFileName: string;
+  /** Ignored: the stored type comes from the measured image. */
   sourceMimeType: string;
   imageBuffer: Buffer;
+  /** Ignored: the server measures the real size. Kept so callers keep compiling. */
   originalWidth?: number;
+  /** Ignored: the server measures the real size. Kept so callers keep compiling. */
   originalHeight?: number;
   tier?: UpscaleTier;
   engineModel?: UpscaleEngineModel;
@@ -109,6 +232,17 @@ type InternalUpscaleJob = {
   byteLength: number | null;
   fileName: string;
   error: string | null;
+  /** When the job left the queue. */
+  startedAt?: number | null;
+  /** Set when the image was sent to the GPU studio: from then on, stopping the job no longer gives its credits back. */
+  workBegan?: boolean;
+  /** Set when the owner deletes the job while it runs; it stops at its next checkpoint. */
+  cancelRequested?: boolean;
+  /**
+   * The run's credits: captured when it is done, released when it fails or is deleted before its work began,
+   * captured when it is deleted after that (settleStoppedRun). Never saved to disk.
+   */
+  charge?: JobCharge | null;
 };
 
 type UpscaleStoredMeta = {
@@ -158,6 +292,16 @@ function mimeForFormat(format: UpscaleFormat): string {
   return "image/jpeg";
 }
 
+/** Content type of image bytes from their signature (the studio's raw output), JPEG when unsure. */
+function detectImageMime(buf: Buffer): string {
+  if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return "image/png";
+  if (buf.length >= 12 && buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP") {
+    return "image/webp";
+  }
+  if (buf.length >= 6 && buf.toString("ascii", 0, 3) === "GIF") return "image/gif";
+  return "image/jpeg";
+}
+
 async function postProcessUpscaledImage(
   rawBuffer: Buffer,
   options: {
@@ -170,29 +314,36 @@ async function postProcessUpscaledImage(
     metadata: boolean;
   },
 ): Promise<{ buffer: Buffer; mimeType: string }> {
-  const ffmpeg = resolveFfmpegPath();
+  const rawMimeType = detectImageMime(rawBuffer);
   const isDefaultJpg =
     options.format === "jpg" &&
+    rawMimeType === "image/jpeg" &&
     options.denoise <= 0 &&
     options.sharpen <= 0 &&
     options.quality >= 94 &&
     options.quality <= 96 &&
     options.metadata;
 
-  if (!ffmpeg || isDefaultJpg) {
+  if (!resolveFfmpegPath() || isDefaultJpg) {
     // Fallback gracefully without re-encoding if ffmpeg binary isn't present or JPEG already matches
     return {
       buffer: rawBuffer,
-      mimeType: "image/jpeg",
+      mimeType: rawMimeType,
     };
   }
 
   const workDir = await fsp.mkdtemp(path.join(os.tmpdir(), "frebies-upscale-pp-"));
-  const inPath = path.join(workDir, "raw.jpg");
+  const inPath = path.join(workDir, "raw.bin");
   const outPath = path.join(workDir, `out.${options.format}`);
 
   try {
     await fsp.writeFile(inPath, rawBuffer);
+    // Read the studio's output only through its probed, allowlisted image demuxer.
+    const probe = await probeMediaFile(inPath, {
+      kinds: ["image"],
+      maxPixels: SERVER_MAX_OUTPUT_PIXELS_FAST,
+      timeoutMs: PROBE_TIMEOUT_MS,
+    });
     const vf: string[] = [];
 
     if (options.denoise > 0) {
@@ -212,7 +363,7 @@ async function postProcessUpscaledImage(
       vf.push("format=rgb24");
     }
 
-    const args: string[] = ["-y", "-hide_banner", "-loglevel", "error", "-i", inPath];
+    const args: string[] = ["-y", "-hide_banner", "-loglevel", "error", ...safeInputArgs(inPath, probe), "-frames:v", "1"];
     if (vf.length > 0) {
       args.push("-vf", vf.join(","));
     }
@@ -231,7 +382,7 @@ async function postProcessUpscaledImage(
       args.push("-q:v", String(qv), outPath);
     }
 
-    await execFileAsync(ffmpeg, args, { timeout: 90_000 });
+    await runMediaTool("ffmpeg", args, { timeoutMs: 90_000 });
     const outBuf = await fsp.readFile(outPath);
     if (outBuf.length > 128) {
       return {
@@ -239,15 +390,16 @@ async function postProcessUpscaledImage(
         mimeType: mimeForFormat(options.format),
       };
     }
-  } catch {
-    // Fall back to raw Studio JPEG bytes if post-processing fails
+  } catch (err) {
+    // Fall back to raw Studio bytes if post-processing fails
+    console.warn("[upscale] post-processing skipped:", err instanceof Error ? err.message : err);
   } finally {
     await fsp.rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
 
   return {
     buffer: rawBuffer,
-    mimeType: "image/jpeg",
+    mimeType: rawMimeType,
   };
 }
 
@@ -258,6 +410,10 @@ class UpscaleManagerCore {
   private readonly jobs = new Map<string, InternalUpscaleJob>();
   private readonly pendingQueue: string[] = [];
   private readonly pendingSourceUploads = new Map<string, Promise<unknown>>();
+  /** Jobs deleted while running: hidden from the owner, kept here until they stop. */
+  private readonly canceling = new Map<string, InternalUpscaleJob>();
+  private readonly reservedByOwner = new Map<string, number>();
+  private reservedTotal = 0;
   private activeJobs = 0;
   private readonly maxConcurrent = 1;
   private initialized = false;
@@ -289,11 +445,16 @@ class UpscaleManagerCore {
             await fsp.unlink(full).catch(() => {});
             continue;
           }
+          if (parsed.cancelRequested) {
+            await fsp.unlink(full).catch(() => {});
+            continue;
+          }
           if (parsed.status !== "completed" && parsed.status !== "failed") {
             parsed.status = "failed";
             parsed.error = "Interrupted by worker restart. Click Retry to upscale again.";
             parsed.stageLabel = "Interrupted";
           }
+          parsed.error = sanitizeStoredJobError(parsed.error);
           this.jobs.set(parsed.id, parsed);
         } catch {
           await fsp.unlink(full).catch(() => {});
@@ -380,6 +541,7 @@ class UpscaleManagerCore {
       const serializable: InternalUpscaleJob = {
         ...job,
         tempSourceImagePath: null,
+        charge: undefined,
       };
       await fsp.writeFile(target, JSON.stringify(serializable), "utf8");
     } catch {
@@ -387,151 +549,331 @@ class UpscaleManagerCore {
     }
   }
 
-  private sniffImageDimensionsFast(buf: Buffer): { width: number; height: number } | null {
-  if (buf.length < 24) return null;
-  // PNG
-  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
-    const width = buf.readUInt32BE(16);
-    const height = buf.readUInt32BE(20);
-    if (width > 0 && height > 0) return { width, height };
-  }
-  // GIF
-  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) {
-    const width = buf.readUInt16LE(6);
-    const height = buf.readUInt16LE(8);
-    if (width > 0 && height > 0) return { width, height };
-  }
-  // WebP (RIFF....WEBP)
-  if (
-    buf.length >= 30 &&
-    buf.toString("ascii", 0, 4) === "RIFF" &&
-    buf.toString("ascii", 8, 12) === "WEBP"
-  ) {
-    const chunk = buf.toString("ascii", 12, 16);
-    if (chunk === "VP8X") {
-      const width = 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16));
-      const height = 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16));
-      if (width > 0 && height > 0) return { width, height };
-    } else if (chunk === "VP8 " && buf.length >= 30) {
-      const width = buf.readUInt16LE(26) & 0x3fff;
-      const height = buf.readUInt16LE(28) & 0x3fff;
-      if (width > 0 && height > 0) return { width, height };
-    } else if (chunk === "VP8L" && buf.length >= 25) {
-      const bits = buf.readUInt32LE(21);
-      const width = (bits & 0x3fff) + 1;
-      const height = ((bits >> 14) & 0x3fff) + 1;
-      if (width > 0 && height > 0) return { width, height };
+  /**
+   * Reads width and height straight from PNG, GIF, WebP and JPEG headers (no decoding). For GIF the
+   * largest frame extent counts, since decoders grow the canvas to fit frames that overflow it.
+   */
+  private sniffImageDimensionsFast(buf: Buffer): { width: number; height: number; mimeType: string } | null {
+    if (buf.length < 24) return null;
+    // PNG
+    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+      if (buf.toString("ascii", 12, 16) !== "IHDR") return null;
+      const width = buf.readUInt32BE(16);
+      const height = buf.readUInt32BE(20);
+      if (width > 0 && height > 0) return { width, height, mimeType: "image/png" };
+      return null;
     }
-  }
-  // JPEG SOF marker scan
-  if (buf[0] === 0xff && buf[1] === 0xd8) {
-    let offset = 2;
-    while (offset + 9 < buf.length) {
-      if (buf[offset] !== 0xff) break;
-      const marker = buf[offset + 1];
-      offset += 2;
-      if (marker === 0xd9 || marker === 0xda) break;
-      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue;
-      if (offset + 2 > buf.length) break;
-      const len = buf.readUInt16BE(offset);
-      if (len < 2 || offset + len > buf.length) break;
-      if (
-        (marker >= 0xc0 && marker <= 0xc3) ||
-        (marker >= 0xc5 && marker <= 0xc7) ||
-        (marker >= 0xc9 && marker <= 0xcb) ||
-        (marker >= 0xcd && marker <= 0xcf)
-      ) {
-        const height = buf.readUInt16BE(offset + 3);
-        const width = buf.readUInt16BE(offset + 5);
-        if (width > 0 && height > 0) return { width, height };
-        break;
+    // GIF
+    if (buf.toString("ascii", 0, 3) === "GIF") {
+      let width = buf.readUInt16LE(6);
+      let height = buf.readUInt16LE(8);
+      const packed = buf[10];
+      let pos = 13 + (packed & 0x80 ? 3 * 2 ** ((packed & 0x07) + 1) : 0);
+      const skipSubBlocks = () => {
+        while (pos < buf.length) {
+          const size = buf[pos];
+          pos += 1;
+          if (size === 0) return;
+          pos += size;
+        }
+      };
+      while (pos < buf.length) {
+        const block = buf[pos];
+        if (block === 0x3b) break;
+        if (block === 0x21) {
+          pos += 2;
+          skipSubBlocks();
+          continue;
+        }
+        if (block !== 0x2c || pos + 10 > buf.length) break;
+        const left = buf.readUInt16LE(pos + 1);
+        const top = buf.readUInt16LE(pos + 3);
+        width = Math.max(width, left + buf.readUInt16LE(pos + 5));
+        height = Math.max(height, top + buf.readUInt16LE(pos + 7));
+        const framePacked = buf[pos + 9];
+        pos += 10 + (framePacked & 0x80 ? 3 * 2 ** ((framePacked & 0x07) + 1) : 0) + 1;
+        skipSubBlocks();
       }
-      offset += len;
+      if (width > 0 && height > 0) return { width, height, mimeType: "image/gif" };
+      return null;
+    }
+    // WebP (RIFF....WEBP)
+    if (
+      buf.length >= 30 &&
+      buf.toString("ascii", 0, 4) === "RIFF" &&
+      buf.toString("ascii", 8, 12) === "WEBP"
+    ) {
+      const chunk = buf.toString("ascii", 12, 16);
+      if (chunk === "VP8X") {
+        const width = 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16));
+        const height = 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16));
+        if (width > 0 && height > 0) return { width, height, mimeType: "image/webp" };
+      } else if (chunk === "VP8 " && buf.length >= 30) {
+        const width = buf.readUInt16LE(26) & 0x3fff;
+        const height = buf.readUInt16LE(28) & 0x3fff;
+        if (width > 0 && height > 0) return { width, height, mimeType: "image/webp" };
+      } else if (chunk === "VP8L" && buf.length >= 25) {
+        const bits = buf.readUInt32LE(21);
+        const width = (bits & 0x3fff) + 1;
+        const height = ((bits >> 14) & 0x3fff) + 1;
+        if (width > 0 && height > 0) return { width, height, mimeType: "image/webp" };
+      }
+      return null;
+    }
+    // JPEG SOF marker scan
+    if (buf[0] === 0xff && buf[1] === 0xd8) {
+      let offset = 2;
+      while (offset + 9 < buf.length) {
+        if (buf[offset] !== 0xff) break;
+        const marker = buf[offset + 1];
+        offset += 2;
+        if (marker === 0xd9 || marker === 0xda) break;
+        if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue;
+        if (offset + 2 > buf.length) break;
+        const len = buf.readUInt16BE(offset);
+        if (len < 2 || offset + len > buf.length) break;
+        if (
+          (marker >= 0xc0 && marker <= 0xc3) ||
+          (marker >= 0xc5 && marker <= 0xc7) ||
+          (marker >= 0xc9 && marker <= 0xcb) ||
+          (marker >= 0xcd && marker <= 0xcf)
+        ) {
+          const height = buf.readUInt16BE(offset + 3);
+          const width = buf.readUInt16BE(offset + 5);
+          if (width > 0 && height > 0) return { width, height, mimeType: "image/jpeg" };
+          break;
+        }
+        offset += len;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Real image size and type, measured on the server. Client-sent width and height are never used:
+   * the header sniffer covers PNG, GIF, WebP and JPEG; anything else goes through ffprobe; if the size
+   * still cannot be read the upload is rejected (415).
+   */
+  private async measureSourceImage(buf: Buffer, nameHint: string): Promise<{ width: number; height: number; mimeType: string }> {
+    const sniffed = this.sniffImageDimensionsFast(buf);
+    if (sniffed) {
+      if (sniffed.width * sniffed.height > SERVER_MAX_INPUT_PIXELS) {
+        throw tooLarge("This image is too large. Resize it below 40 megapixels first.");
+      }
+      return sniffed;
+    }
+    let probe: Awaited<ReturnType<typeof probeMediaBuffer>>;
+    try {
+      probe = await probeMediaBuffer(buf, {
+        kinds: ["image"],
+        maxPixels: SERVER_MAX_INPUT_PIXELS,
+        timeoutMs: PROBE_TIMEOUT_MS,
+        nameHint,
+      });
+    } catch (err) {
+      if (isClientError(err)) throw err;
+      console.warn("[upscale] image probe failed:", err instanceof Error ? err.message : err);
+      throw unsupportedMedia("We couldn't read this image. Try a PNG, JPEG or WebP.");
+    }
+    const width = Math.round(probe.width ?? 0);
+    const height = Math.round(probe.height ?? 0);
+    if (!(width > 0 && height > 0)) {
+      throw unsupportedMedia("We couldn't read this image's size. Try a PNG, JPEG or WebP.");
+    }
+    return { width, height, mimeType: imageMimeFromProbe(probe.demuxer, buf) };
+  }
+
+  private isActiveJob(job: InternalUpscaleJob): boolean {
+    return job.status !== "completed" && job.status !== "failed";
+  }
+
+  /**
+   * Caps: at most MAX_ACTIVE_JOBS_PER_OWNER active (queued or running) jobs per owner and
+   * MAX_QUEUED_JOBS waiting jobs overall. Jobs being created right now count through their reserved slot.
+   */
+  private assertCapacity(ownerId: string): void {
+    let ownerActive = this.reservedByOwner.get(ownerId) ?? 0;
+    let waiting = this.reservedTotal;
+    for (const job of [...this.jobs.values(), ...this.canceling.values()]) {
+      if (!this.isActiveJob(job)) continue;
+      if (job.ownerId === ownerId) ownerActive += 1;
+      if (job.status === "queued" && !job.startedAt) waiting += 1;
+    }
+    if (ownerActive >= MAX_ACTIVE_JOBS_PER_OWNER) {
+      throw rateLimited(
+        `You can have ${MAX_ACTIVE_JOBS_PER_OWNER} upscales going at once. Wait for one to finish.`,
+        30,
+        "TOO_MANY_ACTIVE_JOBS",
+      );
+    }
+    if (waiting >= MAX_QUEUED_JOBS) {
+      throw rateLimited("The upscaler is busy right now. Please try again in a few minutes.", 60, "QUEUE_FULL");
     }
   }
-  return null;
-}
 
-  public async enqueueJob(rawInput: CreateUpscaleJobInput): Promise<UpscaleJobSnapshot> {
+  /** Holds a slot (synchronously, right after assertCapacity) until the new job is in the queue. */
+  private reserveSlot(ownerId: string): () => void {
+    this.reservedByOwner.set(ownerId, (this.reservedByOwner.get(ownerId) ?? 0) + 1);
+    this.reservedTotal += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const left = (this.reservedByOwner.get(ownerId) ?? 1) - 1;
+      if (left > 0) this.reservedByOwner.set(ownerId, left);
+      else this.reservedByOwner.delete(ownerId);
+      this.reservedTotal = Math.max(0, this.reservedTotal - 1);
+    };
+  }
+
+  /** The one place upscale jobs are created (new jobs and retries). */
+  public async enqueueJob(rawInput: CreateUpscaleJobInput, hooks?: UpscaleJobHooks): Promise<UpscaleJobView> {
     await this.ensureInitialized();
+    this.assertCapacity(rawInput.ownerId);
+    const releaseSlot = this.reserveSlot(rawInput.ownerId);
+    try {
+      return await this.createJob(rawInput, hooks);
+    } finally {
+      releaseSlot();
+    }
+  }
+
+  private async createJob(rawInput: CreateUpscaleJobInput, hooks?: UpscaleJobHooks): Promise<UpscaleJobView> {
     const id = `ups_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
     const now = Date.now();
     const ttlMs = DEFAULT_GENERATION_TTL_MS;
 
-    const tier: UpscaleTier = rawInput.tier === "pro" ? "pro" : "free";
+    // Every enum setting is checked: a missing one takes its default, an unknown one is rejected.
+    const tier = pickEnum(rawInput.tier, UPSCALE_TIERS, "free", "tier");
+    const requestedModel = pickEnum(
+      rawInput.engineModel,
+      ALL_UPSCALE_MODELS.map((m) => m.id),
+      DEFAULT_UPSCALE_SETTINGS.engineModel,
+      "model",
+    );
+    // The tier decides the engine: Best detail always runs SeedVR2, Fast never does.
     const engineModel: UpscaleEngineModel =
       tier === "pro"
         ? "seedvr2_3b"
-        : ALL_UPSCALE_MODELS.some((m) => m.id === rawInput.engineModel && m.id !== "seedvr2_3b")
-          ? (rawInput.engineModel as UpscaleEngineModel)
-          : DEFAULT_UPSCALE_SETTINGS.engineModel;
+        : requestedModel === "seedvr2_3b"
+          ? DEFAULT_UPSCALE_SETTINGS.engineModel
+          : requestedModel;
+    const rawFactor: unknown = rawInput.factor;
+    const factor = pickEnum<UpscaleFactor>(
+      typeof rawFactor === "string" && rawFactor.trim() !== "" ? Number(rawFactor) : rawFactor,
+      [2, 4],
+      DEFAULT_UPSCALE_SETTINGS.factor,
+      "scale",
+    );
+    const targetPreset = pickEnum(rawInput.targetPreset, UPSCALE_TARGET_PRESET_IDS, "exact", "size limit");
+    const format = pickEnum(rawInput.format, UPSCALE_FORMAT_IDS, DEFAULT_UPSCALE_SETTINGS.format, "format");
+    const profile = pickEnum(
+      rawInput.profile,
+      UPSCALE_PROFILES.map((p) => p.value),
+      DEFAULT_UPSCALE_SETTINGS.profile,
+      "profile",
+    );
 
-    const factor: UpscaleFactor = rawInput.factor === 2 ? 2 : 4;
-    const targetPreset: UpscaleTargetPreset =
-      rawInput.targetPreset === "1080p" ||
-      rawInput.targetPreset === "2k" ||
-      rawInput.targetPreset === "4k" ||
-      rawInput.targetPreset === "exact"
-        ? rawInput.targetPreset
-        : "exact";
-    const format: UpscaleFormat =
-      rawInput.format === "jpg" || rawInput.format === "webp" || rawInput.format === "png"
-        ? rawInput.format
-        : DEFAULT_UPSCALE_SETTINGS.format;
+    const byteLength = rawInput.imageBuffer.length;
+    if (byteLength === 0) {
+      throw badRequest("The image file is empty.");
+    }
+    if (byteLength > UPSCALE_MAX_FILE_BYTES) {
+      throw tooLarge("This image is over 25 MB. Please use a smaller file.");
+    }
 
-    // Sniff real image dimensions server-side so client values cannot bypass outlier / ~4K caps
-    const sniffed = this.sniffImageDimensionsFast(rawInput.imageBuffer);
-    const resolvedWidth = sniffed?.width || Math.max(0, Math.round(rawInput.originalWidth || 0));
-    const resolvedHeight = sniffed?.height || Math.max(0, Math.round(rawInput.originalHeight || 0));
+    // Real size and type, measured here. Client-sent width and height are never used.
+    const sourceFileName = String(rawInput.sourceFileName ?? "").trim().slice(0, 140) || "image.png";
+    const measured = await this.measureSourceImage(rawInput.imageBuffer, sourceFileName);
+    const resolvedWidth = measured.width;
+    const resolvedHeight = measured.height;
 
     const validation = validateUpscaleRequest({
       width: resolvedWidth,
       height: resolvedHeight,
       factor,
       targetPreset,
-      byteLength: rawInput.imageBuffer.length,
+      byteLength,
     });
     if (!validation.ok) {
-      throw new Error(validation.reason || "Image exceeds upscaler resolution or size limits.");
+      const reason = validation.reason || "This image is outside the upscaler's size limits.";
+      const extra = {
+        exceeds4kCap: Boolean(validation.exceeds4kCap),
+        canCapTo4k: Boolean(validation.canCapTo4k),
+        canSwitchTo2x: Boolean(validation.canSwitchTo2x),
+        outputWidth: validation.outputWidth,
+        outputHeight: validation.outputHeight,
+      };
+      if (validation.exceeds4kCap) throw badRequest(reason, "OUTPUT_TOO_LARGE", extra);
+      if (
+        resolvedWidth * resolvedHeight > UPSCALE_MAX_INPUT_PIXELS ||
+        Math.max(resolvedWidth, resolvedHeight) > UPSCALE_MAX_INPUT_LONG_EDGE
+      ) {
+        throw tooLarge(reason, extra);
+      }
+      throw badRequest(reason, "IMAGE_REJECTED", extra);
     }
 
     const plannedTarget = upscaleTarget(resolvedWidth, resolvedHeight, factor, targetPreset);
+    const outputCap = tier === "pro" ? SERVER_MAX_OUTPUT_PIXELS_BEST : SERVER_MAX_OUTPUT_PIXELS_FAST;
+    if (plannedTarget.width * plannedTarget.height > outputCap) {
+      const twoX = upscaleTarget(resolvedWidth, resolvedHeight, 2, "exact");
+      const fourK = upscaleTarget(resolvedWidth, resolvedHeight, factor, "4k");
+      throw badRequest(
+        tier === "pro"
+          ? "Best detail makes images up to 16.7 MP (4K). Switch to 2x or set the 4K size limit."
+          : "The result would be too large. Switch to 2x or set the 4K size limit.",
+        "OUTPUT_TOO_LARGE",
+        {
+          exceeds4kCap: true,
+          canCapTo4k: targetPreset === "exact" && fourK.width * fourK.height <= outputCap,
+          canSwitchTo2x: factor === 4 && twoX.width * twoX.height <= outputCap,
+          outputWidth: plannedTarget.width,
+          outputHeight: plannedTarget.height,
+        },
+      );
+    }
 
     const normalized: NormalizedUpscaleInput = {
       ownerId: rawInput.ownerId,
-      sourceFileName: rawInput.sourceFileName.trim().slice(0, 140) || "image.png",
-      sourceMimeType: rawInput.sourceMimeType || "image/png",
+      sourceFileName,
+      sourceMimeType: measured.mimeType,
       originalWidth: resolvedWidth,
       originalHeight: resolvedHeight,
       tier,
       engineModel,
-      profile: rawInput.profile || DEFAULT_UPSCALE_SETTINGS.profile,
+      profile,
       factor,
       targetPreset,
-      face: rawInput.face ?? DEFAULT_UPSCALE_SETTINGS.face,
-      denoise:
-        typeof rawInput.denoise === "number" && Number.isFinite(rawInput.denoise)
-          ? Math.max(0, Math.min(100, Math.round(rawInput.denoise)))
-          : DEFAULT_UPSCALE_SETTINGS.denoise,
-      sharpen:
-        typeof rawInput.sharpen === "number" && Number.isFinite(rawInput.sharpen)
-          ? Math.max(0, Math.min(100, Math.round(rawInput.sharpen)))
-          : DEFAULT_UPSCALE_SETTINGS.sharpen,
-      colorFix: rawInput.colorFix ?? DEFAULT_UPSCALE_SETTINGS.colorFix,
+      face: pickBoolean(rawInput.face, DEFAULT_UPSCALE_SETTINGS.face, "face"),
+      denoise: pickNumber(rawInput.denoise, DEFAULT_UPSCALE_SETTINGS.denoise, 0, 100),
+      sharpen: pickNumber(rawInput.sharpen, DEFAULT_UPSCALE_SETTINGS.sharpen, 0, 100),
+      colorFix: pickBoolean(rawInput.colorFix, DEFAULT_UPSCALE_SETTINGS.colorFix, "colour fix"),
       format,
-      quality:
-        typeof rawInput.quality === "number" && Number.isFinite(rawInput.quality)
-          ? Math.max(60, Math.min(100, Math.round(rawInput.quality)))
-          : DEFAULT_UPSCALE_SETTINGS.quality,
-      transparency: rawInput.transparency ?? DEFAULT_UPSCALE_SETTINGS.transparency,
+      quality: pickNumber(rawInput.quality, DEFAULT_UPSCALE_SETTINGS.quality, 60, 100),
+      transparency: pickBoolean(rawInput.transparency, DEFAULT_UPSCALE_SETTINGS.transparency, "transparency"),
       backgroundColor: sanitizeHexColor(rawInput.backgroundColor),
-      metadata: rawInput.metadata ?? DEFAULT_UPSCALE_SETTINGS.metadata,
+      metadata: pickBoolean(rawInput.metadata, DEFAULT_UPSCALE_SETTINGS.metadata, "metadata"),
     };
 
+    // The run's credits are reserved here: after the image was measured, before anything is stored or queued.
+    const charge =
+      (await hooks?.onMeasured?.({
+        jobId: id,
+        mode: tier === "pro" ? "best" : "fast",
+        outWidth: plannedTarget.width,
+        outHeight: plannedTarget.height,
+      })) ?? null;
+
     // Write local temp file immediately (<5ms) and upload original source to Tigris in parallel with GPU work
-    await fsp.mkdir(path.join(this.cacheRoot, "tmp"), { recursive: true });
     const tempSourceImagePath = path.join(this.cacheRoot, "tmp", `${id}.bin`);
-    await fsp.writeFile(tempSourceImagePath, rawInput.imageBuffer);
+    try {
+      await fsp.mkdir(path.join(this.cacheRoot, "tmp"), { recursive: true });
+      await fsp.writeFile(tempSourceImagePath, rawInput.imageBuffer);
+    } catch (err) {
+      void charge?.release("not_queued");
+      throw err;
+    }
 
     const sourceGenId = `${id}_src`;
     const sourceUploadPromise = this.store
@@ -547,7 +889,10 @@ class UpscaleManagerCore {
         ttlMs,
         meta: { parentUpscaleJobId: id },
       })
-      .catch(() => null);
+      .catch((err) => {
+        console.warn(`[upscale] job ${id}: source copy not stored:`, err instanceof Error ? err.message : err);
+        return null;
+      });
     this.pendingSourceUploads.set(id, sourceUploadPromise);
 
     const job: InternalUpscaleJob = {
@@ -573,6 +918,9 @@ class UpscaleManagerCore {
       byteLength: null,
       fileName: buildOutputFileName(normalized.sourceFileName, factor, format),
       error: null,
+      startedAt: null,
+      cancelRequested: false,
+      charge,
     };
 
     this.jobs.set(id, job);
@@ -611,7 +959,15 @@ class UpscaleManagerCore {
     }
   }
 
+  private throwIfCanceled(job: InternalUpscaleJob): void {
+    if (job.cancelRequested) throw new JobCanceledError();
+  }
+
   private async executeJob(job: InternalUpscaleJob): Promise<void> {
+    // Started from here on (set before the first await, so a delete from now on cancels instead).
+    job.startedAt = Date.now();
+    /** The result is being (or was) stored: removed again if the job does not complete. */
+    let saving = false;
     try {
       let sourceBuffer: Buffer | null = null;
       if (job.tempSourceImagePath) {
@@ -624,6 +980,7 @@ class UpscaleManagerCore {
       if (!sourceBuffer) {
         throw new Error("Original image payload could not be loaded.");
       }
+      this.throwIfCanceled(job);
 
       const isPro = job.input.tier === "pro" || job.input.engineModel === "seedvr2_3b";
       const modelMeta = getUpscaleModelMeta(job.input.engineModel);
@@ -635,11 +992,13 @@ class UpscaleManagerCore {
         : `Preparing ${modelMeta.shortLabel} FP16 on NVIDIA L20...`;
 
       const gpuSnap = await ensureGpuStudioReady(240_000, { requireProUpscaler: isPro });
+      this.throwIfCanceled(job);
       if (gpuSnap.state !== "ready") {
-        throw new Error(gpuSnap.lastError || "GPU Upscaler Studio did not become ready in time.");
+        console.warn(`[upscale] job ${job.id}: GPU studio not ready: ${gpuSnap.lastError ?? gpuSnap.state}`);
+        throw unavailable("The upscaler did not start in time. Please try again in a few minutes.");
       }
       if (isPro && !gpuSnap.proUpscalerReady) {
-        throw new Error("Pro SeedVR2-3B FP8 engine is still initializing on L20 GPU. Please retry shortly.");
+        throw unavailable("The Best detail engine is still starting. Please try again in a minute.");
       }
 
       job.status = "upscaling";
@@ -654,28 +1013,37 @@ class UpscaleManagerCore {
 
       // Keep request JSON safely under ModelScope API gateway's 32 MB body limit
       let gpuInputBuffer = sourceBuffer;
-      if (gpuInputBuffer.length > 18 * 1024 * 1024) {
-        const ffmpeg = resolveFfmpegPath();
-        if (ffmpeg) {
-          const cmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), "frebies-upscale-cmp-"));
-          const cmpIn = path.join(cmpDir, "in.bin");
-          const cmpOut = path.join(cmpDir, "out.jpg");
-          try {
-            await fsp.writeFile(cmpIn, gpuInputBuffer);
-            await execFileAsync(ffmpeg, ["-y", "-hide_banner", "-loglevel", "error", "-i", cmpIn, "-q:v", "2", cmpOut], {
-              timeout: 60_000,
-            });
-            const compact = await fsp.readFile(cmpOut);
-            if (compact.length > 128 && compact.length < gpuInputBuffer.length) {
-              gpuInputBuffer = compact;
-            }
-          } catch {
-            // Keep original buffer if pre-compression fails
-          } finally {
-            await fsp.rm(cmpDir, { recursive: true, force: true }).catch(() => {});
+      let gpuInputMimeType = job.input.sourceMimeType || "image/jpeg";
+      if (gpuInputBuffer.length > 18 * 1024 * 1024 && resolveFfmpegPath()) {
+        const cmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), "frebies-upscale-cmp-"));
+        const cmpIn = path.join(cmpDir, "in.bin");
+        const cmpOut = path.join(cmpDir, "out.jpg");
+        try {
+          await fsp.writeFile(cmpIn, gpuInputBuffer);
+          // ffmpeg only ever reads user files through the probed, allowlisted demuxer.
+          const probe = await probeMediaFile(cmpIn, {
+            kinds: ["image"],
+            maxPixels: SERVER_MAX_INPUT_PIXELS,
+            timeoutMs: PROBE_TIMEOUT_MS,
+          });
+          await runMediaTool(
+            "ffmpeg",
+            ["-y", "-hide_banner", "-loglevel", "error", ...safeInputArgs(cmpIn, probe), "-frames:v", "1", "-q:v", "2", cmpOut],
+            { timeoutMs: 60_000 },
+          );
+          const compact = await fsp.readFile(cmpOut);
+          if (compact.length > 128 && compact.length < gpuInputBuffer.length) {
+            gpuInputBuffer = compact;
+            gpuInputMimeType = "image/jpeg";
           }
+        } catch (err) {
+          // Keep original buffer if pre-compression fails
+          console.warn(`[upscale] job ${job.id}: pre-compression skipped:`, err instanceof Error ? err.message : err);
+        } finally {
+          await fsp.rm(cmpDir, { recursive: true, force: true }).catch(() => {});
         }
       }
+      this.throwIfCanceled(job);
 
       const targetResolution =
         job.input.targetPreset !== "exact" ? job.input.targetPreset : null;
@@ -703,6 +1071,9 @@ class UpscaleManagerCore {
       for (let attempt = 1; attempt <= 2; attempt += 1) {
         const binRes = await withGpuStudioLock(
           async () => {
+            // Deleted while waiting for the GPU: give the slot straight back.
+            this.throwIfCanceled(job);
+            job.workBegan = true;
             const controller = new AbortController();
             const timer = setTimeout(() => controller.abort(), 180_000);
             try {
@@ -710,7 +1081,7 @@ class UpscaleManagerCore {
               form.append(
                 "file",
                 new Blob([new Uint8Array(gpuInputBuffer)], {
-                  type: job.input.sourceMimeType || "image/jpeg",
+                  type: gpuInputMimeType,
                 }),
                 job.input.sourceFileName || "image.jpg",
               );
@@ -721,7 +1092,8 @@ class UpscaleManagerCore {
               form.append("quality", String(job.input.quality));
               form.append("denoise", String(job.input.denoise));
               form.append("sharpen", String(job.input.sharpen));
-              if (directTarget?.putUrl) {
+              // The studio only ever gets an upload URL on our own bucket.
+              if (directTarget?.putUrl && isOwnStorageUrl(directTarget.putUrl)) {
                 form.append("presigned_put_url", directTarget.putUrl);
               }
 
@@ -822,10 +1194,12 @@ class UpscaleManagerCore {
         }
         if ((binRes.status === 502 || binRes.status === 503 || binRes.status === 504) && attempt === 1) {
           await ensureGpuStudioReady(120_000, { requireProUpscaler: isPro });
+          this.throwIfCanceled(job);
           continue;
         }
-        throw new Error(`GPU Upscaler error (HTTP ${binRes.status}): ${binRes.text.slice(0, 180)}`);
+        throw this.gpuFailure(job, binRes.status, binRes.text);
       }
+      this.throwIfCanceled(job);
 
       if (directUploadedByteLength === 0 && !rawOutputBuffer) {
         const payload = JSON.stringify({
@@ -858,6 +1232,8 @@ class UpscaleManagerCore {
         for (let attempt = 1; attempt <= 2; attempt += 1) {
           const resObj = await withGpuStudioLock(
             async () => {
+              this.throwIfCanceled(job);
+              job.workBegan = true;
               const controller = new AbortController();
               const timer = setTimeout(() => controller.abort(), 180_000);
               try {
@@ -890,14 +1266,16 @@ class UpscaleManagerCore {
           }
           if ((resObj.status === 502 || resObj.status === 503 || resObj.status === 504) && attempt === 1) {
             await ensureGpuStudioReady(120_000, { requireProUpscaler: isPro });
+            this.throwIfCanceled(job);
             continue;
           }
-          throw new Error(parsed?.detail || `GPU Upscaler error (HTTP ${resObj.status})`);
+          throw this.gpuFailure(job, resObj.status, parsed?.detail || rawResText);
         }
 
         if (!ok || !parsed?.image_base64) {
-          throw new Error(parsed?.detail || "Upscaler returned no output image.");
+          throw this.gpuFailure(job, 0, parsed?.detail || "no output image");
         }
+        this.throwIfCanceled(job);
 
         rawOutputBuffer = Buffer.from(parsed.image_base64, "base64");
         if (parsed.original_resolution && parsed.original_resolution.includes("x")) {
@@ -924,7 +1302,12 @@ class UpscaleManagerCore {
         await pendingSrc;
         this.pendingSourceUploads.delete(job.id);
       }
+      this.throwIfCanceled(job);
 
+      // The result is not served until the job is done and charged: a delete or a failure from here on can
+      // never leave it downloadable.
+      this.store.withhold([job.id]);
+      saving = true;
       let stored;
       if (directUploadedByteLength > 0 && directTarget) {
         job.fileName = directTarget.safeFileName;
@@ -1020,6 +1403,9 @@ class UpscaleManagerCore {
         });
       }
 
+      // Deleted while saving: the result goes too (finishCanceledJob removes the stored files).
+      this.throwIfCanceled(job);
+
       job.storageProvider = stored.record.storageProvider;
       job.expiresAt = stored.record.expiresAt;
       job.ttlMs = stored.record.ttlMs;
@@ -1028,26 +1414,79 @@ class UpscaleManagerCore {
       job.progress = 100;
       job.completedAt = completedAt;
       job.stageLabel = stageLabel;
+      // Served from now on, and kept across a restart from here (the stored record is no longer pending)...
+      await this.store.reveal([job.id]);
+      // ...then the credits are kept (a capture the ledger no longer takes is logged; the result is delivered anyway).
+      void job.charge?.capture();
       await this.persistJobState(job);
     } catch (err) {
+      const canceled = err instanceof JobCanceledError || Boolean(job.cancelRequested);
+      if (!canceled) {
+        // Full detail (hosts, upstream replies, ffmpeg output) stays in the logs only.
+        console.error(`[upscale] job ${job.id} failed:`, err instanceof Error ? err.message : err);
+      }
       job.status = "failed";
-      job.error = err instanceof Error ? err.message : "Image upscaling failed.";
-      job.stageLabel = "Failed";
+      job.error = canceled ? CANCELED_JOB_ERROR : publicJobError(err);
+      job.stageLabel = canceled ? "Canceled" : "Failed";
       job.completedAt = Date.now();
-      await this.persistJobState(job);
+      if (canceled) {
+        // Deleted by its owner: charged once the image was sent to the GPU, else everything goes back.
+        settleStoppedRun(job.charge, { workBegan: Boolean(job.workBegan) });
+      } else {
+        // Failed: every credit goes back, and nothing of the result is kept.
+        void job.charge?.release("failed");
+        if (saving) await this.store.deleteGeneration(job.id, job.ownerId).catch(() => {});
+        await this.persistJobState(job);
+      }
     } finally {
       if (job.tempSourceImagePath) {
         await fsp.unlink(job.tempSourceImagePath).catch(() => {});
         job.tempSourceImagePath = null;
       }
+      if (job.cancelRequested) {
+        await this.finishCanceledJob(job);
+      }
     }
   }
 
-  public async retryJob(id: string, ownerId: string): Promise<UpscaleJobSnapshot | null> {
+  /** Error for a failed studio call: plain text for the user, the studio's reply only in the logs. */
+  private gpuFailure(job: InternalUpscaleJob, status: number, detail: string): Error {
+    console.warn(
+      `[upscale] job ${job.id}: studio call failed (HTTP ${status || "none"}): ${String(detail || "").slice(0, 300)}`,
+    );
+    if (status === 400 || status === 413 || status === 415 || status === 422) {
+      return new ClientError(422, "IMAGE_REJECTED", "The upscaler could not read this image. Try a PNG or JPEG.");
+    }
+    return new Error(`studio call failed (HTTP ${status || "none"})`);
+  }
+
+  /**
+   * Cleans up after a job that was deleted while running: any saved result first, then its source copy and
+   * its state. deleteJob withheld all of them already, so none is served while this runs.
+   */
+  private async finishCanceledJob(job: InternalUpscaleJob): Promise<void> {
+    this.store.withhold([job.id, job.sourceGenId]);
+    await this.store.deleteGeneration(job.id, job.ownerId).catch(() => {});
+    const pendingSrc = this.pendingSourceUploads.get(job.id);
+    if (pendingSrc) {
+      await pendingSrc.catch(() => null);
+      this.pendingSourceUploads.delete(job.id);
+    }
+    if (job.sourceGenId) {
+      await this.store.deleteGeneration(job.sourceGenId, job.ownerId).catch(() => {});
+    }
+    await fsp.unlink(path.join(this.cacheRoot, "jobs", `${job.id}.json`)).catch(() => {});
+    this.canceling.delete(job.id);
+  }
+
+  /** Retry makes a new job (new id, new hold) through enqueueJob, so it passes every check a new upload does. */
+  public async retryJob(id: string, ownerId: string, hooks?: UpscaleJobHooks): Promise<UpscaleJobView | null> {
     await this.ensureInitialized();
     const existing = this.jobs.get(id);
     if (!existing || existing.ownerId !== ownerId) return null;
     if (!existing.sourceGenId) return null;
+    // Cheap cap check before downloading the source; enqueueJob checks again and holds the slot.
+    this.assertCapacity(ownerId);
     const asset = await this.store.readArtifact(existing.sourceGenId, ownerId);
     if (!asset) return null;
 
@@ -1072,10 +1511,10 @@ class UpscaleManagerCore {
       transparency: existing.input.transparency,
       backgroundColor: existing.input.backgroundColor,
       metadata: existing.input.metadata,
-    });
+    }, hooks);
   }
 
-  public async listJobsAsync(ownerId: string): Promise<UpscaleJobSnapshot[]> {
+  public async listJobsAsync(ownerId: string): Promise<UpscaleJobView[]> {
     await this.ensureInitialized();
     const now = Date.now();
     return Array.from(this.jobs.values())
@@ -1085,25 +1524,51 @@ class UpscaleManagerCore {
       .map((j) => this.toSnapshot(j));
   }
 
-  public async getJobAsync(id: string, ownerId: string): Promise<UpscaleJobSnapshot | null> {
+  public async getJobAsync(id: string, ownerId: string): Promise<UpscaleJobView | null> {
     await this.ensureInitialized();
     const job = this.jobs.get(id);
     if (!job || job.ownerId !== ownerId || job.expiresAt <= Date.now()) return null;
     return this.toSnapshot(job);
   }
 
+  /**
+   * Delete. Its files stop being served at once (withheld before anything is awaited). A queued job that
+   * never started is removed outright and gives its credits back. A job that already started gets a cancel
+   * flag, disappears from the owner's list, stops at its next checkpoint, and its files are removed then; its
+   * credits are kept once the image was sent to the GPU (the Terms: a run stopped after it started is not
+   * refunded), and given back if it was still waiting for the GPU.
+   */
   public async deleteJob(id: string, ownerId: string): Promise<boolean> {
     await this.ensureInitialized();
     const job = this.jobs.get(id);
     if (!job || job.ownerId !== ownerId) return false;
-    if (job.status === "upscaling" || job.status === "post_processing") return false;
+    this.store.withhold([id, job.sourceGenId]);
     const qIdx = this.pendingQueue.indexOf(id);
-    if (qIdx !== -1) this.pendingQueue.splice(qIdx, 1);
+    if (qIdx !== -1 && job.status === "queued" && !job.startedAt) {
+      this.pendingQueue.splice(qIdx, 1);
+      // Never started: every credit goes back.
+      void job.charge?.release("deleted_while_queued");
+    } else if (this.isActiveJob(job)) {
+      // Running: it stops at its next checkpoint and is settled then (settleStoppedRun).
+      job.cancelRequested = true;
+      job.stageLabel = "Canceling...";
+      this.jobs.delete(id);
+      this.canceling.set(id, job);
+      this.refreshQueueLabels();
+      await fsp.unlink(path.join(this.cacheRoot, "jobs", `${id}.json`)).catch(() => {});
+      return true;
+    }
     this.jobs.delete(id);
     this.refreshQueueLabels();
     await fsp.unlink(path.join(this.cacheRoot, "jobs", `${id}.json`)).catch(() => {});
     if (job.tempSourceImagePath) {
       await fsp.unlink(job.tempSourceImagePath).catch(() => {});
+    }
+    const pendingSrc = this.pendingSourceUploads.get(id);
+    if (pendingSrc) {
+      // Let a source copy that is still uploading land first, so it can be deleted too.
+      await pendingSrc.catch(() => null);
+      this.pendingSourceUploads.delete(id);
     }
     if (job.sourceGenId) {
       await this.store.deleteGeneration(job.sourceGenId, ownerId).catch(() => {});
@@ -1112,26 +1577,41 @@ class UpscaleManagerCore {
     return true;
   }
 
+  /**
+   * Studio status. By default only the coarse public view (ready/booting/sleeping, queue length,
+   * estimated wait); hardware, loaded models and error text need `detailed: true` (admins only).
+   */
   public async getStatusSnapshot(opts?: {
     wakeIfDown?: boolean;
     force?: boolean;
+    detailed?: boolean;
   }): Promise<GpuStudioStatusSnapshot> {
-    return getGpuStudioStatus(opts);
+    const snap = await getGpuStudioStatus({ wakeIfDown: opts?.wakeIfDown, force: opts?.force });
+    const queueLength = this.pendingQueue.length + this.activeJobs;
+    const jobsAhead = this.pendingQueue.length + Math.max(this.activeJobs, getGpuStudioQueueDepth());
+    const withQueue: GpuStudioStatusSnapshot = {
+      ...snap,
+      queueLength,
+      estimatedWaitSec: (snap.state === "ready" ? 0 : EST_COLD_START_SEC) + jobsAhead * EST_SECONDS_PER_JOB,
+    };
+    return opts?.detailed ? withQueue : toPublicGpuStudioStatus(withQueue);
   }
 
-  public async getStorageStats(ownerId: string): Promise<GenerationStorageStats> {
-    return this.store.getStorageStats(ownerId);
+  /** Storage numbers; bucket name and bucket-wide totals only with `detailed: true` (admins). */
+  public async getStorageStats(ownerId: string, opts?: { detailed?: boolean }): Promise<GenerationStorageStats> {
+    return this.store.getStorageStats(ownerId, opts);
   }
 
-  public getCachedStorageStats(ownerId: string): GenerationStorageStats {
-    return this.store.getCachedStats(ownerId);
+  public getCachedStorageStats(ownerId: string, opts?: { detailed?: boolean }): GenerationStorageStats {
+    return this.store.getCachedStats(ownerId, opts);
   }
 
-  private toSnapshot(job: InternalUpscaleJob): UpscaleJobSnapshot {
+  private toSnapshot(job: InternalUpscaleJob): UpscaleJobView {
     const now = Date.now();
     const elapsedMs = Math.max(0, (job.completedAt ?? now) - job.createdAt);
     const meta = getUpscaleModelMeta(job.input.engineModel);
     return {
+      ...(job.charge ? { credits: job.charge.credits() } : {}),
       id: job.id,
       ownerId: job.ownerId,
       status: job.status,

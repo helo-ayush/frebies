@@ -909,7 +909,13 @@ export async function exportPdf(input: ExportInput): Promise<Uint8Array> {
     const links: LinkObject[] = [];
     let tree: PageTree | null = null;
     let own: Uint8Array | null = null;
-    if (page.source !== null) {
+    // A page whose own drawing is not cut into (most pages of a long document) needs none of its text read.
+    const untouched =
+      covers.length === 0 &&
+      page.imageCuts.length === 0 &&
+      page.pathCuts.length === 0 &&
+      Object.values(page.cuts).every((ranges) => ranges.length === 0);
+    if (page.source !== null && !untouched) {
       const text = await input.textOf(page.source, page.index);
       const cuts = cutsOf(page, doc.objects, text);
       const black = covers.filter((cover) => cover.kind === "redact");

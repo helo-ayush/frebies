@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Check, Cloud } from "lucide-react";
-import type { Category, Tool } from "@/lib/registry/tools";
+import { creditLabel, type Category, type Tool } from "@/lib/registry/tools";
 import { Badge } from "@/components/ui/Badge";
 import { buttonClasses } from "@/components/ui/Button";
 import { ArrowRightGlyph, ChevronGlyph, ToolGlyph } from "@/components/icons/NavGlyph";
@@ -42,7 +42,7 @@ export function RemoveBackgroundHero({
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
               <Badge tone="credits">
-                <span className="h-1.5 w-1.5 rounded-full bg-accent" />1 credit
+                <span className="h-1.5 w-1.5 rounded-full bg-accent" />{creditLabel(tool)}
               </Badge>
               <Badge tone="neutral">
                 <Cloud size={10} aria-hidden />
@@ -55,8 +55,8 @@ export function RemoveBackgroundHero({
             {tool.h1}
           </h1>
           <p className="mt-3 max-w-[550px] text-[15px] leading-relaxed text-[#5f6756]">
-            Clean cut-outs for products, portraits and screenshots. One credit gets you a
-            transparent PNG with refined edges and an optional new background.
+            Clean cut-outs for products, portraits and screenshots: a transparent PNG with
+            refined edges and an optional new background.
           </p>
 
           <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-micro font-medium text-[#636b59]">
@@ -83,7 +83,7 @@ export function RemoveBackgroundHero({
               <ArrowRightGlyph size={14} />
             </Link>
             <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-[#6f7565]">
-              <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />1 credit
+              <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />{creditLabel(tool)}
               per image
             </span>
           </div>
@@ -128,7 +128,7 @@ export function RemoveBackgroundHero({
             <div className="mt-3 flex items-center justify-between border-t border-line-soft pt-3">
               <span className="text-[8.5px] text-faint">Transparent · refined edges</span>
               <span className="inline-flex items-center gap-1 text-[8.5px] font-medium text-ink">
-                <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />1 credit
+                <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />{creditLabel(tool)}
               </span>
             </div>
           </div>

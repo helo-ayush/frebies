@@ -53,7 +53,7 @@ export function ImageConverterHero({
           </h1>
           <p className="mt-3 max-w-[560px] text-[15px] leading-relaxed text-[#6a6156]">
             Convert between 12 formats: JPG, PNG, WebP, AVIF, PDF, SVG, TIFF, BMP, ICO, TGA, GIF & EPS with precision quality controls.
-            Convert single files or batch up to 20 images with instant ZIP download — all processed locally.
+            Convert single files or whole batches with instant ZIP download — all processed locally.
           </p>
 
           <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-micro font-medium text-[#6e6458]">
@@ -71,7 +71,7 @@ export function ImageConverterHero({
             </span>
             <span className="flex items-center gap-1.5">
               <Check size={12} className="text-ink" aria-hidden />
-              Up to 25 MB
+              No file size limit
             </span>
           </div>
 

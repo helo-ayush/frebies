@@ -26,7 +26,7 @@ const showcases: Record<
     eyebrow: "Every pixel, under your control",
     title: "From quick fixes to AI detail.",
     copy: "Handle everyday image jobs locally, then reach for AI only when you need a heavier lift.",
-    points: ["JPG, PNG and WebP", "Up to 25 MB", "No watermark"],
+    points: ["JPG, PNG and WebP", "No size limit on free tools", "No watermark"],
     useCases: [
       { title: "Prepare for the web", copy: "Convert to modern formats and balance quality against file size.", icon: Gauge },
       { title: "Polish product shots", copy: "Remove distractions, create clean cut-outs and recover detail.", icon: WandSparkles },

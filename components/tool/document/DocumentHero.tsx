@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Check, Sparkles } from "lucide-react";
-import type { Category, Tool } from "@/lib/registry/tools";
+import { creditLabel, type Category, type Tool } from "@/lib/registry/tools";
 import { Badge } from "@/components/ui/Badge";
 import { buttonClasses } from "@/components/ui/Button";
 import { ArrowRightGlyph, ChevronGlyph, ToolGlyph } from "@/components/icons/NavGlyph";
@@ -90,7 +90,7 @@ export function DocumentHero({
               {tool.tier === "credits" ? (
                 <Badge tone="credits">
                   <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-                  {tool.creditCost} {tool.creditCost === 1 ? "credit" : "credits"}
+                  {creditLabel(tool)}
                 </Badge>
               ) : (
                 <Badge tone="free">Free</Badge>
@@ -273,7 +273,7 @@ function EditArt() {
           <span className="rounded-full bg-ink px-1.5 py-0.5 text-[7px] font-medium text-white">
             Review changes
           </span>
-          <span>3 credits</span>
+          <span>Credits</span>
         </span>
       </span>
       <span className="absolute left-[148px] top-[120px] inline-flex items-center gap-1 rounded-full border border-white/80 bg-white px-2 py-1 text-[8px] font-medium text-[#655f72] shadow-sm">

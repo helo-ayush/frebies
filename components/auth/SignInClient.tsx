@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useSignIn } from "@clerk/react";
 import { KeyRound, Mail } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { AUTH_ROUTES, sanitizeRedirectUrl } from "@/lib/auth/clerk-config";
+import { AUTH_ROUTES, afterAuthDestination, sanitizeRedirectUrl } from "@/lib/auth/clerk-config";
 import {
   extractSignalError,
   parseClerkAuthError,
@@ -13,7 +13,7 @@ import {
 } from "@/lib/auth/clerk-errors";
 import { useAuthSession } from "./AuthContext";
 import { AuthCodeVerification } from "./AuthCodeVerification";
-import { AuthDivider, AuthErrorBanner, AuthHeading, AuthShell } from "./AuthShell";
+import { AuthDivider, AuthErrorBanner, AuthHeading, AuthLegalNote, AuthShell } from "./AuthShell";
 import { AuthField, AuthSubmit, PasswordInput } from "./AuthSubmit";
 import { GoogleOAuthButton } from "./GoogleOAuthButton";
 
@@ -94,6 +94,8 @@ function SignInView({
             transition={{ duration: 0.2 }}
             className="space-y-5"
           >
+            <AuthLegalNote action="continuing" />
+
             <GoogleOAuthButton
               label="Continue with Google"
               loading={oauthBusy}
@@ -221,8 +223,8 @@ function ClerkSignInFlow({
   async function finalizeSession() {
     const res = await signIn.finalize({
       navigate: async ({ decorateUrl }) => {
-        const destination = decorateUrl(redirectUrl);
-        if (destination.startsWith("http")) {
+        const destination = afterAuthDestination(decorateUrl(redirectUrl), redirectUrl);
+        if (destination.startsWith("https://")) {
           window.location.href = destination;
           return;
         }

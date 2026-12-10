@@ -4,7 +4,7 @@ import { SignInClient } from "@/components/auth/SignInClient";
 
 export const metadata: Metadata = {
   title: "Sign in · frebies",
-  description: "Sign in to your frebies account to access AI credits and your saved generation library.",
+  description: "Sign in to your frebies account to use the AI tools and your saved generation library.",
   robots: { index: false, follow: false },
 };
 

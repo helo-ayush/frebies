@@ -1,3 +1,5 @@
+import { ttsCost } from "@/lib/billing/prices";
+
 export type VoiceId = string;
 export type VoiceCategory = "all" | "narration" | "conversational" | "storytelling" | "documentary";
 export type TtsLanguage = "en-US" | "en-GB" | "hi-IN" | "es-ES" | "fr-FR";
@@ -21,7 +23,8 @@ export type TtsSettings = {
 };
 
 export const TTS_MAX_CHARS = 10000;
-export const TTS_CREDITS_PER_1K = 1;
+/** Credits for 1,000 characters with a preset voice (lib/billing/prices.ts). */
+export const TTS_CREDITS_PER_1K = ttsCost({ characters: 1000, customVoice: false });
 
 export const DEFAULT_TTS_SETTINGS: TtsSettings = {
   voice: "aria",
@@ -296,8 +299,9 @@ export function estimateSpeechSeconds(text: string, speed: number): number {
   return Math.round((words / 150) * 60 / Math.max(0.5, speed));
 }
 
+/** What a script costs with a preset voice (lib/billing/prices.ts; the worker counts the trimmed text). */
 export function speechCredits(text: string): number {
-  return Math.max(1, Math.ceil(text.trim().length / 1000));
+  return ttsCost({ characters: text.trim().length, customVoice: false });
 }
 
 export function estimateSpeechBytes(

@@ -1,15 +1,14 @@
-import { execFile } from "node:child_process";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
-import { buildWav, parseWav, resolveFfmpegPath } from "@/lib/audio/wav-utils";
+import { buildWav, parseWav, resolveFfmpegPath, wavInputArgs } from "@/lib/audio/wav-utils";
+import { mediaTimeoutMs, runMediaTool } from "@/lib/media/probe";
 import { transcribeAudioWithDeepgram } from "./dub-deepgram";
 import type { DubTargetLanguageCode } from "./dub-types";
 
-const execFileAsync = promisify(execFile);
-
 const RATE = 16_000;
+/** A take longer than this is not a line: it is not listened to. */
+const MAX_TAKE_SEC = 120;
 /** Silence between takes, so no word of one take is heard as part of the next. */
 const GAP_SEC = 0.9;
 /** Languages written without spaces between words: compared letter by letter. */
@@ -45,6 +44,7 @@ function toMono16k(wav: Buffer): Int16Array | null {
     if (p.bitsPerSample !== 16 || p.sampleRate <= 0) return null;
     const ch = Math.max(1, p.numChannels);
     const frames = Math.floor(p.pcmData.length / (2 * ch));
+    if (frames < 1 || frames / p.sampleRate > MAX_TAKE_SEC) return null;
     const outLen = Math.max(1, Math.floor((frames * RATE) / p.sampleRate));
     const out = new Int16Array(outLen);
     for (let i = 0; i < outLen; i += 1) {
@@ -83,6 +83,8 @@ export async function listenBackToTakes(input: {
   wavs: Array<Buffer | undefined>;
   texts: string[];
   language: DubTargetLanguageCode;
+  /** Stops the recognition request when the owner stops the dub (the check then returns null). */
+  signal?: AbortSignal | null;
 }): Promise<ListenBackResult | null> {
   const pieces: Array<{ start: number; end: number } | null> = [];
   const chunks: Int16Array[] = [];
@@ -116,12 +118,16 @@ export async function listenBackToTakes(input: {
     const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "frebies-listen-"));
     try {
       await fsp.writeFile(path.join(dir, "takes.wav"), wav);
-      await execFileAsync(ffmpeg, [
-        "-y", "-hide_banner", "-loglevel", "error",
-        "-i", path.join(dir, "takes.wav"),
-        "-c:a", "libmp3lame", "-b:a", "48k",
-        path.join(dir, "takes.mp3"),
-      ]);
+      await runMediaTool(
+        "ffmpeg",
+        [
+          "-y", "-hide_banner", "-loglevel", "error",
+          ...wavInputArgs(path.join(dir, "takes.wav")),
+          "-c:a", "libmp3lame", "-b:a", "48k",
+          path.join(dir, "takes.mp3"),
+        ],
+        { timeoutMs: mediaTimeoutMs(cursor / RATE) },
+      );
       payload = await fsp.readFile(path.join(dir, "takes.mp3"));
       mimeType = "audio/mpeg";
     } catch {
@@ -138,6 +144,7 @@ export async function listenBackToTakes(input: {
       mimeType,
       sourceLanguage: input.language,
       durationSeconds: cursor / RATE,
+      signal: input.signal,
     });
     words = res.words.map((w) => ({ word: w.punctuatedWord || w.word, start: w.start, end: w.end }));
   } catch {

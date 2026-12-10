@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ClerkProvider } from "@clerk/react";
-import { AUTH_ROUTES } from "@/lib/auth/clerk-config";
+import { AUTH_ROUTES, toSameOriginPath } from "@/lib/auth/clerk-config";
 
 /** Clerk for a site that is plain files: everything runs in the browser, page moves use Next's router. */
 export function ClerkRoot({ publishableKey, children }: { publishableKey: string; children: ReactNode }) {
@@ -16,8 +16,10 @@ export function ClerkRoot({ publishableKey, children }: { publishableKey: string
       signInFallbackRedirectUrl={AUTH_ROUTES.afterAuth}
       signUpFallbackRedirectUrl={AUTH_ROUTES.afterAuth}
       afterSignOutUrl={AUTH_ROUTES.afterAuth}
-      routerPush={(to) => router.push(to)}
-      routerReplace={(to) => router.replace(to)}
+      // Clerk's SDK sends usage telemetry from development instances; the privacy policy promises none.
+      telemetry={false}
+      routerPush={(to) => router.push(toSameOriginPath(to, AUTH_ROUTES.afterAuth))}
+      routerReplace={(to) => router.replace(toSameOriginPath(to, AUTH_ROUTES.afterAuth))}
     >
       {children}
     </ClerkProvider>

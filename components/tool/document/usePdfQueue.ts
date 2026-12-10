@@ -22,10 +22,14 @@ export type PdfItem = {
 
 type PdfQueueOptions = {
   maxFiles?: number;
+  /** Leave out for no size limit (the free tools); only the AI editor preview passes one. */
   maxSizeMB?: number;
   /** Accept JPG, PNG and WebP alongside PDFs (used by OCR). */
   allowImages?: boolean;
 };
+
+/** The quick page count reads the whole file, so it is only done for files up to this size; pdf.js counts the rest. */
+const PROBE_BYTES = 32 * 1024 * 1024;
 
 /**
  * Shared PDF queue for the document studios: selection, replacement, drag and
@@ -33,7 +37,7 @@ type PdfQueueOptions = {
  */
 export function usePdfQueue({
   maxFiles = 1,
-  maxSizeMB = 25,
+  maxSizeMB,
   allowImages = false,
 }: PdfQueueOptions = {}) {
   const [items, setItems] = useState<PdfItem[]>([]);
@@ -89,7 +93,7 @@ export function usePdfQueue({
         skippedType += 1;
         continue;
       }
-      if (file.size > maxSizeMB * 1024 * 1024) {
+      if (maxSizeMB !== undefined && file.size > maxSizeMB * 1024 * 1024) {
         skippedSize += 1;
         continue;
       }
@@ -147,7 +151,7 @@ export function usePdfQueue({
 
     setReading(true);
     accepted.forEach((item) => {
-      if (item.kind === "image") {
+      if (item.kind === "image" || item.size > PROBE_BYTES) {
         setReading(false);
         return;
       }

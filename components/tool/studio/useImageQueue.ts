@@ -45,13 +45,98 @@ export const DEFAULT_IMAGE_EXTENSIONS = [
 ];
 
 type ImageQueueOptions = {
-  maxFiles: number;
-  maxSizeMB: number;
+  /** Most images in the queue. Leave out for no limit (the free tools). */
+  maxFiles?: number;
+  /** Largest file in MB. Leave out for no limit (the free tools). */
+  maxSizeMB?: number;
   allowedTypes?: string[];
   allowedExtensions?: string[];
   formatHint?: string;
   noun?: string;
+  /**
+   * Make a small copy of each image for thumbnail strips. A strip of full-size
+   * pictures costs a full decode each; big batches then run out of memory.
+   */
+  thumbnails?: boolean;
 };
+
+/**
+ * HEIC previews are made one at a time: each one decodes a whole photo, and a
+ * batch of them at once can use more memory than a phone has.
+ */
+let heicPreviews: Promise<unknown> = Promise.resolve();
+
+/** Longest side of a thumbnail, in pixels. */
+const THUMB_SIZE = 320;
+/**
+ * Past this many pixels no thumbnail is made: the decode would cost as much
+ * memory as the picture itself, and the viewer already shows it.
+ */
+const THUMB_MAX_PIXELS = 50_000_000;
+/** Thumbnails decode two at a time, off the main thread. */
+let thumbSlots = 2;
+const thumbWaiting: (() => void)[] = [];
+
+async function inThumbSlot<T>(job: () => Promise<T>): Promise<T> {
+  if (thumbSlots === 0) await new Promise<void>((resolve) => thumbWaiting.push(resolve));
+  thumbSlots -= 1;
+  try {
+    return await job();
+  } finally {
+    thumbSlots += 1;
+    thumbWaiting.shift()?.();
+  }
+}
+
+/**
+ * What a thumbnail strip shows for an image: its small copy; nothing while that
+ * is being made or when the picture is too big to show small cheaply; otherwise
+ * the preview (SVG, HEIC, TIFF).
+ */
+export function stripSource(item: StudioImage): string | null {
+  if (item.thumb) return item.thumb;
+  if (item.thumb === undefined) return null;
+  if ((item.width ?? 0) * (item.height ?? 0) > THUMB_MAX_PIXELS) return null;
+  return item.preview;
+}
+
+/** A small WebP of the picture, or null where the browser cannot make one. */
+async function makeThumbnail(file: File): Promise<string | null> {
+  if (typeof createImageBitmap !== "function") return null;
+  // The picture's shape, from its header; then one decode straight to the small size.
+  const header = await new Promise<{ w: number; h: number } | null>((resolve) => {
+    const url = URL.createObjectURL(file);
+    const image = new window.Image();
+    image.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve({ w: image.naturalWidth, h: image.naturalHeight });
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(null);
+    };
+    image.src = url;
+  });
+  if (!header || !header.w || !header.h || header.w * header.h > THUMB_MAX_PIXELS) return null;
+  const scale = Math.min(1, THUMB_SIZE / Math.max(header.w, header.h));
+  const width = Math.max(1, Math.round(header.w * scale));
+  const height = Math.max(1, Math.round(header.h * scale));
+  const bitmap = await createImageBitmap(file, {
+    imageOrientation: "from-image",
+    resizeWidth: width,
+    resizeHeight: height,
+    resizeQuality: "medium",
+  });
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", 0.82));
+  canvas.width = 0;
+  canvas.height = 0;
+  return blob ? URL.createObjectURL(blob) : null;
+}
 
 /**
  * Shared image queue for browser tools: multi-file selection, replacement,
@@ -65,6 +150,7 @@ export function useImageQueue({
   allowedExtensions = DEFAULT_IMAGE_EXTENSIONS,
   formatHint = "JPG, PNG, WebP, AVIF, HEIC or SVG",
   noun = "image",
+  thumbnails = false,
 }: ImageQueueOptions) {
   const [items, setItems] = useState<StudioImage[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -75,6 +161,27 @@ export function useImageQueue({
   const replaceIdRef = useRef<string | null>(null);
   const idRef = useRef(0);
   const itemsRef = useRef<StudioImage[]>([]);
+  /** Images taken out of the queue, so their waiting HEIC previews can be skipped. */
+  const removedRef = useRef(new Set<string>());
+  /** Finished thumbnails, applied together a few times a second rather than one render each. */
+  const thumbBatchRef = useRef<Record<string, string | null>>({});
+  const thumbTimerRef = useRef<number | null>(null);
+
+  function settleThumb(id: string, thumb: string | null) {
+    thumbBatchRef.current[id] = thumb;
+    if (thumbTimerRef.current !== null) return;
+    thumbTimerRef.current = window.setTimeout(() => {
+      thumbTimerRef.current = null;
+      const batch = thumbBatchRef.current;
+      thumbBatchRef.current = {};
+      setItems((current) => {
+        // Thumbnails of images removed in the meantime are not needed any more.
+        const live = new Set(current.map((entry) => entry.id));
+        for (const [id, thumb] of Object.entries(batch)) if (thumb && !live.has(id)) URL.revokeObjectURL(thumb);
+        return current.map((entry) => (entry.id in batch ? { ...entry, thumb: batch[entry.id] } : entry));
+      });
+    }, 300);
+  }
 
   useEffect(() => {
     itemsRef.current = items;
@@ -82,7 +189,12 @@ export function useImageQueue({
 
   useEffect(
     () => () => {
-      itemsRef.current.forEach((item) => URL.revokeObjectURL(item.preview));
+      itemsRef.current.forEach((item) => {
+        URL.revokeObjectURL(item.preview);
+        if (item.thumb) URL.revokeObjectURL(item.thumb);
+      });
+      if (thumbTimerRef.current !== null) window.clearTimeout(thumbTimerRef.current);
+      Object.values(thumbBatchRef.current).forEach((thumb) => thumb && URL.revokeObjectURL(thumb));
     },
     [],
   );
@@ -116,7 +228,7 @@ export function useImageQueue({
       baseItems = items.filter((item) => item.id !== replaceId);
     }
 
-    const remaining = Math.max(0, maxFiles - baseItems.length);
+    const remaining = maxFiles === undefined ? Infinity : Math.max(0, maxFiles - baseItems.length);
     const accepted: StudioImage[] = [];
     let skippedType = 0;
     let skippedSize = 0;
@@ -127,7 +239,7 @@ export function useImageQueue({
         skippedType += 1;
         continue;
       }
-      if (file.size > maxSizeMB * 1024 * 1024) {
+      if (maxSizeMB !== undefined && file.size > maxSizeMB * 1024 * 1024) {
         skippedSize += 1;
         continue;
       }
@@ -137,10 +249,14 @@ export function useImageQueue({
       }
 
       idRef.current += 1;
+      const lower = file.name.toLowerCase();
+      // Thumbnails are made for the formats the browser decodes by itself; the rest show their preview.
+      const ownDecoder = /\.(svg|heic|heif|tiff?)$/.test(lower) || /svg|heic|heif|tiff/.test(file.type);
       accepted.push({
         id: `image-${idRef.current}`,
         file,
         preview: URL.createObjectURL(file),
+        ...(thumbnails ? { thumb: ownDecoder ? null : undefined } : {}),
       });
     }
 
@@ -160,6 +276,8 @@ export function useImageQueue({
     if (replaceId) {
       const replaced = items.find((item) => item.id === replaceId);
       if (replaced) URL.revokeObjectURL(replaced.preview);
+      if (replaced?.thumb) URL.revokeObjectURL(replaced.thumb);
+      removedRef.current.add(replaceId);
     }
 
     setItems([...baseItems, ...accepted]);
@@ -195,10 +313,16 @@ export function useImageQueue({
         item.file.type.includes("heif");
 
       if (isHeic && typeof window !== "undefined") {
-        import("heic2any")
-          .then(({ default: heic2any }) => {
-            return heic2any({ blob: item.file, toType: "image/jpeg", quality: 0.85 });
-          })
+        const convert = () =>
+          // Skip photos that were removed while they waited their turn.
+          !removedRef.current.has(item.id)
+            ? import("heic2any").then(({ default: heic2any }) =>
+                heic2any({ blob: item.file, toType: "image/jpeg", quality: 0.85 }),
+              )
+            : Promise.reject(new Error("removed"));
+        const job = heicPreviews.then(convert, convert);
+        heicPreviews = job.catch(() => undefined);
+        job
           .then((converted) => {
             const blob = Array.isArray(converted) ? converted[0] : converted;
             const previewUrl = URL.createObjectURL(blob);
@@ -222,9 +346,22 @@ export function useImageQueue({
             img.src = previewUrl;
           })
           .catch((err) => {
+            if (err instanceof Error && err.message === "removed") return;
             console.warn("HEIC preview decode error:", err);
           });
         return;
+      }
+
+      if (thumbnails && item.thumb === undefined && typeof window !== "undefined") {
+        void inThumbSlot(async () => {
+          if (removedRef.current.has(item.id)) return;
+          const thumb = await makeThumbnail(item.file).catch(() => null);
+          if (removedRef.current.has(item.id)) {
+            if (thumb) URL.revokeObjectURL(thumb);
+            return;
+          }
+          settleThumb(item.id, thumb);
+        });
       }
 
       const image = new window.Image();
@@ -261,15 +398,21 @@ export function useImageQueue({
   }
 
   function removeItem(id: string) {
+    removedRef.current.add(id);
     const target = items.find((item) => item.id === id);
     if (target) URL.revokeObjectURL(target.preview);
+    if (target?.thumb) URL.revokeObjectURL(target.thumb);
     const next = items.filter((item) => item.id !== id);
     setItems(next);
     setActiveId((current) => (current === id ? next[0]?.id ?? null : current));
   }
 
   function clearAll() {
-    items.forEach((item) => URL.revokeObjectURL(item.preview));
+    items.forEach((item) => {
+      URL.revokeObjectURL(item.preview);
+      if (item.thumb) URL.revokeObjectURL(item.thumb);
+      removedRef.current.add(item.id);
+    });
     setItems([]);
     setActiveId(null);
     setError(null);

@@ -47,7 +47,9 @@ function resample(peaks: readonly number[], count: number): number[] {
   });
 }
 
-const STEPS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+// Steps over 10 minutes only come into play for files longer than about 40 minutes (the free tools take
+// any length), so the ruler's labels never crowd.
+const STEPS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
 
 export function AudioPlayer({
   src,

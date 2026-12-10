@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useScroll, useSpring } from "framer-motion";
 import { useAuthSession } from "@/components/auth/AuthContext";
+import { BalanceBadge } from "@/components/billing/BalanceBadge";
 import { LogoMark } from "@/components/brand/Wordmark";
 import { ToolGlyph } from "@/components/icons/NavGlyph";
 import { categories, tools, toolsForCategory } from "@/lib/registry/tools";
@@ -16,8 +17,15 @@ const LINKS = [
 ];
 const SECTIONS = ["tools", ...LINKS.map((link) => link.id)];
 
-export function Nav() {
+/**
+ * The landing page's top bar. On other pages (`home={false}`) the section links lead back to the
+ * landing page's sections instead of anchors on the current page.
+ */
+export function Nav({ home = true }: { home?: boolean }) {
   const { isSignedIn } = useAuthSession();
+  // Off the landing page, "Pricing" goes to the pricing page itself (on /pricing it stays put), not back to the
+  // landing page's summary of it.
+  const sectionHref = (id: string) => (home ? `#${id}` : id === "pricing" ? "/pricing" : `/#${id}`);
   const [scrolled, setScrolled] = useState(false);
   const [section, setSection] = useState<string | null>(null);
   const [tray, setTray] = useState(false);
@@ -101,7 +109,7 @@ export function Nav() {
       className={`fixed inset-x-0 top-0 z-50 transition-colors duration-300 ${solid ? "bg-[var(--fb-bg)]" : ""}`}
     >
       <div
-        className={`relative flex h-[var(--fb-nav)] items-center justify-between gap-6 border-b px-[var(--fb-pad)] transition-colors duration-300 ${
+        className={`relative flex h-[var(--fb-nav)] items-center justify-between gap-3 border-b px-[var(--fb-pad)] transition-colors duration-300 min-[400px]:gap-6 ${
           solid ? "border-[var(--fb-line)]" : "border-transparent"
         }`}
       >
@@ -110,7 +118,7 @@ export function Nav() {
           <span className="fb-wide text-[19px] lowercase leading-none">frebies</span>
         </Link>
 
-        <div className="flex items-center gap-[clamp(18px,2vw,34px)]">
+        <div className="flex items-center gap-3 min-[400px]:gap-[clamp(18px,2vw,34px)]">
           <nav aria-label="Main navigation" className="hidden items-center gap-[clamp(18px,2vw,34px)] lg:flex">
             <div onPointerEnter={openTray} onPointerLeave={leaveTray}>
               <button
@@ -136,7 +144,7 @@ export function Nav() {
               </button>
             </div>
             {LINKS.map((link) => (
-              <a key={link.id} href={`#${link.id}`} className="relative flex items-center text-[14px] uppercase">
+              <a key={link.id} href={sectionHref(link.id)} className="relative flex items-center text-[14px] uppercase">
                 {marker(link.id)}
                 <Roll>{link.label}</Roll>
               </a>
@@ -148,12 +156,17 @@ export function Nav() {
             )}
           </nav>
 
+          {/* Phones have no room for it here; their menu links to the account page instead. */}
+          {isSignedIn ? <BalanceBadge size="lg" className="max-sm:hidden" /> : null}
+
           <Link
             href="/dashboard"
             className="fb-btn fb-ear !h-[44px] max-sm:!px-4 max-sm:!text-[13px]"
             style={{ ["--ear" as string]: "12px" }}
           >
-            {isSignedIn ? "Open studio" : "Open the tools"}
+            {/* Under 400 px the long label would push the menu button off the screen. */}
+            <span className="max-[399px]:hidden">{isSignedIn ? "Open studio" : "Open the tools"}</span>
+            <span className="min-[400px]:hidden">{isSignedIn ? "Studio" : "Tools"}</span>
           </Link>
 
           <button
@@ -271,7 +284,7 @@ export function Nav() {
                 </Link>
               ))}
               <div className="grid grid-cols-2">
-                {[...LINKS.map((link) => ({ href: `#${link.id}`, label: link.label })), ...(isSignedIn ? [] : [{ href: "/sign-in", label: "Sign in" }])].map(
+                {[...LINKS.map((link) => ({ href: sectionHref(link.id), label: link.label })), ...(isSignedIn ? [{ href: "/account", label: "Your credits" }] : [{ href: "/sign-in", label: "Sign in" }])].map(
                   (link) => (
                     <a
                       key={link.href}

@@ -7,6 +7,10 @@ export type SpeechChunk = {
 };
 
 const MAX_CHUNK_CHARS = 280;
+/** Longest silence one gap may hold, however many [pause] cues are stacked there. */
+const MAX_GAP_PAUSE_MS = 3000;
+/** Most chunks one script may turn into. Each chunk is one GPU request, so the manager rejects more. */
+export const MAX_SPEECH_CHUNKS = 300;
 
 const STYLE_TAG: Record<TtsStyle, string | null> = {
   neutral: null,
@@ -84,7 +88,8 @@ export function prepareSpeechChunks(
       if (!token || !token.trim()) continue;
       if (/^\[pause\]$/i.test(token.trim())) {
         if (paraUnits.length > 0) {
-          paraUnits[paraUnits.length - 1].extraPauseMs += 420;
+          const last = paraUnits[paraUnits.length - 1];
+          last.extraPauseMs = Math.min(MAX_GAP_PAUSE_MS, last.extraPauseMs + 420);
         }
         continue;
       }
@@ -100,6 +105,17 @@ export function prepareSpeechChunks(
           const words = sentence.split(/\s+/);
           let part = "";
           for (const w of words) {
+            if (w.length > MAX_CHUNK_CHARS) {
+              // A "word" longer than a whole chunk (a long link, a run of symbols) is cut into chunk-sized pieces.
+              if (part) paraUnits.push({ text: part, extraPauseMs: 0 });
+              let rest = w;
+              while (rest.length > MAX_CHUNK_CHARS) {
+                paraUnits.push({ text: rest.slice(0, MAX_CHUNK_CHARS), extraPauseMs: 0 });
+                rest = rest.slice(MAX_CHUNK_CHARS);
+              }
+              part = rest;
+              continue;
+            }
             if (part && part.length + 1 + w.length > MAX_CHUNK_CHARS) {
               paraUnits.push({ text: part, extraPauseMs: 0 });
               part = w;
@@ -127,7 +143,8 @@ export function prepareSpeechChunks(
       const strippedChunk = unit.text.trim();
       if (!strippedChunk) {
         if (chunks.length > 0 && unit.extraPauseMs > 0) {
-          chunks[chunks.length - 1].pauseAfterMs += unit.extraPauseMs;
+          const last = chunks[chunks.length - 1];
+          last.pauseAfterMs = Math.min(MAX_GAP_PAUSE_MS, last.pauseAfterMs + unit.extraPauseMs);
         }
         return;
       }
@@ -141,7 +158,7 @@ export function prepareSpeechChunks(
       } else if (isLastInPara && isLastPara) {
         pauseAfterMs = 0;
       }
-      pauseAfterMs += unit.extraPauseMs;
+      pauseAfterMs = Math.min(MAX_GAP_PAUSE_MS, pauseAfterMs + unit.extraPauseMs);
 
       chunks.push({
         text: prefixed,

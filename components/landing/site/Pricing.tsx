@@ -3,21 +3,54 @@
 import Link from "next/link";
 import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { tools, type Tool } from "@/lib/registry/tools";
+import { MONTHLY_PLANS, TOPUP_PACKS, formatInr } from "@/lib/billing/catalog";
+import { dubCost } from "@/lib/billing/prices";
+import { creditLabel, tools } from "@/lib/registry/tools";
+import { FREE_OFFER } from "@/lib/site/offer";
 import { Arrow, EASE, MaskLines, Rule, Sq, useMedia } from "@/components/site/kit";
 
 const free = tools.filter((tool) => tool.tier === "free");
 const credits = tools.filter((tool) => tool.tier === "credits");
+
+type Row = { key: string; label: string; value: string; href: string };
 
 type Plan = {
   key: string;
   name: string;
   lines: string[];
   phoneLines: string[];
-  list: Tool[];
+  list: Row[];
+  /** A line under the list, followed by a link to the pricing page. */
+  note?: string;
   stats: { value: string; label: string[] }[];
   cta: { label: string; href: string };
 };
+
+const toolRow = (tool: (typeof tools)[number]): Row => ({
+  key: tool.path,
+  label: tool.name,
+  value: creditLabel(tool, true),
+  href: tool.path,
+});
+
+const dubMinute = dubCost({ durationSec: 60, languages: 1 });
+
+/** Passes first, then top-ups, from lib/billing/catalog.ts. */
+const packs: Row[] = [
+  ...MONTHLY_PLANS.map((plan) => ({
+    key: plan.id,
+    label: `${plan.name} pass · ${plan.credits.toLocaleString("en-IN")} credits, ${plan.days} days`,
+    value: formatInr(plan.pricePaise),
+    href: "/pricing#passes",
+  })),
+  ...TOPUP_PACKS.map((pack) => ({
+    key: pack.id,
+    label: `${pack.credits.toLocaleString("en-IN")} credits · never expire`,
+    value: formatInr(pack.pricePaise),
+    href: "/pricing#top-ups",
+  })),
+];
+const cheapestPass = Math.min(...MONTHLY_PLANS.map((plan) => plan.pricePaise));
 
 const PLANS: Plan[] = [
   {
@@ -25,7 +58,7 @@ const PLANS: Plan[] = [
     name: "Free tools",
     lines: ["The everyday tools", "cost nothing, and they", "don't ask who you are."],
     phoneLines: ["The everyday", "tools cost", "nothing, and they", "don't ask", "who you are."],
-    list: free,
+    list: free.map(toolRow),
     stats: [
       { value: String(free.length), label: ["Tools, free", "for good"] },
       { value: "0", label: ["Accounts", "needed"] },
@@ -37,12 +70,25 @@ const PLANS: Plan[] = [
     name: "AI credits",
     lines: ["AI tools run on credits.", "The price is on the button", "before you press it."],
     phoneLines: ["AI tools run", "on credits. The", "price is on the", "button before", "you press it."],
-    list: credits,
+    list: credits.map(toolRow),
+    note: `A dub costs ${dubMinute} ${dubMinute === 1 ? "credit" : "credits"} a minute for each language.`,
     stats: [
-      { value: "25", label: ["Credits when", "you sign up"] },
+      { value: FREE_OFFER.stat.value, label: FREE_OFFER.stat.label },
       { value: "0", label: ["Charged if", "a run fails"] },
     ],
-    cta: { label: "Get 25 credits", href: "/sign-up" },
+    cta: { label: FREE_OFFER.button, href: "/sign-up" },
+  },
+  {
+    key: "packs",
+    name: "Passes & top-ups",
+    lines: ["Need more? A 30-day", "pass, paid once, or", "top-ups that never expire."],
+    phoneLines: ["Need more?", "A 30-day pass,", "paid once, or", "top-ups that", "never expire."],
+    list: packs,
+    stats: [
+      { value: formatInr(cheapestPass), label: ["Passes from,", "paid once"] },
+      { value: "0", label: ["Autopay or", "renewals"] },
+    ],
+    cta: { label: "See pricing", href: "/pricing" },
   },
 ];
 
@@ -69,8 +115,8 @@ export function Pricing() {
           </div>
 
           <div className="pb-12 md:pl-9 md:pt-9">
-            {/* Both plans are named, so the arrows are never the only way to reach one */}
-            <div role="tablist" aria-label="Plans" className="flex gap-7">
+            {/* Every plan is named, so the arrows are never the only way to reach one */}
+            <div role="tablist" aria-label="Plans" className="flex flex-wrap gap-x-7 gap-y-2">
               {PLANS.map((item, at) => (
                 <button
                   key={item.key}
@@ -103,9 +149,9 @@ export function Pricing() {
                   lines={phone ? plan.phoneLines : plan.lines}
                 />
                 <ul className="mt-10 grid max-w-[1080px] gap-x-10 sm:grid-cols-2 xl:grid-cols-3">
-                  {plan.list.map((tool, at) => (
+                  {plan.list.map((row, at) => (
                     <motion.li
-                      key={tool.path}
+                      key={row.key}
                       initial={{ opacity: 0, y: 10 }}
                       whileInView={{ opacity: 1, y: 0 }}
                       viewport={{ once: true }}
@@ -113,21 +159,26 @@ export function Pricing() {
                       className="border-t border-[var(--fb-line)]"
                     >
                       <Link
-                        href={tool.path}
+                        href={row.href}
                         className="flex items-baseline justify-between gap-4 py-3 text-[16px] transition-[padding,color] duration-300 hover:pl-2 hover:text-[var(--fb-coral)]"
                       >
-                        {tool.name}
-                        <span className="fb-label !text-[12px]">
-                          {tool.status === "soon"
-                            ? "Preview"
-                            : tool.tier === "free"
-                              ? "Free"
-                              : `${tool.creditCost} ${tool.creditCost === 1 ? "credit" : "credits"}`}
-                        </span>
+                        {row.label}
+                        <span className="fb-label shrink-0 !text-[12px]">{row.value}</span>
                       </Link>
                     </motion.li>
                   ))}
                 </ul>
+                {plan.note ? (
+                  <p className="mt-5 max-w-[1080px] text-[14px] leading-[1.5] text-[var(--fb-muted)]">
+                    {plan.note}{" "}
+                    <Link
+                      href="/pricing"
+                      className="text-[var(--fb-ink)] underline decoration-[color:var(--fb-line-strong)] underline-offset-[3px] hover:text-[var(--fb-coral-deep)]"
+                    >
+                      See every price
+                    </Link>
+                  </p>
+                ) : null}
               </motion.div>
             </AnimatePresence>
           </div>

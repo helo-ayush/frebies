@@ -1,7 +1,20 @@
 import { ensureWavBuffer } from "@/lib/audio/wav-utils";
-import type { DubTargetLanguageCode } from "./dub-types";
+import { studioAuthHeaders } from "@/lib/gpu/studio-auth";
+import { isClientError, unavailable } from "@/lib/security/errors";
+import {
+  DubCancelledError,
+  sleepUnlessCancelled,
+  throwIfCancelled,
+  timeoutSignal,
+  type DubTargetLanguageCode,
+} from "./dub-types";
 
 const DEFAULT_INDEXTTS_STUDIO = "helo-ayush/AudioEngine";
+/** Most audio tokens one take may ask for (the same ceiling estimateMaxNewTokens uses). */
+const MAX_NEW_TOKENS_CAP = 1500;
+const MIN_NEW_TOKENS = 64;
+/** Longest one take may decode to: far past what MAX_NEW_TOKENS_CAP can make, so only junk is refused. */
+const MAX_TAKE_SEC = 300;
 
 function getIndexTtsBaseUrl(): string {
   return (
@@ -18,13 +31,25 @@ function getOpenApiEndpoint(): string {
   return (process.env.MODELSCOPE_OPENAPI_ENDPOINT || "https://www.modelscope.ai").replace(/\/+$/, "");
 }
 
+/** Headers for requests to the AudioEngine studio itself. */
 function buildAuthHeaders(extra?: Record<string, string>): Record<string, string> {
   const token = getModelScopeToken();
   const shared = (process.env.AUDIO_ENGINE_TOKEN || "").trim();
-  const headers: Record<string, string> = { ...(extra || {}) };
+  const headers: Record<string, string> = { ...(extra || {}), ...studioAuthHeaders() };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (shared) headers["x-worker-token"] = shared;
   return headers;
+}
+
+/** Headers for ModelScope's own API (studio status and wake): the studio's secrets stay off it. */
+function buildOpenApiHeaders(): Record<string, string> {
+  const token = getModelScopeToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+function clampNewTokens(value: number | undefined, fallback: number): number {
+  const n = typeof value === "number" && Number.isFinite(value) ? Math.round(value) : fallback;
+  return Math.max(MIN_NEW_TOKENS, Math.min(MAX_NEW_TOKENS_CAP, n));
 }
 
 export type IndexTtsHealth = {
@@ -39,11 +64,11 @@ async function fetchJsonWithTimeout<T>(
   url: string,
   init: RequestInit,
   timeoutMs: number,
+  cancel?: AbortSignal | null,
 ): Promise<{ ok: boolean; status: number; data: T | null; text: string }> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const { signal, done } = timeoutSignal(timeoutMs, cancel);
   try {
-    const res = await fetch(url, { ...init, signal: controller.signal, cache: "no-store" });
+    const res = await fetch(url, { ...init, signal, cache: "no-store" });
     const text = await res.text().catch(() => "");
     let data: T | null = null;
     try {
@@ -52,14 +77,18 @@ async function fetchJsonWithTimeout<T>(
       data = null;
     }
     return { ok: res.ok, status: res.status, data, text };
+  } catch (err) {
+    throwIfCancelled(cancel);
+    throw err;
   } finally {
-    clearTimeout(timer);
+    done();
   }
 }
 
 export async function ensureIndexTtsReady(
   timeoutMs = 300_000,
   onWaiting?: (studioLabel: string | null, phase: string | null) => void,
+  signal?: AbortSignal | null,
 ): Promise<IndexTtsHealth> {
   const baseUrl = getIndexTtsBaseUrl();
   const studioSlug = (process.env.MODELSCOPE_INDEXTTS_STUDIO || DEFAULT_INDEXTTS_STUDIO).trim();
@@ -71,7 +100,7 @@ export async function ensureIndexTtsReady(
     if (!d) return null;
     const warmup = (d.warmup as Record<string, unknown> | undefined) || {};
     const ready = Boolean(d.ready) && Number(d.workers_loaded || 0) > 0;
-    const phase = String(warmup.phase || d.status || "booting");
+    const phase = String(warmup.phase || d.status || "booting").slice(0, 80);
     return {
       ready,
       phase,
@@ -87,6 +116,7 @@ export async function ensureIndexTtsReady(
       `${baseUrl}/health`,
       { method: "GET", headers },
       15_000,
+      signal,
     );
     const parsed = parseHealth(quick.data);
     if (quick.ok && parsed) {
@@ -96,18 +126,26 @@ export async function ensureIndexTtsReady(
       }
       onWaiting?.(studioLabel, parsed.phase);
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof DubCancelledError) throw err;
     // Sleeping or booting
   }
 
   // Wake via ModelScope OpenAPI /deploy ONLY if studio is genuinely stopped/offline
   const [owner, repo] = studioSlug.split("/");
   if (!healthResponded && owner && repo && getModelScopeToken()) {
+    const openApiHeaders = buildOpenApiHeaders();
     const studioMeta = await fetchJsonWithTimeout<{
       data?: { status?: string; runtime?: { status?: string } };
-    }>(`${getOpenApiEndpoint()}/openapi/v1/studios/${owner}/${repo}`, { method: "GET", headers }, 12_000).catch(
-      () => null,
-    );
+    }>(
+      `${getOpenApiEndpoint()}/openapi/v1/studios/${owner}/${repo}`,
+      { method: "GET", headers: openApiHeaders },
+      12_000,
+      signal,
+    ).catch((err) => {
+      if (err instanceof DubCancelledError) throw err;
+      return null;
+    });
     const s1 = String(studioMeta?.data?.data?.status || "").toLowerCase();
     const s2 = String(studioMeta?.data?.data?.runtime?.status || "").toLowerCase();
     const activeStates = new Set(["running", "deploying", "building", "starting", "pending"]);
@@ -115,11 +153,15 @@ export async function ensureIndexTtsReady(
       onWaiting?.(studioLabel, "Waking ModelScope GPU container");
       await fetchJsonWithTimeout(
         `${getOpenApiEndpoint()}/openapi/v1/studios/${owner}/${repo}/deploy`,
-        { method: "POST", headers },
+        { method: "POST", headers: openApiHeaders },
         15_000,
-      ).catch(() => null);
+        signal,
+      ).catch((err) => {
+        if (err instanceof DubCancelledError) throw err;
+        return null;
+      });
     } else {
-      onWaiting?.(studioLabel, `Studio ${s2 || s1 || "starting"} — waiting for ready`);
+      onWaiting?.(studioLabel, `Studio ${(s2 || s1 || "starting").slice(0, 40)} — waiting for ready`);
     }
   }
 
@@ -129,6 +171,7 @@ export async function ensureIndexTtsReady(
         `${baseUrl}/health`,
         { method: "GET", headers },
         10_000,
+        signal,
       );
       const parsed = parseHealth(check.data);
       if (check.ok && parsed?.ready) {
@@ -139,13 +182,15 @@ export async function ensureIndexTtsReady(
       } else {
         onWaiting?.(studioLabel, `HTTP ${check.status} warming up`);
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof DubCancelledError) throw err;
       onWaiting?.(studioLabel, "Booting PyTorch + IndexTTS 2.5 workers");
     }
-    await new Promise((r) => setTimeout(r, 4_000));
+    await sleepUnlessCancelled(4_000, signal);
   }
 
-  throw new Error("Timed out waiting for ModelScope AudioEngine (IndexTTS 2.5) to become ready.");
+  console.warn(`[dub-tts] AudioEngine was not ready after ${Math.round(timeoutMs / 1000)} s`);
+  throw unavailable("The voice server did not start in time. Try again in a few minutes.", "VOICE_SERVER_DOWN");
 }
 
 export type IndexTtsSpeakerToRegister = {
@@ -161,6 +206,15 @@ export type IndexTtsSpeakerToRegister = {
 const recentlyRegistered = new Map<string, number>();
 const REGISTERED_FRESH_MS = 30 * 60_000;
 
+/** Forgets voices registered long ago, so the list does not grow for as long as the worker runs. */
+function forgetStaleRegistrations(): void {
+  if (recentlyRegistered.size < 2_000) return;
+  const now = Date.now();
+  for (const [id, at] of recentlyRegistered) {
+    if (now - at >= REGISTERED_FRESH_MS) recentlyRegistered.delete(id);
+  }
+}
+
 /**
  * Registers voices one at a time. The voice server answers 429 when two registrations overlap (even
  * two at once), so they are never sent together, and a 429 is waited out and sent again.
@@ -169,13 +223,16 @@ const REGISTERED_FRESH_MS = 30 * 60_000;
 export async function registerIndexTtsSpeakers(
   speakers: IndexTtsSpeakerToRegister[],
   onEach?: (done: number, total: number) => void,
+  signal?: AbortSignal | null,
 ): Promise<Map<string, string>> {
   const baseUrl = getIndexTtsBaseUrl();
   const headers = buildAuthHeaders({ "Content-Type": "application/json" });
   const registered = new Map<string, string>();
+  forgetStaleRegistrations();
 
   let done = 0;
   for (const item of speakers) {
+    throwIfCancelled(signal);
     const seen = recentlyRegistered.get(item.speakerId);
     if (seen && Date.now() - seen < REGISTERED_FRESH_MS) {
       registered.set(item.speakerId, item.speakerId);
@@ -197,19 +254,24 @@ export async function registerIndexTtsSpeakers(
           }),
         },
         45_000,
-      ).catch((err) => ({ ok: false, status: 0, data: { detail: err instanceof Error ? err.message : "" } }));
+        signal,
+      ).catch((err) => {
+        if (err instanceof DubCancelledError) throw err;
+        return { ok: false, status: 0, data: { detail: err instanceof Error ? err.message : "" } };
+      });
       if (res.ok && res.data?.speaker_id) {
         registered.set(item.speakerId, res.data.speaker_id);
         recentlyRegistered.set(item.speakerId, Date.now());
         lastError = "";
         break;
       }
-      lastError = res.data?.detail || `Failed registering speaker ${item.speakerId} (HTTP ${res.status})`;
+      lastError = `Failed registering speaker ${item.speakerId} (HTTP ${res.status}): ${String(res.data?.detail || "").slice(0, 160)}`;
       // Busy (429), a gateway hiccup or a dropped connection: wait a little and send it again.
       if (res.status !== 429 && res.status !== 0 && res.status < 500) break;
-      await new Promise((r) => setTimeout(r, 1_200 * (attempt + 1)));
+      await sleepUnlessCancelled(1_200 * (attempt + 1), signal);
     }
     if (lastError && !item.optional) throw new Error(lastError);
+    if (lastError) console.warn(`[dub-tts] ${lastError} (optional voice, skipped)`);
     onEach?.(++done, speakers.length);
   }
 
@@ -234,14 +296,34 @@ type VoiceServerOutage = { until: number | null };
  * Waits for the voice server to come back (waking it if it stopped), for at most five minutes per
  * outage in all, then gives up with a plain message.
  */
-async function waitForVoiceServer(outage: VoiceServerOutage): Promise<void> {
+async function waitForVoiceServer(outage: VoiceServerOutage, signal?: AbortSignal | null): Promise<void> {
   outage.until ??= Date.now() + VOICE_SERVER_WAKE_MS;
   const left = outage.until - Date.now();
   if (left <= 0) {
-    throw new Error("The voice server was unreachable for 5 minutes, so this language stopped. Try it again.");
+    throw unavailable(
+      "The voice server was unreachable for 5 minutes, so this language stopped. Try it again.",
+      "VOICE_SERVER_DOWN",
+    );
   }
-  await ensureIndexTtsReady(left).catch(() => undefined);
-  await new Promise((r) => setTimeout(r, 2_000));
+  await ensureIndexTtsReady(left, undefined, signal).catch((err) => {
+    if (err instanceof DubCancelledError) throw err;
+    return undefined;
+  });
+  await sleepUnlessCancelled(2_000, signal);
+}
+
+/** Errors that must end the take at once instead of being retried: a stopped dub, or a server gone for good. */
+function isFinal(err: unknown): boolean {
+  return err instanceof DubCancelledError || (isClientError(err) && err.code === "VOICE_SERVER_DOWN");
+}
+
+/** A take the voice server sent back, as WAV. One that cannot be read is the server's fault, so it is retried. */
+async function decodeTake(raw: Buffer): Promise<Buffer> {
+  try {
+    return await ensureWavBuffer(raw, { maxDurationSec: MAX_TAKE_SEC });
+  } catch (err) {
+    throw new Error(`AudioEngine sent audio that could not be read: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 export type IndexTtsSegmentTask = {
@@ -263,6 +345,7 @@ async function callIndexTtsSynthesize(
   task: IndexTtsSegmentTask,
   lang: DubTargetLanguageCode,
   outage: VoiceServerOutage = { until: null },
+  cancel?: AbortSignal | null,
 ): Promise<Buffer> {
   const baseUrl = getIndexTtsBaseUrl();
   const headers = buildAuthHeaders({ "Content-Type": "application/json" });
@@ -276,21 +359,21 @@ async function callIndexTtsSynthesize(
     ...(typeof task.temperature === "number" ? { temperature: task.temperature } : {}),
     ...(typeof task.topP === "number" ? { top_p: task.topP } : {}),
     ...(typeof task.repetitionPenalty === "number" ? { repetition_penalty: task.repetitionPenalty } : {}),
-    ...(typeof task.maxNewTokens === "number" ? { max_new_tokens: task.maxNewTokens } : {}),
+    max_new_tokens: clampNewTokens(task.maxNewTokens, 1024),
     ...(typeof task.targetDurationSec === "number" ? { target_duration_sec: task.targetDurationSec } : {}),
     response_format: "flac",
   });
 
   let lastErr: Error | null = null;
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 120_000);
+    throwIfCancelled(cancel);
+    const { signal, done } = timeoutSignal(120_000, cancel);
     try {
       const res = await fetch(`${baseUrl}/v1/drama3/synthesize`, {
         method: "POST",
         headers,
         body,
-        signal: controller.signal,
+        signal,
         cache: "no-store",
       });
 
@@ -298,15 +381,15 @@ async function callIndexTtsSynthesize(
         outage.until = null;
         const arr = await res.arrayBuffer();
         const raw = Buffer.from(arr);
-        if (raw.length > 44) return await ensureWavBuffer(raw);
+        if (raw.length > 44) return await decodeTake(raw);
         throw new Error("AudioEngine returned empty audio output.");
       }
 
       const detail = await res.text().catch(() => "");
       if (isVoiceServerAway(res.status, detail)) {
         // Not this line's fault: wait for the server (5 minutes at most), then ask again.
-        clearTimeout(timer);
-        await waitForVoiceServer(outage);
+        done();
+        await waitForVoiceServer(outage, cancel);
         attempt -= 1;
         continue;
       }
@@ -315,12 +398,13 @@ async function callIndexTtsSynthesize(
         throw lastErr;
       }
     } catch (err) {
-      if (err instanceof Error && err.message.startsWith("The voice server was unreachable")) throw err;
+      throwIfCancelled(cancel);
+      if (isFinal(err)) throw err;
       lastErr = err instanceof Error ? err : new Error("AudioEngine request failed");
     } finally {
-      clearTimeout(timer);
+      done();
     }
-    await new Promise((r) => setTimeout(r, 1_500 * (attempt + 1)));
+    await sleepUnlessCancelled(1_500 * (attempt + 1), cancel);
   }
 
   throw lastErr ?? new Error("AudioEngine synthesis failed after retries.");
@@ -333,8 +417,12 @@ export async function synthesizeWithIndexTtsPool(options: {
   onWaiting?: (studioLabel: string | null, phase: string | null) => void;
   onProgress?: (done: number, total: number, studioLabel: string | null) => void;
   onStageLabel?: (label: string) => void;
+  /** Aborts when the owner stops the dub: requests in flight end and no new one starts. */
+  signal?: AbortSignal | null;
 }): Promise<{ wavs: Buffer[]; studioLabel: string; workersUsed: number }> {
-  const health = await ensureIndexTtsReady(300_000, options.onWaiting);
+  const cancel = options.signal ?? null;
+  throwIfCancelled(cancel);
+  const health = await ensureIndexTtsReady(300_000, options.onWaiting, cancel);
   const workers = Math.max(1, Math.min(8, health.workersLoaded || 1));
   const studioLabel =
     workers > 1 ? `Fish Audio Drama 3 FP8 (${workers}× L20)` : "Fish Audio Drama 3 FP8 (L20)";
@@ -355,11 +443,15 @@ export async function synthesizeWithIndexTtsPool(options: {
       ? `Preparing ${speakers} voice(s) and ${ownDelivery} lines' own delivery...`
       : `Registering ${speakers} cloned speaker profile(s)...`,
   );
-  const ready = await registerIndexTtsSpeakers(toRegister, (done, total) => {
-    if (ownDelivery > 0 && done % 5 === 0) {
-      options.onStageLabel?.(`Preparing each line's own delivery (${done}/${total})...`);
-    }
-  });
+  const ready = await registerIndexTtsSpeakers(
+    toRegister,
+    (done, total) => {
+      if (ownDelivery > 0 && done % 5 === 0) {
+        options.onStageLabel?.(`Preparing each line's own delivery (${done}/${total})...`);
+      }
+    },
+    cancel,
+  );
   // A line whose own-delivery voice could not be registered is voiced with its speaker's usual voice.
   const fallbackOf = new Map(toRegister.filter((s) => s.optional).map((s) => [s.speakerId, s.fallbackSpeakerId]));
   options = {
@@ -378,10 +470,7 @@ export async function synthesizeWithIndexTtsPool(options: {
   // returning lossless FLAC (~2.5x smaller wire transfer & 6x fewer cross-continent round-trips)
   const BATCH_SIZE = 6;
   const baseUrl = getIndexTtsBaseUrl();
-  const headers = {
-    "Content-Type": "application/json",
-    ...buildAuthHeaders(),
-  };
+  const headers = buildAuthHeaders({ "Content-Type": "application/json" });
 
   let batchEndpointAvailable = options.tasks.length > 1;
   let cursor = 0;
@@ -389,10 +478,10 @@ export async function synthesizeWithIndexTtsPool(options: {
   const outage: VoiceServerOutage = { until: null };
 
   while (cursor < options.tasks.length) {
+    throwIfCancelled(cancel);
     if (batchEndpointAvailable && options.tasks.length - cursor >= 2) {
       const slice = options.tasks.slice(cursor, cursor + BATCH_SIZE);
-      const batchController = new AbortController();
-      const batchTimer = setTimeout(() => batchController.abort(), 240_000);
+      const batch = timeoutSignal(240_000, cancel);
       try {
         const res = await fetch(`${baseUrl}/v1/drama3/synthesize-batch`, {
           method: "POST",
@@ -406,11 +495,11 @@ export async function synthesizeWithIndexTtsPool(options: {
               temperature: t.temperature ?? 0.72,
               top_p: t.topP ?? 0.75,
               repetition_penalty: t.repetitionPenalty ?? 1.2,
-              max_new_tokens: t.maxNewTokens ?? 1024,
+              max_new_tokens: clampNewTokens(t.maxNewTokens, 1024),
               single_chunk: true,
             })),
           }),
-          signal: batchController.signal,
+          signal: batch.signal,
           cache: "no-store",
         });
 
@@ -418,8 +507,8 @@ export async function synthesizeWithIndexTtsPool(options: {
           const detail = await res.text().catch(() => "");
           if (isVoiceServerAway(res.status, detail)) {
             // The server dropped out: wait for it (5 minutes at most), then send this batch again.
-            clearTimeout(batchTimer);
-            await waitForVoiceServer(outage);
+            batch.done();
+            await waitForVoiceServer(outage, cancel);
             continue;
           }
         }
@@ -432,10 +521,10 @@ export async function synthesizeWithIndexTtsPool(options: {
             const decoded = await Promise.all(
               data.results.map(async (entry, offset) => {
                 if (entry.ok && entry.audio_base64) {
-                  return await ensureWavBuffer(Buffer.from(entry.audio_base64, "base64"));
+                  return await decodeTake(Buffer.from(entry.audio_base64, "base64"));
                 }
                 // Retry single failed item individually
-                return await callIndexTtsSynthesize(slice[offset], options.lang, outage);
+                return await callIndexTtsSynthesize(slice[offset], options.lang, outage, cancel);
               }),
             );
             for (let i = 0; i < decoded.length; i += 1) {
@@ -453,16 +542,17 @@ export async function synthesizeWithIndexTtsPool(options: {
           batchEndpointAvailable = false;
         }
       } catch (err) {
-        if (err instanceof Error && err.message.startsWith("The voice server was unreachable")) throw err;
+        throwIfCancelled(cancel);
+        if (isFinal(err)) throw err;
         // Fall back to single-segment requests below for this slice
       } finally {
-        clearTimeout(batchTimer);
+        batch.done();
       }
     }
 
     const idx = cursor;
     cursor += 1;
-    const wav = await callIndexTtsSynthesize(options.tasks[idx], options.lang, outage);
+    const wav = await callIndexTtsSynthesize(options.tasks[idx], options.lang, outage, cancel);
     wavs[idx] = wav;
     done += 1;
     options.onProgress?.(done, options.tasks.length, studioLabel);

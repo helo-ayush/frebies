@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Check, Cloud, FileText } from "lucide-react";
-import type { Category, Tool } from "@/lib/registry/tools";
+import { creditLabel, type Category, type Tool } from "@/lib/registry/tools";
 import { Badge } from "@/components/ui/Badge";
 import { buttonClasses } from "@/components/ui/Button";
 import { ArrowRightGlyph, ChevronGlyph, ToolGlyph } from "@/components/icons/NavGlyph";
@@ -34,7 +34,7 @@ export function SpeechToTextHero({ tool, category }: { tool: Tool; category: Cat
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
               <Badge tone="credits">
-                <span className="h-1.5 w-1.5 rounded-full bg-accent" />2 credits / min
+                <span className="h-1.5 w-1.5 rounded-full bg-accent" />{creditLabel(tool, true)}
               </Badge>
               <Badge tone="neutral">
                 <Cloud size={10} aria-hidden />
@@ -48,7 +48,7 @@ export function SpeechToTextHero({ tool, category }: { tool: Tool; category: Cat
           </h1>
           <p className="mt-3 max-w-[550px] text-[15px] leading-relaxed text-[#686754]">
             Turn recordings into clean text with timestamps and speaker labels. Export TXT,
-            SRT or VTT — two credits per started minute.
+            SRT or VTT, for {creditLabel(tool)}.
           </p>
 
           <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-micro font-medium text-[#6b6a55]">
@@ -75,8 +75,8 @@ export function SpeechToTextHero({ tool, category }: { tool: Tool; category: Cat
               <ArrowRightGlyph size={14} />
             </Link>
             <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-[#74735f]">
-              <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />2 credits per
-              started minute
+              <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />
+              {creditLabel(tool)}
             </span>
           </div>
         </div>
@@ -134,7 +134,7 @@ export function SpeechToTextHero({ tool, category }: { tool: Tool; category: Cat
             <ArrowRightGlyph size={15} />
           </span>
           <span className="absolute right-[12px] top-[10px] inline-flex rotate-3 items-center gap-1.5 rounded-full border border-white/80 bg-white px-2.5 py-1 text-[8.5px] font-medium text-[#6b6a55] shadow-sm">
-            <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />2 credits / minute
+            <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />{creditLabel(tool, true)}
           </span>
         </div>
       </div>

@@ -3,6 +3,24 @@ import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { TtsFormat, TtsLanguage, TtsStyle, VoiceId } from "@/components/tool/audio/tts/model";
+import { TTS_MAX_CHARS } from "@/components/tool/audio/tts/model";
+import { settleStoppedRun, type JobCharge, type JobCredits } from "@/lib/billing/worker-billing";
+import { studioAuthHeaders } from "@/lib/gpu/studio-auth";
+import { decodeAudioClip } from "@/lib/media/probe";
+import { isAdminOwner } from "@/lib/security/admin";
+import {
+  authRequired,
+  badRequest,
+  ClientError,
+  forbidden,
+  isClientError,
+  notFound,
+  rateLimited,
+  tooLarge,
+  unavailable,
+  unsupportedMedia,
+} from "@/lib/security/errors";
+import { isConsentTime, voiceConsentRequired } from "@/lib/security/voice-consent";
 import {
   getGenerationStore,
   type GenerationStorageStats,
@@ -10,7 +28,7 @@ import {
 } from "@/lib/storage/generation-store";
 import { DEFAULT_GENERATION_TTL_MS } from "@/lib/storage/retention";
 import { loadPoolSettings, type PoolSettings, type StudioConfig } from "./modelscope-config";
-import { prepareSpeechChunks } from "./tts-text";
+import { MAX_SPEECH_CHUNKS, prepareSpeechChunks, type SpeechChunk } from "./tts-text";
 import { getPresetVoiceReference, getPresetVoiceReferenceAsync } from "./voice-presets";
 import { concatWavSegments, buildWav, ensureWavBuffer, postProcessWav } from "./wav-utils";
 
@@ -67,6 +85,11 @@ export type TtsJobInput = {
     audioBase64: string;
     text?: string;
   } | null;
+  /**
+   * When the person confirmed they have the right to use the custom voice (ISO 8601). Required whenever
+   * customVoice is set (lib/security/voice-consent.ts); a retry keeps the first run's.
+   */
+  voiceConsentAt?: string | null;
 };
 
 export type TtsJobSnapshot = {
@@ -102,6 +125,8 @@ export type TtsJobSnapshot = {
   textPreview: string;
   charCount: number;
   error: string | null;
+  /** The run's credits, while this worker process knows them. */
+  credits?: JobCredits;
 };
 
 export type PoolStatusSnapshot = {
@@ -118,6 +143,10 @@ export type PoolStatusSnapshot = {
   wakeTriggered: boolean;
   studios: StudioSnapshot[];
   checkedAt: number;
+  /** Jobs queued or running. */
+  queueLength?: number;
+  /** Rough seconds until a new job would start. */
+  estimatedWaitSec?: number;
 };
 
 type InternalStudio = StudioSnapshot & {
@@ -158,6 +187,24 @@ type InternalJob = {
   charCountOverride?: number;
   error: string | null;
   attempts: number;
+  /** When the job last joined the queue. It fails if it is still in line after MAX_QUEUE_WAIT_MS. */
+  queuedAt?: number;
+  /**
+   * Since when it has waited with no voice server ready (null while one is ready and it waits its turn).
+   * Only that time counts against MAX_SCHEDULE_WAIT_MS.
+   */
+  serverWaitSince?: number | null;
+  /** Times it went back to waiting because every voice server dropped out before its first part. */
+  requeues?: number;
+  /** Its custom voice clip on disk (sha256 of the bytes). The clip is not kept in memory. */
+  voiceClipId?: string | null;
+  /** Set when the owner deletes the job while it runs. */
+  cancelRequested?: boolean;
+  /**
+   * The run's credits: captured when it is done; released when it fails, never starts, or is deleted while
+   * it waits; captured when it is deleted while a voice server works on it (settleStoppedRun). Never saved to disk.
+   */
+  charge?: JobCharge | null;
 };
 
 type TtsStoredMeta = {
@@ -178,6 +225,8 @@ type TtsStoredMeta = {
   assignedStudioLabel?: string | null;
   startedAt?: number | null;
   stageLabel?: string;
+  /** For a custom voice: when its use was confirmed (the consent record, kept with the result). */
+  voiceConsentAt?: string;
 };
 
 const JOB_TTL_MS = DEFAULT_GENERATION_TTL_MS;
@@ -190,7 +239,56 @@ const STREAM_HEADERS_TIMEOUT_MS = 90_000;
 const STREAM_IDLE_TIMEOUT_MS = 45_000;
 const STREAM_TOTAL_TIMEOUT_MS = 150_000;
 const DRAMA3_PCM_SAMPLE_RATE = 44100;
-const MANAGER_REVISION = 8;
+const MANAGER_REVISION = 9;
+
+/** Optional hooks of one TTS job's admission (new jobs and retries). */
+export type TtsAdmitHooks = {
+  /**
+   * Called with the script's length in characters once every check has passed, before the job is queued or
+   * any voice server is asked, and awaited: it returns the run's credits (the worker reserves them here);
+   * throw to refuse the job. `customVoice` is true when a cloned or uploaded voice clip is used, and then
+   * `voiceConsentAt` is when its use was confirmed.
+   */
+  onAdmit?: (
+    chars: number,
+    info: { jobId: string; customVoice: boolean; voiceConsentAt: string | null },
+  ) => Promise<JobCharge | null | void> | JobCharge | null | void;
+};
+
+/** Active (queued or running) jobs one owner may have at once. */
+const MAX_ACTIVE_JOBS_PER_OWNER = 3;
+/** Jobs waiting to start across everyone. */
+const MAX_QUEUED_JOBS = 50;
+/** A job that waits this long with no voice server ready fails instead of waiting forever. */
+const MAX_SCHEDULE_WAIT_MS = 15 * 60_000;
+/** A job still in line this long (behind others, on servers that are up) fails too. */
+const MAX_QUEUE_WAIT_MS = 2 * 60 * 60_000;
+/** Times a job may go back to waiting after every voice server dropped out before its first part. */
+const MAX_REQUEUES = 3;
+/** Forced pool checks closer together than this share the last result. */
+const FORCE_MIN_INTERVAL_MS = 2_000;
+/** Custom voice clips: decoded size and length the probe must find. */
+const MAX_VOICE_CLIP_BYTES = 10 * 1024 * 1024;
+const MIN_VOICE_CLIP_SEC = 3;
+const MAX_VOICE_CLIP_SEC = 60;
+/** Rough seconds per chunk and for a cold start, for queue estimates (measured about 10-12 s and 116 s). */
+const EST_SEC_PER_CHUNK = 11;
+const EST_COLD_START_SEC = 120;
+
+const GENERIC_JOB_ERROR = "Voice generation failed. Please try again.";
+const TIMEOUT_JOB_ERROR = "The voice server took too long. Please try again.";
+const CLIP_REJECTED_JOB_ERROR = "This voice clip could not be used. Try a different clip.";
+const SCHEDULE_TIMEOUT_ERROR = "Could not start in time. Please try again in a few minutes.";
+const CANCELED_JOB_ERROR = "Canceled.";
+const VOICE_CLIP_GONE_ERROR = "Your voice clip is no longer here. Add it again and generate.";
+const KEPT_JOB_ERRORS = new Set([
+  GENERIC_JOB_ERROR,
+  TIMEOUT_JOB_ERROR,
+  CLIP_REJECTED_JOB_ERROR,
+  SCHEDULE_TIMEOUT_ERROR,
+  CANCELED_JOB_ERROR,
+  VOICE_CLIP_GONE_ERROR,
+]);
 
 type ReferencePayload = {
   voiceTag: string;
@@ -259,6 +357,55 @@ function detectAudioFileInfo(buf: Buffer): { ext: string; mime: string } {
   return { ext: "wav", mime: "audio/wav" };
 }
 
+class JobCanceledError extends Error {
+  constructor() {
+    super(CANCELED_JOB_ERROR);
+    this.name = "JobCanceledError";
+  }
+}
+
+type StudioFailure = Error & { isTimeout?: boolean; studioRejected?: boolean; statusCode?: number };
+
+/** A part that failed on every voice server. The message (studio names, replies) is for the logs only. */
+function chunkFailure(
+  message: string,
+  info: { code: number; isTimeout: boolean; clientRejected: boolean },
+): StudioFailure {
+  const err: StudioFailure = new Error(message);
+  err.statusCode = info.code;
+  err.isTimeout = info.isTimeout;
+  err.studioRejected = info.clientRejected;
+  return err;
+}
+
+const voiceClipGone = () => new ClientError(410, "VOICE_CLIP_EXPIRED", VOICE_CLIP_GONE_ERROR);
+
+/** Message safe to keep on a job: ClientError text as is, anything else a plain line. */
+function publicJobError(err: unknown, usedCustomVoice: boolean): string {
+  if (err instanceof JobCanceledError) return CANCELED_JOB_ERROR;
+  if (isClientError(err)) return err.message;
+  const failure = err as StudioFailure | null;
+  if (failure?.studioRejected && usedCustomVoice) return CLIP_REJECTED_JOB_ERROR;
+  if (failure?.isTimeout) return TIMEOUT_JOB_ERROR;
+  return GENERIC_JOB_ERROR;
+}
+
+/** Saved errors from older versions could hold studio names, hosts or upstream text: only known lines stay. */
+function sanitizeStoredJobError(text: string | null | undefined): string | null {
+  if (!text) return null;
+  return KEPT_JOB_ERRORS.has(text) ? text : GENERIC_JOB_ERROR;
+}
+
+/** Pool status for everyone: counts and a coarse phase, without studio names, URLs or error text. */
+function toPublicPoolSnapshot(snap: PoolStatusSnapshot): PoolStatusSnapshot {
+  return {
+    ...snap,
+    bootPhase: snap.bootingCount > 0 ? "Getting things ready..." : null,
+    bootingStudioLabel: null,
+    studios: [],
+  };
+}
+
 class TtsManagementCore {
   public readonly revision = MANAGER_REVISION;
   private settings: PoolSettings;
@@ -274,12 +421,22 @@ class TtsManagementCore {
   private pumpScheduled = false;
   private initPromise: Promise<void> | null = null;
   private lastStoreSyncByOwner = new Map<string, number>();
+  /** Jobs deleted while running: they stop at their next checkpoint, then their files are removed. */
+  private readonly canceling = new Map<string, InternalJob>();
+  /** Slots held by jobs being created right now (see assertCapacity). */
+  private readonly reservedByOwner = new Map<string, number>();
+  private reservedTotal = 0;
+  /** Voice clips written for jobs that are not in the queue yet, so clip cleanup leaves them alone. */
+  private readonly clipsInAdmission = new Map<string, number>();
 
   constructor() {
     this.settings = loadPoolSettings();
     this.cacheRoot = path.join(os.tmpdir(), "frebies-tts-cache");
     this.store.onRemoved((removedIds) => {
       for (const id of removedIds) {
+        const job = this.jobs.get(id);
+        // Evicted while it still held credits: they go back (whatever settles first wins).
+        if (job && this.isActiveJob(job)) void job.charge?.release("evicted");
         this.jobs.delete(id);
         void fsp.unlink(path.join(this.cacheRoot, "jobs", `${id}.json`)).catch(() => {});
       }
@@ -320,9 +477,11 @@ class TtsManagementCore {
       this.initPromise = (async () => {
         await fsp.mkdir(path.join(this.cacheRoot, "jobs"), { recursive: true });
         await fsp.mkdir(path.join(this.cacheRoot, "audio"), { recursive: true });
+        await fsp.mkdir(path.join(this.cacheRoot, "clips"), { recursive: true });
         await this.store.ensureInitialized();
         await this.cleanupExpiredJobs();
         await this.hydrateRecentJobs();
+        await this.removeUnusedVoiceClips();
       })();
     }
     return this.initPromise;
@@ -372,7 +531,7 @@ class TtsManagementCore {
           },
           status: "completed",
           progress: 100,
-          stageLabel: meta.stageLabel || "Stored on Tigris",
+          stageLabel: meta.stageLabel || "Ready",
           assignedStudio: meta.assignedStudio ?? null,
           assignedStudioLabel: meta.assignedStudioLabel ?? null,
           bootStartedAt: null,
@@ -423,7 +582,9 @@ class TtsManagementCore {
           const raw = await fsp.readFile(full, "utf-8");
           const parsed = JSON.parse(raw) as InternalJob;
           if (!parsed?.id || this.jobs.has(parsed.id) || (parsed.createdAt ?? 0) < cutoff) continue;
-          const ownerId = parsed.ownerId || parsed.input?.ownerId || "guest:anonymous";
+          // Only signed-in owners exist: a job saved without one is left out.
+          const ownerId = parsed.ownerId || parsed.input?.ownerId || "";
+          if (!ownerId.startsWith("user:")) continue;
           if (parsed.status === "failed") {
             this.jobs.set(parsed.id, {
               ...parsed,
@@ -432,6 +593,8 @@ class TtsManagementCore {
               ttlMs: parsed.ttlMs ?? ttlMs,
               storageProvider: parsed.storageProvider ?? null,
               storageKey: parsed.storageKey ?? null,
+              error: sanitizeStoredJobError(parsed.error),
+              cancelRequested: false,
             });
           }
         } catch {
@@ -451,6 +614,7 @@ class TtsManagementCore {
       if ((job.status === "completed" || job.status === "failed") && exp <= now) {
         this.jobs.delete(id);
         void fsp.unlink(path.join(this.cacheRoot, "jobs", `${id}.json`)).catch(() => {});
+        void this.releaseVoiceClipOf(job);
       }
     }
   }
@@ -500,6 +664,7 @@ class TtsManagementCore {
       const { audioBase64: _drop, ...safeCustom } = job.input.customVoice || { name: "", audioBase64: "" };
       const record = {
         ...job,
+        charge: undefined,
         input: {
           ...job.input,
           customVoice: job.input.customVoice ? safeCustom : null,
@@ -511,12 +676,18 @@ class TtsManagementCore {
     }
   }
 
-  private authHeaders(extra?: Record<string, string>): Record<string, string> {
+  /** Headers for our studio app hosts (health, voices, synthesis): the ModelScope token plus the studio key. */
+  private studioHeaders(extra?: Record<string, string>): Record<string, string> {
     const headers: Record<string, string> = { ...(extra ?? {}) };
     if (this.settings.token) {
       headers.Authorization = `Bearer ${this.settings.token}`;
     }
-    return headers;
+    return { ...headers, ...studioAuthHeaders() };
+  }
+
+  /** Headers for ModelScope's own control plane (studio status, deploy). The studio key is not sent there. */
+  private openApiHeaders(): Record<string, string> {
+    return this.settings.token ? { Authorization: `Bearer ${this.settings.token}` } : {};
   }
 
   private async fetchWithTimeout(
@@ -542,7 +713,7 @@ class TtsManagementCore {
     try {
       const res = await this.fetchWithTimeout(
         `${studio.apiUrl}/health`,
-        { method: "GET", headers: this.authHeaders() },
+        { method: "GET", headers: this.studioHeaders() },
         12_000,
       );
 
@@ -607,7 +778,7 @@ class TtsManagementCore {
     try {
       const metaRes = await this.fetchWithTimeout(
         `${this.settings.openApiEndpoint}/openapi/v1/studios/${studio.owner}/${studio.repo}`,
-        { method: "GET", headers: this.authHeaders() },
+        { method: "GET", headers: this.openApiHeaders() },
         10_000,
       );
 
@@ -665,14 +836,21 @@ class TtsManagementCore {
     return wakeTriggered;
   }
 
-  public async restartStudio(studioId: string): Promise<PoolStatusSnapshot> {
+  /**
+   * Force-redeploys one studio, which cuts off every job running on it. Admins only: pass the caller as
+   * `guard.ownerId`. Without an admin caller this throws 403 (it fails closed).
+   */
+  public async restartStudio(studioId: string, guard?: { ownerId?: string | null }): Promise<PoolStatusSnapshot> {
+    if (!isAdminOwner(guard?.ownerId)) {
+      throw forbidden("Only admins can restart a voice server.");
+    }
     await this.ensureCacheDirs();
     const target = this.studios.find((s) => s.id === studioId);
-    if (target) {
-      await this.triggerWakeStudio(target, true);
-      this.ensureBootMonitor();
-    }
-    return this.buildPoolSnapshot(Boolean(target));
+    if (!target) throw notFound("No voice server has that id.");
+    await this.triggerWakeStudio(target, true);
+    this.ensureBootMonitor();
+    // The caller is an admin, so the detailed view.
+    return this.buildPoolSnapshot(true);
   }
 
   private async triggerWakeStudio(studio: InternalStudio, forceDeploy = false): Promise<boolean> {
@@ -690,7 +868,7 @@ class TtsManagementCore {
         try {
           const healthRes = await this.fetchWithTimeout(
             `${studio.apiUrl}/health`,
-            { method: "GET", headers: this.authHeaders() },
+            { method: "GET", headers: this.studioHeaders() },
             5_000,
           );
           if (healthRes.ok) {
@@ -725,7 +903,7 @@ class TtsManagementCore {
         try {
           const metaRes = await this.fetchWithTimeout(
             `${this.settings.openApiEndpoint}/openapi/v1/studios/${studio.owner}/${studio.repo}`,
-            { method: "GET", headers: this.authHeaders() },
+            { method: "GET", headers: this.openApiHeaders() },
             8_000,
           );
           if (metaRes.ok) {
@@ -775,7 +953,7 @@ class TtsManagementCore {
       try {
         const res = await this.fetchWithTimeout(
           `${this.settings.openApiEndpoint}/openapi/v1/studios/${studio.owner}/${studio.repo}/deploy`,
-          { method: "POST", headers: this.authHeaders() },
+          { method: "POST", headers: this.openApiHeaders() },
           15_000,
         );
         if (res.ok) {
@@ -806,11 +984,34 @@ class TtsManagementCore {
     return true;
   }
 
-  public getCachedPoolSnapshot(): PoolStatusSnapshot {
-    return this.buildPoolSnapshot(false);
+  /** Last known pool status without probing. Studio details only with `detailed: true` (admins). */
+  public getCachedPoolSnapshot(opts?: { detailed?: boolean }): PoolStatusSnapshot {
+    const snap = this.buildPoolSnapshot(false);
+    return opts?.detailed ? snap : toPublicPoolSnapshot(snap);
   }
 
-  public async getPoolStatus(options?: { wakeIfDown?: boolean; force?: boolean }): Promise<PoolStatusSnapshot> {
+  /**
+   * Pool status. By default the coarse public view (ready/booting/sleeping counts, queue length, estimated
+   * wait). Studio names, URLs, phases and error text need `detailed: true` (admins only).
+   */
+  public async getPoolStatus(options?: {
+    wakeIfDown?: boolean;
+    force?: boolean;
+    detailed?: boolean;
+  }): Promise<PoolStatusSnapshot> {
+    // A status check wakes one sleeping server at most, never the whole pool (MODELSCOPE_WAKE_ALL_ON_VISIT
+    // applies to queued jobs only), so page visits can't keep every GPU awake.
+    const snap = await this.refreshPool({ ...options, wakeAll: false });
+    return options?.detailed ? snap : toPublicPoolSnapshot(snap);
+  }
+
+  /** Probes the studios (shared by concurrent callers) and returns the detailed snapshot. */
+  private async refreshPool(options?: {
+    wakeIfDown?: boolean;
+    force?: boolean;
+    /** false: wake at most one studio even when the settings say wake all. */
+    wakeAll?: boolean;
+  }): Promise<PoolStatusSnapshot> {
     await this.ensureCacheDirs();
     const wakeIfDown = Boolean(options?.wakeIfDown);
     const force = Boolean(options?.force);
@@ -822,7 +1023,9 @@ class TtsManagementCore {
         (s) => (s.state === "sleeping" || s.state === "unknown") && now - s.lastWakeAt > WAKE_DEBOUNCE_MS,
       );
 
-    if (!force && !needsWakeScan && now - this.lastRefreshAt < HEALTH_CACHE_MS && this.studios.some((s) => s.lastCheckedAt)) {
+    // Forced checks still share a result that is only a moment old, so they cannot be used to flood the studios.
+    const cacheMs = force ? FORCE_MIN_INTERVAL_MS : HEALTH_CACHE_MS;
+    if (!needsWakeScan && now - this.lastRefreshAt < cacheMs && this.studios.some((s) => s.lastCheckedAt)) {
       return this.buildPoolSnapshot(false);
     }
 
@@ -832,7 +1035,7 @@ class TtsManagementCore {
 
     this.refreshPromise = (async () => {
       let anyWakeTriggered = false;
-      const shouldWakeAll = wakeIfDown && this.settings.wakeAllOnVisit;
+      const shouldWakeAll = wakeIfDown && this.settings.wakeAllOnVisit && options?.wakeAll !== false;
 
       if (shouldWakeAll) {
         const results = await Promise.all(
@@ -912,6 +1115,19 @@ class TtsManagementCore {
       .filter((s) => s.bootStartedAt !== null)
       .sort((a, b) => (a.bootStartedAt ?? 0) - (b.bootStartedAt ?? 0))[0];
 
+    let queueLength = 0;
+    let pendingChunks = 0;
+    for (const j of [...this.jobs.values(), ...this.canceling.values()]) {
+      if (!this.isActiveJob(j)) continue;
+      queueLength += 1;
+      pendingChunks += Math.max(1, j.chunksTotal - j.chunksDone);
+    }
+    const readyLanes = snapshots.filter((s) => s.state === "ready").reduce((sum, s) => sum + s.maxConcurrent, 0);
+    const lanes = Math.max(1, readyLanes || snapshots.reduce((sum, s) => sum + s.maxConcurrent, 0));
+    const estimatedWaitSec = Math.round(
+      (readyCount > 0 ? 0 : EST_COLD_START_SEC) + (pendingChunks * EST_SEC_PER_CHUNK) / lanes,
+    );
+
     return {
       poolState,
       configured: snapshots.length > 0 && Boolean(this.settings.token),
@@ -926,6 +1142,8 @@ class TtsManagementCore {
       wakeTriggered,
       studios: snapshots,
       checkedAt: now,
+      queueLength,
+      estimatedWaitSec,
     };
   }
 
@@ -959,9 +1177,11 @@ class TtsManagementCore {
         }
 
         const wakePending = Array.from(this.jobs.values()).some((j) => j.status === "waiting_for_server");
-        void this.getPoolStatus({ wakeIfDown: wakePending, force: true }).then(() => {
-          this.schedulePump();
-        });
+        void this.refreshPool({ wakeIfDown: wakePending, force: true })
+          .catch(() => null)
+          .then(() => {
+            this.schedulePump();
+          });
       }, BOOT_POLL_INTERVAL_MS);
     }
   }
@@ -998,20 +1218,294 @@ class TtsManagementCore {
     return candidates[0];
   }
 
-  public async enqueueJob(input: TtsJobInput): Promise<TtsJobSnapshot> {
-    await this.ensureCacheDirs();
+  /** A preferred studio is used only when it is one of ours; anything else means "auto". */
+  private configuredStudioId(value: string | null | undefined): string | null {
+    if (!value || value === "auto") return null;
+    return this.studios.some((s) => s.id === value) ? value : null;
+  }
 
+  private isActiveJob(job: InternalJob): boolean {
+    return job.status !== "completed" && job.status !== "failed";
+  }
+
+  /**
+   * Caps: at most MAX_ACTIVE_JOBS_PER_OWNER active (queued or running) jobs per owner and MAX_QUEUED_JOBS
+   * waiting jobs overall. Jobs being created right now count through their reserved slot.
+   */
+  private assertCapacity(ownerId: string): void {
+    let ownerActive = this.reservedByOwner.get(ownerId) ?? 0;
+    let waiting = this.reservedTotal;
+    for (const job of [...this.jobs.values(), ...this.canceling.values()]) {
+      if (!this.isActiveJob(job)) continue;
+      if (job.ownerId === ownerId) ownerActive += 1;
+      if (job.status === "queued" || job.status === "waiting_for_server") waiting += 1;
+    }
+    if (ownerActive >= MAX_ACTIVE_JOBS_PER_OWNER) {
+      throw rateLimited(
+        `You can have ${MAX_ACTIVE_JOBS_PER_OWNER} voiceovers going at once. Wait for one to finish.`,
+        30,
+        "TOO_MANY_ACTIVE_JOBS",
+      );
+    }
+    if (waiting >= MAX_QUEUED_JOBS) {
+      throw rateLimited("Text to speech is busy right now. Please try again in a few minutes.", 60, "QUEUE_FULL");
+    }
+  }
+
+  /** Holds a slot (synchronously, right after assertCapacity) until the new job is in the queue. */
+  private reserveSlot(ownerId: string): () => void {
+    this.reservedByOwner.set(ownerId, (this.reservedByOwner.get(ownerId) ?? 0) + 1);
+    this.reservedTotal += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const left = (this.reservedByOwner.get(ownerId) ?? 1) - 1;
+      if (left > 0) this.reservedByOwner.set(ownerId, left);
+      else this.reservedByOwner.delete(ownerId);
+      this.reservedTotal = Math.max(0, this.reservedTotal - 1);
+    };
+  }
+
+  /** Splits the script and rejects empty or oversized ones (every chunk is one GPU request). */
+  private prepareChunksChecked(input: TtsJobInput): SpeechChunk[] {
+    if (typeof input.text !== "string" || !input.text.trim()) {
+      throw badRequest("Please provide script text to synthesize.");
+    }
+    if (input.text.length > TTS_MAX_CHARS) {
+      throw badRequest(`Script exceeds ${TTS_MAX_CHARS.toLocaleString()} character limit.`);
+    }
     const chunks = prepareSpeechChunks(input.text, {
       style: input.style,
       paragraphPauses: input.paragraphPauses,
       emphasizeNumbers: input.emphasizeNumbers,
     });
-
     if (chunks.length === 0) {
-      throw new Error("Please provide script text to synthesize.");
+      throw badRequest("Please provide script text to synthesize.");
     }
+    if (chunks.length > MAX_SPEECH_CHUNKS) {
+      throw badRequest("This script has too many short lines. Join some lines and try again.", "TOO_MANY_PARTS");
+    }
+    return chunks;
+  }
 
-    const id = `tts_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+  /**
+   * Custom voice clip check: at most 10 MB as sent, and real audio of 3 to 60 seconds, measured by the
+   * samples it decodes to (never by its header or the client). Returns our own decode of it, a 44.1 kHz mono
+   * WAV of at most 60 seconds: that is what gets stored and sent to the voice server, never the upload.
+   */
+  private async checkVoiceClip(audioBase64: string): Promise<Buffer> {
+    const clean = audioBase64.replace(/^data:[^,]*,/, "");
+    // Base64 takes 4 characters per 3 bytes, so a clip far over the cap is refused before decoding.
+    if (clean.length > MAX_VOICE_CLIP_BYTES * 1.4 + 1024) {
+      throw tooLarge("The voice clip is too large. Use one under 10 MB.");
+    }
+    const clip = Buffer.from(clean, "base64");
+    if (clip.length === 0) throw badRequest("The voice clip is empty.");
+    if (clip.length > MAX_VOICE_CLIP_BYTES) {
+      throw tooLarge("The voice clip is too large. Use one under 10 MB.");
+    }
+    let decoded;
+    try {
+      decoded = await decodeAudioClip(clip, {
+        maxSec: MAX_VOICE_CLIP_SEC,
+        sampleRate: 44_100,
+        timeoutMs: 30_000,
+        nameHint: "voice-clip",
+      });
+    } catch (err) {
+      if (isClientError(err) || (err as { reason?: string }).reason === "missing") throw err;
+      console.warn(`[tts] voice clip could not be decoded: ${err instanceof Error ? err.message.slice(0, 300) : err}`);
+      throw unsupportedMedia("Use an audio file for the voice clip.");
+    }
+    if (decoded.probe.hasVideo) {
+      throw unsupportedMedia("Use an audio file for the voice clip.");
+    }
+    if (decoded.durationSec < MIN_VOICE_CLIP_SEC) {
+      throw badRequest(
+        `The voice clip is too short. Use ${MIN_VOICE_CLIP_SEC} to ${MAX_VOICE_CLIP_SEC} seconds of speech.`,
+        "CLIP_TOO_SHORT",
+      );
+    }
+    return decoded.wav;
+  }
+
+  private voiceClipPath(id: string): string {
+    return path.join(this.cacheRoot, "clips", `${id}.bin`);
+  }
+
+  private async readVoiceClip(id: string): Promise<Buffer | null> {
+    if (!/^[a-f0-9]{64}$/.test(id)) return null;
+    return fsp.readFile(this.voiceClipPath(id)).catch(() => null);
+  }
+
+  /** True when the stored clip is still on disk; refreshes its time so cleanup keeps it. */
+  private async touchVoiceClip(id: string): Promise<boolean> {
+    if (!/^[a-f0-9]{64}$/.test(id)) return false;
+    const now = new Date();
+    return fsp
+      .utimes(this.voiceClipPath(id), now, now)
+      .then(() => true)
+      .catch(() => false);
+  }
+
+  private holdVoiceClip(id: string): void {
+    this.clipsInAdmission.set(id, (this.clipsInAdmission.get(id) ?? 0) + 1);
+  }
+
+  private unholdVoiceClip(id: string): void {
+    const left = (this.clipsInAdmission.get(id) ?? 1) - 1;
+    if (left > 0) this.clipsInAdmission.set(id, left);
+    else this.clipsInAdmission.delete(id);
+  }
+
+  /**
+   * Deletes a job's stored clip once nothing needs it: no other queued, running or failed (retryable) job
+   * uses the same clip, and no job with it is being created right now.
+   */
+  private async releaseVoiceClipOf(job: InternalJob): Promise<void> {
+    const id = job.voiceClipId;
+    if (!id || this.clipsInAdmission.has(id)) return;
+    for (const other of [...this.jobs.values(), ...this.canceling.values()]) {
+      if (other === job || other.voiceClipId !== id) continue;
+      if (this.isActiveJob(other) || other.status === "failed") return;
+    }
+    await fsp.unlink(this.voiceClipPath(id)).catch(() => {});
+  }
+
+  /** Deletes a clip written for a request that was refused, unless a job or another admission still uses it. */
+  private async dropClipIfUnused(id: string): Promise<void> {
+    // This request's own hold on the clip is still counted here.
+    if ((this.clipsInAdmission.get(id) ?? 0) > 1) return;
+    for (const other of [...this.jobs.values(), ...this.canceling.values()]) {
+      if (other.voiceClipId === id && (this.isActiveJob(other) || other.status === "failed")) return;
+    }
+    await fsp.unlink(this.voiceClipPath(id)).catch(() => {});
+  }
+
+  /** At start-up: clips no restored job uses (left from jobs lost in a restart) are deleted. */
+  private async removeUnusedVoiceClips(): Promise<void> {
+    const used = new Set<string>();
+    for (const job of this.jobs.values()) {
+      if (job.voiceClipId) used.add(job.voiceClipId);
+    }
+    const files = await fsp.readdir(path.join(this.cacheRoot, "clips")).catch(() => [] as string[]);
+    for (const file of files) {
+      const id = file.replace(/\.bin$/, "");
+      if (!used.has(id) && !this.clipsInAdmission.has(id)) {
+        await fsp.unlink(path.join(this.cacheRoot, "clips", file)).catch(() => {});
+      }
+    }
+  }
+
+  /** New job from the TTS route. Goes through admitJob, like retries. */
+  public async enqueueJob(input: TtsJobInput, hooks?: TtsAdmitHooks): Promise<TtsJobSnapshot> {
+    return this.admitJob(input, undefined, hooks);
+  }
+
+  /**
+   * The one place TTS jobs are created (new jobs and retries): sign-in, owner and queue caps, script checks,
+   * the voice clip check, then the queue. A retry passes the stored clip of the job it repeats.
+   */
+  private async admitJob(
+    input: TtsJobInput,
+    retry?: { voiceClipId: string | null },
+    hooks?: TtsAdmitHooks,
+  ): Promise<TtsJobSnapshot> {
+    await this.ensureCacheDirs();
+    const ownerId = input.ownerId?.trim();
+    if (!ownerId) {
+      throw authRequired("Please sign in to queue voice synthesis.");
+    }
+    if (this.studios.length === 0) {
+      throw unavailable("Text to speech is not available right now.");
+    }
+    // Copying a voice needs the person's word that they may, before the clip is stored or anything is held.
+    const voiceConsentAt = input.customVoice ? (isConsentTime(input.voiceConsentAt) ? input.voiceConsentAt : null) : null;
+    if (input.customVoice && !voiceConsentAt) throw voiceConsentRequired();
+    this.assertCapacity(ownerId);
+    const releaseSlot = this.reserveSlot(ownerId);
+    let heldClipId: string | null = null;
+    try {
+      const chunks = this.prepareChunksChecked(input);
+
+      let voiceClipId: string | null = null;
+      let customVoice: TtsJobInput["customVoice"] = null;
+      if (input.customVoice) {
+        if (retry) {
+          // Never fall back to another voice: without the clip the retry is refused.
+          const id = retry.voiceClipId;
+          if (!id) throw voiceClipGone();
+          this.holdVoiceClip(id);
+          heldClipId = id;
+          if (!(await this.touchVoiceClip(id))) throw voiceClipGone();
+          voiceClipId = id;
+        } else {
+          if (!input.customVoice.audioBase64) throw badRequest("The voice clip is empty.");
+          const clip = await this.checkVoiceClip(input.customVoice.audioBase64);
+          const id = crypto.createHash("sha256").update(clip).digest("hex");
+          this.holdVoiceClip(id);
+          heldClipId = id;
+          // The clip waits on disk, not in memory, until the job runs.
+          await fsp.writeFile(this.voiceClipPath(id), clip);
+          voiceClipId = id;
+        }
+        customVoice = {
+          name: (input.customVoice.name || "").trim().slice(0, 48) || "Custom voice",
+          audioBase64: "",
+          ...(input.customVoice.text ? { text: input.customVoice.text.slice(0, 500) } : {}),
+        };
+      }
+
+      // Everything is checked: the caller may still refuse the job (a daily allowance, say), and reserves its
+      // credits here, before the job is queued or any voice server is asked.
+      const id = `tts_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+      let charge: JobCharge | null;
+      try {
+        charge =
+          (await hooks?.onAdmit?.(input.text.length, { jobId: id, customVoice: Boolean(customVoice), voiceConsentAt })) ?? null;
+      } catch (err) {
+        // Refused (not enough credits, say): a clip written just now for this request goes again, unless
+        // another job or another request being admitted uses the same clip.
+        if (!retry && voiceClipId) await this.dropClipIfUnused(voiceClipId);
+        throw err;
+      }
+
+      try {
+        return await this.createJob(
+          {
+            ...input,
+            ownerId,
+            customVoice,
+            voiceConsentAt,
+            preferredStudio: this.configuredStudioId(input.preferredStudio) ?? "auto",
+          },
+          ownerId,
+          chunks.length,
+          voiceClipId,
+          releaseSlot,
+          { id, charge },
+        );
+      } catch (err) {
+        void charge?.release("not_queued");
+        throw err;
+      }
+    } finally {
+      if (heldClipId) this.unholdVoiceClip(heldClipId);
+      releaseSlot();
+    }
+  }
+
+  /** Builds the job and puts it in the queue; `onQueued` hands the reserved slot over to the queued job. */
+  private async createJob(
+    input: TtsJobInput,
+    ownerId: string,
+    chunksTotal: number,
+    voiceClipId: string | null,
+    onQueued: () => void,
+    run: { id: string; charge: JobCharge | null },
+  ): Promise<TtsJobSnapshot> {
+    const id = run.id;
     const now = Date.now();
     const voiceRef = input.customVoice ? null : getPresetVoiceReference(input.voice);
     const voiceName = input.customVoice?.name?.trim() || voiceRef?.name || input.voice;
@@ -1022,25 +1516,21 @@ class TtsManagementCore {
     const hasPriorProbe = this.studios.some((s) => s.lastCheckedAt !== null);
     let pool: PoolStatusSnapshot;
     if (!hasPriorProbe) {
-      pool = await this.getPoolStatus({ wakeIfDown: true });
+      pool = await this.refreshPool({ wakeIfDown: true });
     } else {
       pool = this.buildPoolSnapshot(false);
       if (now - this.lastRefreshAt >= HEALTH_CACHE_MS || pool.readyCount === 0) {
-        void this.getPoolStatus({ wakeIfDown: true });
+        void this.refreshPool({ wakeIfDown: true }).catch(() => null);
       }
     }
 
-    const preferredId = input.preferredStudio && input.preferredStudio !== "auto" ? input.preferredStudio : null;
+    const preferredId = this.configuredStudioId(input.preferredStudio);
     const hasReadySlot = this.pickLeastQueueStudio(preferredId) !== null;
     const isBooting = pool.readyCount === 0;
     const pinnedTarget = preferredId ? this.studios.find((s) => s.id === preferredId) : null;
     const pinnedNotReady = Boolean(pinnedTarget && pinnedTarget.state !== "ready");
 
     const ttlMs = this.effectiveTtlMs();
-    const ownerId = input.ownerId?.trim();
-    if (!ownerId) {
-      throw new Error("Please sign in to queue voice synthesis.");
-    }
 
     const job: InternalJob = {
       id,
@@ -1060,7 +1550,7 @@ class TtsManagementCore {
           ? pinnedTarget?.bootStartedAt ?? this.studios.find((s) => s.bootStartedAt !== null)?.bootStartedAt ?? now
           : null,
       chunksDone: 0,
-      chunksTotal: chunks.length,
+      chunksTotal,
       createdAt: now,
       startedAt: null,
       completedAt: null,
@@ -1078,9 +1568,15 @@ class TtsManagementCore {
       fileName,
       error: null,
       attempts: 0,
+      queuedAt: now,
+      requeues: 0,
+      voiceClipId,
+      cancelRequested: false,
+      charge: run.charge,
     };
 
     this.jobs.set(id, job);
+    onQueued();
     await this.persistJobMetadata(job);
     this.ensureBootMonitor();
     this.pumpQueue();
@@ -1097,12 +1593,45 @@ class TtsManagementCore {
     });
   }
 
-  private pumpQueue(): void {
-    const pendingJobs = Array.from(this.jobs.values())
-      .filter((j) => j.status === "queued" || j.status === "waiting_for_server")
-      .sort((a, b) => a.createdAt - b.createdAt);
+  /** A job that could not start in time (see pumpQueue) fails with a plain message instead of waiting on. */
+  private failUnscheduledJob(job: InternalJob): void {
+    const now = Date.now();
+    const noServerMin = job.serverWaitSince ? Math.round((now - job.serverWaitSince) / 60_000) : 0;
+    console.warn(`[tts] job ${job.id} could not start in time (${noServerMin} min with no voice server ready)`);
+    job.serverWaitSince = null;
+    job.status = "failed";
+    job.error = SCHEDULE_TIMEOUT_ERROR;
+    job.stageLabel = "Failed";
+    job.bootStartedAt = null;
+    job.assignedStudio = null;
+    job.assignedStudioLabel = null;
+    job.completedAt = now;
+    job.expiresAt = now + this.effectiveTtlMs();
+    // It never ran: every credit goes back.
+    void job.charge?.release("not_started_in_time");
+    void this.persistJobMetadata(job);
+  }
 
-    if (pendingJobs.length === 0) return;
+  private pumpQueue(): void {
+    const now = Date.now();
+    const pendingJobs: InternalJob[] = [];
+    for (const job of this.jobs.values()) {
+      if (job.status !== "queued" && job.status !== "waiting_for_server") continue;
+      // Only time with no voice server ready counts against MAX_SCHEDULE_WAIT_MS: a job waiting its turn
+      // behind others on a server that is up is not failed for that, unless the line itself is that slow.
+      const noServerMs = job.serverWaitSince ? now - job.serverWaitSince : 0;
+      if (noServerMs > MAX_SCHEDULE_WAIT_MS || now - (job.queuedAt ?? job.createdAt) > MAX_QUEUE_WAIT_MS) {
+        this.failUnscheduledJob(job);
+        continue;
+      }
+      pendingJobs.push(job);
+    }
+    pendingJobs.sort((a, b) => a.createdAt - b.createdAt);
+
+    if (pendingJobs.length === 0) {
+      this.ensureBootMonitor();
+      return;
+    }
 
     // Proactively wake sleeping standby studio when multiple jobs arrive
     const activeTotal = this.studios.reduce((sum, s) => sum + s.activeJobs, 0);
@@ -1116,8 +1645,7 @@ class TtsManagementCore {
     }
 
     for (const job of pendingJobs) {
-      const preferredId =
-        job.input.preferredStudio && job.input.preferredStudio !== "auto" ? job.input.preferredStudio : null;
+      const preferredId = this.configuredStudioId(job.input.preferredStudio);
       const studio = this.pickLeastQueueStudio(preferredId);
       if (!studio) {
         // Ensure booting state stays reflected cleanly for queued user tasks
@@ -1125,6 +1653,7 @@ class TtsManagementCore {
         const anyReady = target ? target.state === "ready" : this.studios.some((s) => s.state === "ready");
         if (!anyReady) {
           job.status = "waiting_for_server";
+          job.serverWaitSince = job.serverWaitSince ?? now;
           const booting = target ?? this.studios.find((s) => s.state === "booting" || s.state === "waking");
           if (booting && (booting.state === "booting" || booting.state === "waking")) {
             if (!job.bootStartedAt && booting.bootStartedAt) {
@@ -1133,10 +1662,11 @@ class TtsManagementCore {
             job.stageLabel = "Getting things ready...";
           } else {
             job.stageLabel = "Getting things ready...";
-            void this.getPoolStatus({ wakeIfDown: true, force: true });
+            void this.refreshPool({ wakeIfDown: true, force: true }).catch(() => null);
           }
         } else {
           job.status = "queued";
+          job.serverWaitSince = null;
           job.stageLabel = "Waiting in line...";
         }
         continue;
@@ -1146,6 +1676,7 @@ class TtsManagementCore {
       studio.activeJobs += 1;
       job.assignedStudio = studio.id;
       job.assignedStudioLabel = studio.label;
+      job.serverWaitSince = null;
       job.status = "synthesizing";
       job.startedAt = job.startedAt ?? Date.now();
       job.progress = Math.max(job.progress, 8);
@@ -1175,7 +1706,7 @@ class TtsManagementCore {
             `${studio.apiUrl}/v1/speakers/register`,
             {
               method: "POST",
-              headers: this.authHeaders({ "Content-Type": "application/json" }),
+              headers: this.studioHeaders({ "Content-Type": "application/json" }),
               body: JSON.stringify({
                 speaker_id: reference.voiceTag,
                 audio_base64: reference.audioBase64,
@@ -1196,7 +1727,7 @@ class TtsManagementCore {
 
         const listRes = await this.fetchWithTimeout(
           `${studio.apiUrl}/v1/voices`,
-          { method: "GET", headers: this.authHeaders() },
+          { method: "GET", headers: this.studioHeaders() },
           10_000,
         );
         if (listRes.status === 404 || listRes.status === 405) {
@@ -1227,7 +1758,7 @@ class TtsManagementCore {
 
         const uploadRes = await this.fetchWithTimeout(
           `${studio.apiUrl}/v1/voices`,
-          { method: "POST", headers: this.authHeaders(), body: form },
+          { method: "POST", headers: this.studioHeaders(), body: form },
           120_000,
         );
         if (!uploadRes.ok) {
@@ -1362,7 +1893,7 @@ class TtsManagementCore {
         try {
           const res = await fetch(`${studio.apiUrl}/v1/drama3/synthesize`, {
             method: "POST",
-            headers: this.authHeaders({ "Content-Type": "application/json" }),
+            headers: this.studioHeaders({ "Content-Type": "application/json" }),
             body: JSON.stringify({
               text,
               speaker_id: useSpkId || undefined,
@@ -1484,7 +2015,7 @@ class TtsManagementCore {
       try {
         const res = await fetch(`${studio.apiUrl}/v1/tts`, {
           method: "POST",
-          headers: this.authHeaders({ "Content-Type": "application/json" }),
+          headers: this.studioHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify(payload),
           signal: controller.signal,
           cache: "no-store",
@@ -1642,6 +2173,8 @@ class TtsManagementCore {
     onAssignedStudio: (studio: InternalStudio) => void;
     onChunkDone: (done: number, total: number, activeLabels: string[]) => void;
     onAttempt?: () => void;
+    /** Checked before every part: true stops the run with a JobCanceledError. */
+    shouldStop?: () => boolean;
   }): Promise<{ ok: true; wavs: Buffer[] } | { ok: false; requeueWaiting: true }> {
     const { chunks, refPayload, preferredId, initialStudio, style } = options;
     const maxPoolConcurrency = Math.max(
@@ -1679,6 +2212,10 @@ class TtsManagementCore {
       let heldStudio: InternalStudio | null = firstStudio;
       try {
         while (!fatalError && !shouldRequeueWaiting) {
+          if (options.shouldStop?.()) {
+            fatalError = new JobCanceledError();
+            break;
+          }
           const myIdx = nextChunkIdx;
           if (myIdx >= chunks.length) break;
           nextChunkIdx += 1;
@@ -1718,20 +2255,24 @@ class TtsManagementCore {
               workerStudios.delete(workerId);
 
               if (info.clientRejected) {
-                fatalError = new Error(info.msg);
+                fatalError = chunkFailure(info.msg || "Studio rejected request", info);
                 return;
               }
 
               options.onAttempt?.();
               chunkRetries += 1;
               if (chunkRetries > maxChunkRetries) {
-                fatalError = new Error(info.msg || "Synthesis failed after failover retries");
+                fatalError = chunkFailure(info.msg || "Synthesis failed after failover retries", info);
                 return;
               }
 
               let fallback = this.pickLeastQueueStudio(preferredId);
               if (!fallback && this.hasReadyCandidate(preferredId)) {
-                for (let waitStep = 0; waitStep < 24 && !fallback && !fatalError && !shouldRequeueWaiting; waitStep += 1) {
+                for (
+                  let waitStep = 0;
+                  waitStep < 24 && !fallback && !fatalError && !shouldRequeueWaiting && !options.shouldStop?.();
+                  waitStep += 1
+                ) {
                   if (!this.hasReadyCandidate(preferredId)) break;
                   await new Promise((resolve) => setTimeout(resolve, 1200));
                   fallback = this.pickLeastQueueStudio(preferredId);
@@ -1742,7 +2283,7 @@ class TtsManagementCore {
                 fallback.activeJobs += 1;
                 heldStudio = fallback;
                 options.onAssignedStudio(fallback);
-                options.onStageLabel(`Re-routing segment ${myIdx + 1} to ${fallback.label}...`);
+                options.onStageLabel(`Retrying part ${myIdx + 1}...`);
                 continue;
               }
 
@@ -1751,7 +2292,7 @@ class TtsManagementCore {
                 return;
               }
 
-              fatalError = new Error(info.msg || "Voice servers became unavailable mid-generation");
+              fatalError = chunkFailure(info.msg || "Voice servers became unavailable mid-generation", info);
               return;
             }
           }
@@ -1802,29 +2343,23 @@ class TtsManagementCore {
     onStageLabel?: (label: string) => void;
   }): Promise<{ wavs: Buffer[]; studioLabel: string | null }> {
     await this.ensureCacheDirs();
-    const preferredId =
-      options.preferredStudio && options.preferredStudio !== "auto" ? options.preferredStudio : null;
+    const preferredId = this.configuredStudioId(options.preferredStudio);
     const refPayload = await this.resolveReferencePayload(options.voice, options.customVoice);
     const maxWaitMs = options.maxWaitMs ?? 480_000;
     const deadline = Date.now() + maxWaitMs;
-    let lastAssignedLabel: string | null = null;
 
+    // Callers show these callbacks to their users, so they get plain words, never studio names or phases.
     while (Date.now() < deadline) {
-      await this.getPoolStatus({ wakeIfDown: true, force: true });
+      await this.refreshPool({ wakeIfDown: true, force: true });
       const studio = this.pickLeastQueueStudio(preferredId);
 
       if (!studio) {
-        const booting =
-          this.studios.find((s) => s.state === "booting" || s.state === "waking") ??
-          this.studios[0] ??
-          null;
-        options.onWaiting?.(booting?.label ?? null, booting?.phase ?? null);
+        options.onWaiting?.(null, "starting");
         await new Promise((resolve) => setTimeout(resolve, 6_000));
         continue;
       }
 
       studio.activeJobs += 1;
-      lastAssignedLabel = studio.label;
       let passedToPool = false;
 
       try {
@@ -1838,18 +2373,16 @@ class TtsManagementCore {
           temperature: options.temperature,
           topP: options.topP,
           onStageLabel: (label) => options.onStageLabel?.(label),
-          onAssignedStudio: (s) => {
-            lastAssignedLabel = s.label;
-          },
-          onChunkDone: (done, total, activeLabels) => {
-            options.onProgress?.(done, total, activeLabels[0] ?? lastAssignedLabel);
+          onAssignedStudio: () => {},
+          onChunkDone: (done, total) => {
+            options.onProgress?.(done, total, null);
           },
         });
 
         if (result.ok) {
-          return { wavs: result.wavs, studioLabel: lastAssignedLabel };
+          return { wavs: result.wavs, studioLabel: null };
         }
-        options.onWaiting?.(lastAssignedLabel, "Restarting voice server");
+        options.onWaiting?.(null, "restarting");
         await new Promise((resolve) => setTimeout(resolve, 5_000));
       } finally {
         if (!passedToPool) {
@@ -1862,19 +2395,37 @@ class TtsManagementCore {
     throw new Error("Timed out waiting for a healthy ModelScope voice studio.");
   }
 
+  private throwIfCanceled(job: InternalJob): void {
+    if (job.cancelRequested) throw new JobCanceledError();
+  }
+
   private async executeJob(job: InternalJob, initialStudio: InternalStudio): Promise<void> {
     let initialOwnedByCaller = true;
+    /** The audio is being (or was) stored: removed again if the job does not complete. */
+    let saving = false;
 
     try {
+      this.throwIfCanceled(job);
       const chunks = prepareSpeechChunks(job.input.text, {
         style: job.input.style,
         paragraphPauses: job.input.paragraphPauses,
         emphasizeNumbers: job.input.emphasizeNumbers,
       });
 
-      const refPayload = await this.resolveReferencePayload(job.input.voice, job.input.customVoice);
-      const preferredId =
-        job.input.preferredStudio && job.input.preferredStudio !== "auto" ? job.input.preferredStudio : null;
+      // The custom voice clip waited on disk; it is read back only now. Without it the job stops
+      // instead of quietly using another voice.
+      let customVoice: { name?: string; audioBase64: string; text?: string } | null = null;
+      if (job.input.customVoice) {
+        const clip = job.voiceClipId ? await this.readVoiceClip(job.voiceClipId) : null;
+        if (!clip) throw voiceClipGone();
+        customVoice = {
+          name: job.input.customVoice.name,
+          audioBase64: clip.toString("base64"),
+          text: job.input.customVoice.text,
+        };
+      }
+      const refPayload = await this.resolveReferencePayload(job.input.voice, customVoice);
+      const preferredId = this.configuredStudioId(job.input.preferredStudio);
 
       initialOwnedByCaller = false;
       const poolResult = await this.synthesizeChunksWithPool({
@@ -1899,19 +2450,28 @@ class TtsManagementCore {
         onAttempt: () => {
           job.attempts += 1;
         },
+        shouldStop: () => Boolean(job.cancelRequested),
       });
 
       if (!poolResult.ok) {
+        this.throwIfCanceled(job);
+        job.requeues = (job.requeues ?? 0) + 1;
+        if (job.requeues > MAX_REQUEUES) {
+          throw new Error(`voice servers dropped out ${job.requeues} times before the first part`);
+        }
         job.status = "waiting_for_server";
+        job.queuedAt = Date.now();
+        job.serverWaitSince = null;
         job.progress = 5;
         job.chunksDone = 0;
         job.assignedStudio = null;
         job.assignedStudioLabel = null;
         job.stageLabel = "Getting things ready...";
         await this.persistJobMetadata(job);
-        void this.getPoolStatus({ wakeIfDown: true, force: true });
+        void this.refreshPool({ wakeIfDown: true, force: true }).catch(() => null);
         return;
       }
+      this.throwIfCanceled(job);
 
       const wavSegments = chunks.map((chunk, idx) => ({
         wav: poolResult.wavs[idx],
@@ -1932,9 +2492,12 @@ class TtsManagementCore {
         speed: job.input.speed,
         pitch: job.input.pitch,
         metadata: job.input.metadata,
+        // Synthetic speech: the file says so in its comment and description, whatever `metadata` is.
+        aiSpeechLabel: true,
         voiceName: job.voiceName,
         title: job.input.text.slice(0, 64).trim() || "frebies voiceover",
       });
+      this.throwIfCanceled(job);
 
       const finalExt = finalAudio.format === "wav" ? "wav" : "mp3";
       job.outputFormat = finalAudio.format;
@@ -1945,6 +2508,9 @@ class TtsManagementCore {
       const completedStageLabel = "Ready";
 
       job.stageLabel = "Saving audio...";
+      // Not served until the job is done and charged: a delete or a failure from here on leaves nothing to fetch.
+      this.store.withhold([job.id]);
+      saving = true;
       const stored = await this.store.saveArtifact<TtsStoredMeta>({
         id: job.id,
         toolSlug: "audio/text-to-speech",
@@ -1973,8 +2539,12 @@ class TtsManagementCore {
           assignedStudioLabel: job.assignedStudioLabel,
           startedAt: job.startedAt,
           stageLabel: completedStageLabel,
+          ...(job.input.customVoice && job.input.voiceConsentAt ? { voiceConsentAt: job.input.voiceConsentAt } : {}),
         },
       });
+
+      // Deleted while saving: the saved file goes too (finishCanceledJob removes it).
+      this.throwIfCanceled(job);
 
       job.storageProvider = stored.record.storageProvider;
       job.storageKey = stored.record.storageKey;
@@ -1991,56 +2561,111 @@ class TtsManagementCore {
       job.progress = 100;
       job.completedAt = completedAt;
       job.stageLabel = completedStageLabel;
+      // Served from now on, and kept across a restart from here (the stored record is no longer pending)...
+      await this.store.reveal([job.id]);
+      // ...then the credits are kept (a capture the ledger no longer takes is logged; the audio is delivered anyway).
+      void job.charge?.capture();
       await this.persistJobMetadata(job);
     } catch (err) {
+      const canceled = err instanceof JobCanceledError || Boolean(job.cancelRequested);
+      if (!canceled) {
+        // Full detail (studio names, upstream replies, ffmpeg output) stays in the logs only.
+        console.error(`[tts] job ${job.id} failed:`, err instanceof Error ? err.message : err);
+      }
       job.status = "failed";
-      job.error = err instanceof Error ? err.message : "Voice synthesis failed";
-      job.stageLabel = "Failed";
+      job.error = canceled ? CANCELED_JOB_ERROR : publicJobError(err, Boolean(job.input.customVoice));
+      job.stageLabel = canceled ? "Canceled" : "Failed";
       job.completedAt = Date.now();
       job.expiresAt = job.completedAt + this.effectiveTtlMs();
-      await this.persistJobMetadata(job);
+      if (canceled) {
+        // Deleted by its owner while a voice server worked on it: charged (the Terms), see settleStoppedRun.
+        settleStoppedRun(job.charge, { workBegan: true });
+      } else {
+        // Failed: every credit goes back, and nothing of it is kept.
+        void job.charge?.release("failed");
+        if (saving) await this.store.deleteGeneration(job.id, job.ownerId).catch(() => false);
+        await this.persistJobMetadata(job);
+      }
     } finally {
       if (initialOwnedByCaller) {
         initialStudio.activeJobs = Math.max(0, initialStudio.activeJobs - 1);
+      }
+      if (job.cancelRequested) {
+        await this.finishCanceledJob(job);
+      } else if (job.status === "completed") {
+        await this.releaseVoiceClipOf(job);
       }
       this.schedulePump();
     }
   }
 
-  public async retryJob(jobId: string, ownerId?: string): Promise<TtsJobSnapshot | null> {
+  /** Cleans up after a job that was deleted while running: any saved audio, its state, its clip. */
+  private async finishCanceledJob(job: InternalJob): Promise<void> {
+    await this.store.deleteGeneration(job.id, job.ownerId).catch(() => false);
+    await fsp.unlink(path.join(this.cacheRoot, "jobs", `${job.id}.json`)).catch(() => {});
+    this.canceling.delete(job.id);
+    await this.releaseVoiceClipOf(job);
+  }
+
+  /**
+   * Retry makes a new job (new id) through admitJob, so it passes every check a new request does. Only a
+   * failed job can be retried; an active one comes back as it is. A custom voice keeps the first run's
+   * consent; a job saved without one (made before consent was asked) needs `voiceConsentAt` from the retry.
+   */
+  public async retryJob(
+    jobId: string,
+    ownerId?: string,
+    hooks?: TtsAdmitHooks,
+    opts: { voiceConsentAt?: string | null } = {},
+  ): Promise<TtsJobSnapshot | null> {
+    await this.ensureCacheDirs();
     const job = this.jobs.get(jobId);
     if (!job) return null;
     if (ownerId !== undefined && job.ownerId !== ownerId) return null;
-    if (job.status === "synthesizing" || job.status === "processing_audio") {
+    if (this.isActiveJob(job)) {
       return this.toJobSnapshot(job);
     }
-    job.status = "queued";
-    job.progress = 4;
-    job.error = null;
-    job.attempts = 0;
-    job.chunksDone = 0;
-    job.completedAt = null;
-    job.expiresAt = Date.now() + this.effectiveTtlMs();
-    job.stageLabel = "Re-queued for generation...";
-    await this.persistJobMetadata(job);
-    await this.getPoolStatus({ wakeIfDown: true, force: true });
-    this.pumpQueue();
-    return this.toJobSnapshot(job);
+    if (job.status !== "failed") {
+      throw badRequest("Only a failed voiceover can be tried again.", "NOT_RETRYABLE");
+    }
+    const voiceConsentAt = isConsentTime(job.input.voiceConsentAt) ? job.input.voiceConsentAt : (opts.voiceConsentAt ?? null);
+    return this.admitJob(
+      { ...job.input, ownerId: job.ownerId, voiceConsentAt },
+      { voiceClipId: job.voiceClipId ?? null },
+      hooks,
+    );
   }
 
+  /**
+   * Delete. Its audio stops being served at once (withheld before anything is awaited). A job that is not
+   * running (queued, waiting, done or failed) is removed outright; one that was still waiting gives its
+   * credits back. A running job gets a cancel flag, leaves the owner's list, stops at its next checkpoint, and
+   * its files are removed then; its credits are kept (the Terms: a run stopped after it started is not refunded).
+   */
   public async deleteJob(jobId: string, ownerId?: string): Promise<boolean> {
     const job = this.jobs.get(jobId);
     if (job) {
       if (ownerId !== undefined && job.ownerId !== ownerId) return false;
+      this.store.withhold([jobId]);
       if (job.status === "synthesizing" || job.status === "processing_audio") {
-        return false;
+        // Running: it stops at its next checkpoint and is settled then (settleStoppedRun).
+        job.cancelRequested = true;
+        job.stageLabel = "Canceling...";
+        this.jobs.delete(jobId);
+        this.canceling.set(jobId, job);
+        await fsp.unlink(path.join(this.cacheRoot, "jobs", `${jobId}.json`)).catch(() => {});
+        this.schedulePump();
+        return true;
       }
+      // Waiting in line (or for a voice server): it never ran, so every credit goes back.
+      if (this.isActiveJob(job)) void job.charge?.release("deleted_while_queued");
       this.jobs.delete(jobId);
       if (job.audioFilePath) {
         await fsp.unlink(job.audioFilePath).catch(() => {});
       }
       await fsp.unlink(path.join(this.cacheRoot, "jobs", `${jobId}.json`)).catch(() => {});
       await this.store.deleteGeneration(jobId, ownerId).catch(() => false);
+      await this.releaseVoiceClipOf(job);
       this.schedulePump();
       return true;
     }
@@ -2092,13 +2717,14 @@ class TtsManagementCore {
       .map((j) => this.toJobSnapshot(j));
   }
 
-  public async getStorageStats(ownerId?: string): Promise<GenerationStorageStats> {
+  /** Storage numbers; bucket name and bucket-wide totals only with `detailed: true` (admins). */
+  public async getStorageStats(ownerId?: string, opts?: { detailed?: boolean }): Promise<GenerationStorageStats> {
     await this.ensureCacheDirs();
-    return this.store.getStorageStats(ownerId);
+    return this.store.getStorageStats(ownerId, opts);
   }
 
-  public getCachedStorageStats(ownerId?: string): GenerationStorageStats {
-    return this.store.getCachedStats(ownerId);
+  public getCachedStorageStats(ownerId?: string, opts?: { detailed?: boolean }): GenerationStorageStats {
+    return this.store.getCachedStats(ownerId, opts);
   }
 
   public async readJobAudio(
@@ -2176,8 +2802,9 @@ class TtsManagementCore {
       status: job.status,
       progress: job.progress,
       stageLabel: job.stageLabel,
-      assignedStudio: job.assignedStudio,
-      assignedStudioLabel: job.assignedStudioLabel,
+      // Studio ids and labels are ModelScope owner/repo names: kept off job snapshots.
+      assignedStudio: null,
+      assignedStudioLabel: null,
       queuePosition,
       bootElapsedMs,
       elapsedMs: Math.max(0, elapsedMs),
@@ -2203,6 +2830,7 @@ class TtsManagementCore {
       textPreview,
       charCount,
       error: job.error,
+      ...(job.charge ? { credits: job.charge.credits() } : {}),
     };
   }
 }

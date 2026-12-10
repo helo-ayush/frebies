@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, Eye, FileText, Loader2, Scissors } from "lucide-react";
+import { Download, Eye, FileText, Loader2, Scissors, X } from "lucide-react";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import {
   ActionRow,
@@ -23,14 +23,17 @@ import {
 import { RailPick } from "@/components/tool/studio/RailControls";
 import { PdfLightbox, PdfReader } from "@/components/tool/viewer/PdfReader";
 import { DropChip } from "@/components/tool/kit/Dropzone";
-import { downloadAllAsZip, downloadBlob } from "@/lib/image/encode";
+import { downloadBlob } from "@/lib/image/encode";
 import { TextRow, ToggleRow } from "../DocumentKit";
+import { PdfJobCancelled, runSplit, type PdfJobRun } from "../jobs/pdf-jobs";
 import { PdfDropzone } from "../PdfDropzone";
 import { DropOver } from "@/components/tool/viewer/DropOver";
 import { PdfPageGrid, usePdfDocument, type PageSize } from "../PdfPages";
-import { fileStem, formatBytes, pagesOf, parseRanges, rangeLabel } from "../model";
+import { everyFew, fileStem, formatBytes, pagesOf, parseRanges, rangeLabel } from "../model";
+import { TOO_BIG_TO_SPLIT, isTooBig } from "../too-big";
 import { usePdfQueue } from "../usePdfQueue";
-import { SplitError, splitPdf, type SplitOutput } from "./split-engine";
+import { zipBlobs } from "../zip";
+import type { SplitOutput } from "./split-engine";
 
 type SplitMode = "extract" | "every" | "parity";
 
@@ -57,11 +60,7 @@ function safeName(value: string) {
   return value.replace(/[<>:"/\\|?*\u0000-\u001f]+/g, "-").trim().slice(0, 90) || "document";
 }
 
-function pdfBlob(bytes: Uint8Array) {
-  return new Blob([bytes as BlobPart], { type: "application/pdf" });
-}
-
-export function SplitPdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
+export function SplitPdfStudio() {
   const {
     activeItem,
     error: queueError,
@@ -73,7 +72,7 @@ export function SplitPdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
     onDragLeave,
     onDrop,
     clear,
-  } = usePdfQueue({ maxFiles: 1, maxSizeMB });
+  } = usePdfQueue({ maxFiles: 1 });
 
   const doc = usePdfDocument(activeItem?.file ?? null);
   const pageCount = doc.pageCount;
@@ -94,9 +93,15 @@ export function SplitPdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
   const [size, setSize] = useState<PageSize>("m");
   const [readPage, setReadPage] = useState<number | null>(null);
   const [openOutput, setOpenOutput] = useState<SplitOutput | null>(null);
+  const [zipping, setZipping] = useState(false);
+  const jobRef = useRef<PdfJobRun<void> | null>(null);
+  const openDoc = usePdfDocument(openOutput?.blob ?? null);
+
+  useEffect(() => () => jobRef.current?.cancel(), []);
 
   // A new document starts with nothing picked, so the choice is always deliberate.
   useEffect(() => {
+    jobRef.current?.cancel();
     setSelected(new Set());
     setRanges("");
     setOutputs(null);
@@ -107,7 +112,7 @@ export function SplitPdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const selectedPages = useMemo(() => [...selected].sort((a, b) => a - b), [selected]);
-  const everyCount = Math.min(500, Math.max(1, Number.parseInt(every, 10) || 1));
+  const everyCount = Math.max(1, Number.parseInt(every, 10) || 1);
   const baseName = safeName(filename.trim() || fileStem(activeItem?.name ?? "document"));
 
   /** Output files as { name, pages } for the current settings. */
@@ -145,6 +150,13 @@ export function SplitPdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
   }, [groups]);
 
   function touch() {
+    // A change while splitting makes that run's files stale: stop it.
+    if (jobRef.current) {
+      jobRef.current.cancel();
+      jobRef.current = null;
+      setBusy(false);
+      setProgress(0);
+    }
     setOutputs(null);
     setRunError(null);
   }
@@ -177,37 +189,63 @@ export function SplitPdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
   }
 
   async function handleSplit() {
-    if (!doc.bytes || groups.length === 0) return;
+    if (!activeItem || !doc.pdf || groups.length === 0) return;
     setBusy(true);
     setProgress(0);
     setRunError(null);
+    // Off the page, in a worker: each part arrives as a finished file as soon as it is written.
+    const made: SplitOutput[] = [];
+    const show = everyFew((value: number) => setProgress(value), 120, (value) => value >= 1);
+    const job = runSplit(activeItem.file, groups, keepMetadata, (output, done, total) => {
+      made.push(output);
+      show(done / total);
+    });
+    jobRef.current = job;
     try {
-      const result = await splitPdf(doc.bytes, groups, { keepMetadata }, (done, total) =>
-        setProgress(done / total),
-      );
-      setOutputs(result);
+      await job.result;
+      if (jobRef.current === job) setOutputs(made);
     } catch (error) {
+      if (error instanceof PdfJobCancelled) return;
       setRunError(
-        error instanceof SplitError ? error.message : "Something went wrong while splitting. Try again.",
+        error instanceof Error && error.message ? error.message : "Something went wrong while splitting. Try again.",
       );
     } finally {
-      setBusy(false);
+      if (jobRef.current === job) {
+        jobRef.current = null;
+        setBusy(false);
+      }
     }
   }
 
-  function downloadAll() {
+  function cancelSplit() {
+    jobRef.current?.cancel();
+    jobRef.current = null;
+    setBusy(false);
+    setProgress(0);
+  }
+
+  async function downloadAll() {
     if (!outputs) return;
     if (outputs.length === 1) {
-      downloadBlob(pdfBlob(outputs[0].bytes), outputs[0].name);
+      downloadBlob(outputs[0].blob, outputs[0].name);
       return;
     }
-    void downloadAllAsZip(
-      outputs.map((output) => ({ blob: pdfBlob(output.bytes), name: output.name })),
-      `${baseName}-split.zip`,
-    );
+    // The ZIP is made of the parts themselves, so it costs no extra memory however many there are.
+    setZipping(true);
+    try {
+      const zip = await zipBlobs(outputs.map((output) => ({ name: output.name, blob: output.blob, crc: output.crc })));
+      downloadBlob(zip, `${baseName}-split.zip`);
+    } catch (error) {
+      setRunError(isTooBig(error) ? TOO_BIG_TO_SPLIT : "The ZIP could not be made. Download the files one by one.");
+    } finally {
+      setZipping(false);
+    }
   }
 
   function reset() {
+    jobRef.current?.cancel();
+    jobRef.current = null;
+    setBusy(false);
     clear();
     touch();
   }
@@ -221,7 +259,7 @@ export function SplitPdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
           ? `Extract ${selectedPages.length} page${selectedPages.length === 1 ? "" : "s"} as separate files`
           : `Extract ${selectedPages.length} page${selectedPages.length === 1 ? "" : "s"}`
       : `Split into ${groups.length} file${groups.length === 1 ? "" : "s"}`;
-  const totalBytes = outputs?.reduce((sum, output) => sum + output.bytes.length, 0) ?? 0;
+  const totalBytes = outputs?.reduce((sum, output) => sum + output.size, 0) ?? 0;
   const error = queueError ?? doc.error ?? runError;
 
   return (
@@ -232,7 +270,7 @@ export function SplitPdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
             title="Drop a PDF to split"
             description="Pick pages on the thumbnails, type exact ranges, or break the whole document into even parts."
             buttonLabel="Choose a PDF"
-            limits={`PDF · up to ${maxSizeMB} MB`}
+            limits="PDF · no file size limit"
             onChoose={() => openPicker()}
             dragging={dragging}
             onDragOver={onDragOver}
@@ -273,7 +311,7 @@ export function SplitPdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                     <span className="fb-num text-[13px] text-faint">{String(index + 1).padStart(2, "0")}</span>
                     <span className="min-w-0 flex-1 truncate text-[14.5px] font-medium">{output.name}</span>
                     <span className="fb-num shrink-0 text-[13px] text-muted max-sm:hidden">
-                      {output.pages.length} {output.pages.length === 1 ? "page" : "pages"} · {formatBytes(output.bytes.length)}
+                      {output.pages.length} {output.pages.length === 1 ? "page" : "pages"} · {formatBytes(output.size)}
                     </span>
                     <span className="flex [&>*]:-ml-px">
                       <ToolIcon label={`Read ${output.name}`} slot="viewer-open" onClick={() => setOpenOutput(output)}>
@@ -281,7 +319,7 @@ export function SplitPdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                       </ToolIcon>
                       <ToolIcon
                         label={`Download ${output.name}`}
-                        onClick={() => downloadBlob(pdfBlob(output.bytes), output.name)}
+                        onClick={() => downloadBlob(output.blob, output.name)}
                       >
                         <Download size={15} aria-hidden />
                       </ToolIcon>
@@ -392,14 +430,16 @@ export function SplitPdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
         <PdfLightbox
           open={openOutput !== null}
           onClose={() => setOpenOutput(null)}
-          bytes={openOutput?.bytes ?? null}
+          pdf={openOutput ? openDoc.pdf : null}
+          pageCount={openDoc.pageCount}
+          firstPage={openDoc.firstPage}
           title={openOutput?.name ?? "PDF"}
-          meta={openOutput ? `${openOutput.pages.length} pages · ${formatBytes(openOutput.bytes.length)}` : undefined}
+          meta={openOutput ? `${openOutput.pages.length} pages · ${formatBytes(openOutput.size)}` : undefined}
           actions={
             openOutput ? (
               <ResultButton
                 loud
-                onClick={() => downloadBlob(pdfBlob(openOutput.bytes), openOutput.name)}
+                onClick={() => downloadBlob(openOutput.blob, openOutput.name)}
                 icon={<Download size={16} aria-hidden />}
               >
                 Download
@@ -415,8 +455,15 @@ export function SplitPdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
           outputs ? (
             <>
               <DownloadAction
-                label={outputs.length === 1 ? "Download PDF" : `Download ${outputs.length} PDFs (ZIP)`}
-                onClick={downloadAll}
+                label={
+                  zipping
+                    ? "Making the ZIP…"
+                    : outputs.length === 1
+                      ? "Download PDF"
+                      : `Download ${outputs.length} PDFs (ZIP)`
+                }
+                onClick={() => void downloadAll()}
+                disabled={zipping}
                 hint={`${outputs.length === 1 ? `${outputs[0].name} · ` : ""}${formatBytes(totalBytes)}`}
               />
               <ActionRow>
@@ -431,16 +478,25 @@ export function SplitPdfStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
               </ActionRow>
             </>
           ) : (
-            <PrimaryAction
-              label={activeItem ? actionLabel : "Split PDF"}
-              busyLabel="Splitting…"
-              icon={<Scissors size={16} aria-hidden />}
-              busy={busy}
-              progress={progress}
-              disabled={!ready}
-              onClick={handleSplit}
-              hint={activeItem ? "Free · runs in your browser · no watermark" : "Add a PDF to get started"}
-            />
+            <>
+              <PrimaryAction
+                label={activeItem ? actionLabel : "Split PDF"}
+                busyLabel="Splitting…"
+                icon={<Scissors size={16} aria-hidden />}
+                busy={busy}
+                progress={progress}
+                disabled={!ready}
+                onClick={() => void handleSplit()}
+                hint={activeItem ? "Free · runs in your browser · no watermark" : "Add a PDF to get started"}
+              />
+              {busy ? (
+                <ActionRow>
+                  <SecondaryAction onClick={cancelSplit} icon={<X size={13} aria-hidden />}>
+                    Cancel
+                  </SecondaryAction>
+                </ActionRow>
+              ) : null}
+            </>
           )
         }
       >

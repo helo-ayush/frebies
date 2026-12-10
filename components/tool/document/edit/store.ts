@@ -14,6 +14,7 @@ import { planRoom, type RoomItem } from "./engine/room";
 import { layTable, setCell, type Area } from "./engine/table";
 import { wordsBox } from "./engine/shape-text";
 import { gridOf, stripeOf, touching, unitsOf, type Unit } from "./engine/vectors";
+import { TOO_BIG, isTooBig } from "../too-big";
 import {
   apply,
   bounds,
@@ -2048,6 +2049,12 @@ export class EditorStore {
     return pdfjs.getDocument({ data: bytes.slice(), isEvalSupported: false, fontExtraProperties: true }).promise;
   }
 
+  /** The same, read from the file on disk in parts (the pages drawn first, the rest behind), not from a second copy in memory. */
+  async openPdfFile(file: Blob): Promise<PDFDocumentProxy> {
+    const { openPdfBlob } = await import("../pdf-open");
+    return openPdfBlob(file, { fontExtraProperties: true, prefetch: true });
+  }
+
   lib(source: string): Promise<LibDocument> {
     let job = this.libs.get(source);
     if (!job) {
@@ -2110,12 +2117,15 @@ export class EditorStore {
     return done.bytes;
   }
 
-  /** Opens a PDF and gives back its pages. */
-  async addSource(name: string, raw: Uint8Array, id = uid("s")): Promise<Page[]> {
+  /**
+   * Opens a PDF and gives back its pages. With `file` (the file `raw` was read from), pdf.js reads that file
+   * in parts as it needs them, so a big PDF is not held twice; a PDF unlocked here has new bytes and is not.
+   */
+  async addSource(name: string, raw: Uint8Array, id = uid("s"), file?: Blob): Promise<Page[]> {
     const bytes = await this.unlocked(name, raw);
     let pdf: PDFDocumentProxy;
     try {
-      pdf = await this.openPdf(bytes);
+      pdf = file && bytes === raw ? await this.openPdfFile(file) : await this.openPdf(bytes);
     } catch {
       throw new EditError(`${name} could not be read as a PDF. It may be damaged.`);
     }
@@ -2152,7 +2162,7 @@ export class EditorStore {
     const { sniff } = await import("./convert/sniff");
     const kind = await sniff(file);
     if (kind === "pdf") {
-      const pages = await this.addSource(file.name, new Uint8Array(await file.arrayBuffer()));
+      const pages = await this.addSource(file.name, new Uint8Array(await file.arrayBuffer()), undefined, file);
       return { pages, objects: {}, source: pages[0]?.source ?? null, kind };
     }
     if (kind === "image") {
@@ -2858,8 +2868,13 @@ export const OPENS =
 
 const baseName = (name: string) => name.replace(/\.[^.]+$/, "") || "document";
 
+/** A failure in plain words: the editor's own message, or for running out of memory the plain "too big" one. */
 export const messageOf = (error: unknown, other: string) =>
-  error instanceof Error && error.message ? error.message : other;
+  !(error instanceof EditError) && isTooBig(error)
+    ? TOO_BIG
+    : error instanceof Error && error.message
+      ? error.message
+      : other;
 
 export function blankPage(w: number, h: number): Page {
   return {

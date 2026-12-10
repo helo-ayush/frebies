@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ToolGlyph } from "@/components/icons/NavGlyph";
-import { tools, type Tool } from "@/lib/registry/tools";
+import { creditLabel, tools, type Tool } from "@/lib/registry/tools";
 import { searchTools } from "@/lib/search/tools";
 import { Arrow } from "./kit";
 
@@ -146,11 +146,7 @@ export function ToolSearch({
                   </span>
                 </span>
                 <span className={`fb-label !text-[12px] ${index === active ? "!text-white/70" : ""}`}>
-                  {tool.status === "soon"
-                    ? "Preview"
-                    : tool.tier === "free"
-                      ? "Free"
-                      : `${tool.creditCost} ${tool.creditCost === 1 ? "credit" : "credits"}`}
+                  {creditLabel(tool, true)}
                 </span>
               </button>
             ))

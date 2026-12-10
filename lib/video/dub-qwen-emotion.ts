@@ -1,10 +1,17 @@
 import { buildWav, parseWav, type ParsedWav } from "@/lib/audio/wav-utils";
+import { studioAuthHeaders } from "@/lib/gpu/studio-auth";
 import {
   buildGpuStudioAuthHeaders,
   getGpuStudioBaseUrl,
   withGpuStudioLock,
 } from "@/lib/gpu/upscaler-vocal-studio";
-import type { DubSegment } from "@/lib/video/dub-types";
+import {
+  isDubCancelled,
+  sleepUnlessCancelled,
+  throwIfCancelled,
+  timeoutSignal,
+  type DubSegment,
+} from "@/lib/video/dub-types";
 
 const MAX_WINDOW_SEC = 28;
 const MAX_SEGMENTS_PER_WINDOW = 14;
@@ -37,20 +44,44 @@ type ChunkWindow = {
   indices: number[];
 };
 
-/** Check whether the Qwen2.5-Omni-7B endpoint on the GPU studio is ready or quickly wakeable. */
-async function probeQwenOmniStatus(): Promise<{ available: boolean; reason?: string }> {
-  const baseUrl = getGpuStudioBaseUrl();
-  const headers = buildGpuStudioAuthHeaders();
+/** Headers for the GPU studio: its ModelScope token and our own studio key. */
+function studioHeaders(): Record<string, string> {
+  return { ...buildGpuStudioAuthHeaders(), ...studioAuthHeaders() };
+}
+
+/** A GET of the studio's /health that gives up after HEALTH_TIMEOUT_MS, or when the dub is stopped. */
+async function fetchHealth(
+  baseUrl: string,
+  cancel?: AbortSignal | null,
+): Promise<{ ok: boolean; status: number; data: { status?: string; qwen_omni?: QwenHealthState } }> {
+  const { signal, done } = timeoutSignal(HEALTH_TIMEOUT_MS, cancel);
   try {
     const res = await fetch(`${baseUrl}/health`, {
       method: "GET",
-      headers,
-      signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
+      headers: studioHeaders(),
+      signal,
       cache: "no-store",
     });
+    // The body is read before the timer stops, so a stalled body cannot hang the dub.
+    const data = res.ok ? ((await res.json()) as { status?: string; qwen_omni?: QwenHealthState }) : {};
+    return { ok: res.ok, status: res.status, data: data && typeof data === "object" ? data : {} };
+  } catch (err) {
+    throwIfCancelled(cancel);
+    throw err;
+  } finally {
+    done();
+  }
+}
+
+/** Check whether the Qwen2.5-Omni-7B endpoint on the GPU studio is ready or quickly wakeable. */
+async function probeQwenOmniStatus(
+  cancel?: AbortSignal | null,
+): Promise<{ available: boolean; reason?: string }> {
+  const baseUrl = getGpuStudioBaseUrl();
+  try {
+    const res = await fetchHealth(baseUrl, cancel);
     if (!res.ok) return { available: false, reason: `HTTP ${res.status}` };
-    const data = (await res.json()) as { status?: string; qwen_omni?: QwenHealthState };
-    const q = data.qwen_omni;
+    const q = res.data.qwen_omni;
     if (!q) return { available: false, reason: "qwen_omni endpoint not yet deployed" };
     if (q.loaded || q.status === "ready" || q.status === "unloaded") {
       return { available: true };
@@ -59,15 +90,13 @@ async function probeQwenOmniStatus(): Promise<{ available: boolean; reason?: str
       // Finish waiting briefly when model shards are already on disk and moving onto GPU
       const deadline = Date.now() + 20_000;
       while (Date.now() < deadline) {
-        await new Promise((r) => setTimeout(r, 3_000));
-        const poll = await fetch(`${baseUrl}/health`, {
-          method: "GET",
-          headers,
-          signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
-          cache: "no-store",
-        }).catch(() => null);
+        await sleepUnlessCancelled(3_000, cancel);
+        const poll = await fetchHealth(baseUrl, cancel).catch((err) => {
+          if (isDubCancelled(err)) throw err;
+          return null;
+        });
         if (!poll?.ok) break;
-        const pj = (await poll.json()) as { qwen_omni?: QwenHealthState };
+        const pj = poll.data;
         if (pj.qwen_omni?.loaded || pj.qwen_omni?.status === "ready") {
           return { available: true };
         }
@@ -77,8 +106,9 @@ async function probeQwenOmniStatus(): Promise<{ available: boolean; reason?: str
       }
       return { available: false, reason: "qwen_omni still warming into VRAM" };
     }
-    return { available: false, reason: `status=${q.status || "pending"}` };
+    return { available: false, reason: `status=${String(q.status || "pending").slice(0, 40)}` };
   } catch (err) {
+    if (isDubCancelled(err)) throw err;
     return { available: false, reason: err instanceof Error ? err.message : String(err) };
   }
 }
@@ -146,8 +176,11 @@ export async function annotateSegmentsWithQwenEmotion(params: {
   segments: DubSegment[];
   languageHint?: string;
   onProgress?: (detail: string) => void;
+  /** Aborts when the owner stops the dub: the window in flight ends and no other is sent. */
+  signal?: AbortSignal | null;
 }): Promise<{ segments: DubSegment[]; usedQwen: boolean; chunksProcessed: number }> {
   const { cleanVocalWavBuffer, segments, languageHint = "auto", onProgress } = params;
+  const cancel = params.signal ?? null;
   if (!cleanVocalWavBuffer || cleanVocalWavBuffer.length < 1024 || segments.length === 0) {
     return { segments, usedQwen: false, chunksProcessed: 0 };
   }
@@ -165,7 +198,7 @@ export async function annotateSegmentsWithQwenEmotion(params: {
     return { segments, usedQwen: false, chunksProcessed: 0 };
   }
 
-  const probe = await probeQwenOmniStatus();
+  const probe = await probeQwenOmniStatus(cancel);
   if (!probe.available) {
     console.warn(`[DubQwen] Skipping audio emotion direction (${probe.reason || "unavailable"})`);
     return { segments, usedQwen: false, chunksProcessed: 0 };
@@ -174,10 +207,11 @@ export async function annotateSegmentsWithQwenEmotion(params: {
   const windows = buildListeningWindows(segments, totalDurationSec);
   const next = segments.map((s) => ({ ...s }));
   const baseUrl = getGpuStudioBaseUrl();
-  const authHeaders = buildGpuStudioAuthHeaders();
+  const authHeaders = studioHeaders();
   let chunksProcessed = 0;
 
   for (let w = 0; w < windows.length; w += 1) {
+    throwIfCancelled(cancel);
     const win = windows[w];
     onProgress?.(`Listening to vocal emotion (${w + 1}/${windows.length}) via Qwen2.5-Omni-7B...`);
     const chunkWav = sliceParsedWav(parsed, win.startSec, win.endSec);
@@ -196,6 +230,8 @@ export async function annotateSegmentsWithQwenEmotion(params: {
 
     try {
       const result = await withGpuStudioLock(async () => {
+        // A stopped dub that waited for the GPU gives its turn up at once.
+        throwIfCancelled(cancel);
         const form = new FormData();
         form.append(
           "file",
@@ -205,18 +241,26 @@ export async function annotateSegmentsWithQwenEmotion(params: {
         form.append("segments_json", JSON.stringify(localSegments));
         form.append("language", languageHint || "auto");
 
-        const res = await fetch(`${baseUrl}/v1/qwen/emotion-direct/upload`, {
-          method: "POST",
-          headers: authHeaders,
-          body: form,
-          signal: AbortSignal.timeout(CHUNK_TIMEOUT_MS),
-          cache: "no-store",
-        });
-        if (!res.ok) {
-          const detail = await res.text().catch(() => "");
-          throw new Error(`Qwen HTTP ${res.status}: ${detail.slice(0, 160)}`);
+        const { signal, done } = timeoutSignal(CHUNK_TIMEOUT_MS, cancel);
+        try {
+          const res = await fetch(`${baseUrl}/v1/qwen/emotion-direct/upload`, {
+            method: "POST",
+            headers: authHeaders,
+            body: form,
+            signal,
+            cache: "no-store",
+          });
+          if (!res.ok) {
+            const detail = await res.text().catch(() => "");
+            throw new Error(`Qwen HTTP ${res.status}: ${detail.slice(0, 160)}`);
+          }
+          return (await res.json()) as { segments?: QwenSegmentDirection[] };
+        } catch (err) {
+          throwIfCancelled(cancel);
+          throw err;
+        } finally {
+          done();
         }
-        return (await res.json()) as { segments?: QwenSegmentDirection[] };
       });
 
       const returned = Array.isArray(result.segments) ? result.segments : [];
@@ -227,19 +271,21 @@ export async function annotateSegmentsWithQwenEmotion(params: {
         const dir = byId.get(seg.id) || returned[j];
         if (!dir) continue;
 
+        // What the model heard goes into later prompts, so each field is kept short.
         if (typeof dir.emotion === "string" && dir.emotion.trim()) {
-          seg.emotion = dir.emotion.trim();
+          seg.emotion = dir.emotion.trim().slice(0, 40);
         }
         if (
           typeof dir.direction === "string" &&
           dir.direction.trim() &&
           !/^(none|null|n\/a|na|nil|unknown|default|normal|-|\.+)$/i.test(dir.direction.trim())
         ) {
-          seg.audioDirection = dir.direction.trim();
+          seg.audioDirection = dir.direction.trim().slice(0, 160);
         }
         if (Array.isArray(dir.events) && dir.events.length > 0) {
           seg.audioEvents = dir.events
-            .map((e) => String(e || "").trim().toLowerCase())
+            .slice(0, 8)
+            .map((e) => String(e || "").trim().toLowerCase().slice(0, 40))
             .filter(Boolean);
         }
         if (dir.arousal === "low" || dir.arousal === "medium" || dir.arousal === "high") {
@@ -251,6 +297,7 @@ export async function annotateSegmentsWithQwenEmotion(params: {
       }
       chunksProcessed += 1;
     } catch (err) {
+      if (isDubCancelled(err)) throw err;
       console.warn(
         `[DubQwen] Window ${w + 1}/${windows.length} fallback:`,
         err instanceof Error ? err.message : String(err),

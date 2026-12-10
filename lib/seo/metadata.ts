@@ -30,6 +30,23 @@ export function homeMetadata(): Metadata {
   };
 }
 
+/**
+ * A plain site page (about, contact, the policies). It has no share image of its own, and its openGraph
+ * replaces the inherited one, so it names the site's image like the home page does.
+ */
+export function pageMetadata(page: { path: string; title: string; description: string }): Metadata {
+  const title = `${page.title} | ${SITE_NAME}`;
+
+  return {
+    title: { absolute: title },
+    description: page.description,
+    alternates: { canonical: page.path },
+    openGraph: { ...ogBase, title, description: page.description, url: absoluteUrl(page.path), images: [HOME_IMAGE] },
+    twitter: { card: "summary_large_image", title, description: page.description, images: [HOME_IMAGE] },
+    robots: { index: true, follow: true },
+  };
+}
+
 export function toolMetadata(tool: Tool): Metadata {
   const title = `${tool.seo.title} | ${SITE_NAME}`;
   const description = tool.seo.metaDescription;

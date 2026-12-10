@@ -6,7 +6,7 @@ import { buttonClasses } from "@/components/ui/Button";
 
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
-export function ImageConvertPreview({ maxSizeMB }: { maxSizeMB: number }) {
+export function ImageConvertPreview(_props: { maxSizeMB?: number }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -32,13 +32,6 @@ export function ImageConvertPreview({ maxSizeMB }: { maxSizeMB: number }) {
 
     if (!ALLOWED_TYPES.includes(next.type)) {
       setError("Please choose a JPG, PNG or WebP image.");
-      setNotice(null);
-      if (inputRef.current) inputRef.current.value = "";
-      return;
-    }
-
-    if (next.size > maxSizeMB * 1024 * 1024) {
-      setError(`That file is larger than ${maxSizeMB} MB.`);
       setNotice(null);
       if (inputRef.current) inputRef.current.value = "";
       return;
@@ -110,7 +103,7 @@ export function ImageConvertPreview({ maxSizeMB }: { maxSizeMB: number }) {
                 </span>
                 <p className="mt-3 text-sm font-medium text-ink">Drop an image here</p>
                 <p className="mt-1 text-ui text-muted">
-                  JPG, PNG or WebP · up to {maxSizeMB} MB
+                  JPG, PNG or WebP · no file size limit
                 </p>
                 <button
                   type="button"

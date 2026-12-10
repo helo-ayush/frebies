@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Crop, Download, Image as ImageIcon, Pencil, Plus, Scaling } from "lucide-react";
+import { Crop, Download, Image as ImageIcon, Pencil, Plus, Scaling, Square } from "lucide-react";
 import { StudioDropzone, StudioChip } from "@/components/tool/studio/StudioDropzone";
-import { useImageQueue } from "@/components/tool/studio/useImageQueue";
+import { stripSource, useImageQueue } from "@/components/tool/studio/useImageQueue";
 import {
   ActionRow,
   DownloadAction,
@@ -20,13 +20,14 @@ import { Filmstrip } from "@/components/tool/viewer/Filmstrip";
 import { ImageViewer, Ruler, ViewTabs, type ViewMode } from "@/components/tool/viewer/ImageViewer";
 import {
   canvasToBlob,
-  downloadAllAsZip,
   downloadBlob,
-  loadImageFile,
   outputFilename,
   formatBytes,
   transformImage,
 } from "@/lib/image/encode";
+import { assertCanvasFits, breathe, decodeImage, releaseCanvas } from "@/lib/image/decode";
+import { failureSummary, imageErrorMessage } from "@/lib/image/errors";
+import { zipFiles } from "@/lib/image/zip";
 import { CropCanvas } from "./CropCanvas";
 import { ImageResizeSettings } from "./ImageResizeSettings";
 import { renderResize } from "./render";
@@ -44,8 +45,6 @@ import {
   type ResizeSettings,
 } from "./model";
 
-const MAX_FILES = 10;
-
 type ResizeResult = {
   blob: Blob;
   previewUrl: string;
@@ -56,7 +55,7 @@ type ResizeResult = {
   originalBytes: number;
 };
 
-export function ResizeCropStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
+export function ResizeCropStudio() {
   const {
     items,
     activeItem,
@@ -72,10 +71,10 @@ export function ResizeCropStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
     removeItem,
     clearAll,
   } = useImageQueue({
-    maxFiles: MAX_FILES,
-    maxSizeMB,
+    // No limit on file size or count: everything runs on this device.
     formatHint: "JPG, PNG, WebP, AVIF, HEIC or BMP",
     noun: "image",
+    thumbnails: true,
   });
 
   type PerItemCustomSettings = {
@@ -93,10 +92,14 @@ export function ResizeCropStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
   const [settings, setSettings] = useState<ResizeSettings>(DEFAULT_RESIZE_SETTINGS);
   const [viewMode, setViewMode] = useState<ViewMode>("after");
   const [notice, setNotice] = useState<string | null>(null);
-  const [noticeTone, setNoticeTone] = useState<"success" | "error">("success");
+  const [noticeTone, setNoticeTone] = useState<"success" | "error" | "info">("success");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ current: number; total: number; name?: string } | null>(null);
   const [results, setResults] = useState<Record<string, ResizeResult>>({});
+  /** Images the last run could not do on this device, with the reason. */
+  const [failures, setFailures] = useState<Record<string, string>>({});
+  const [stopping, setStopping] = useState(false);
+  const stopRef = useRef(false);
   // True while the last export still matches the settings. Any edit clears it,
   // which swaps the download button back to the run button.
   const [done, setDone] = useState(false);
@@ -179,7 +182,10 @@ export function ResizeCropStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
           flipX: activeFlipX,
           flipY: activeFlipY,
         });
+        // WebP stops at 16,383 px a side; past that the preview is a PNG.
+        const fitsWebp = canvas.width <= 16383 && canvas.height <= 16383;
         canvas.toBlob((blob) => {
+          releaseCanvas(canvas);
           if (cancelled || !blob) return;
           const url = URL.createObjectURL(blob);
           if (transformedUrlsRef.current[itemId]) {
@@ -187,7 +193,7 @@ export function ResizeCropStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
           }
           transformedUrlsRef.current[itemId] = url;
           setTransformedMap((prev) => ({ ...prev, [itemId]: url }));
-        }, "image/webp", 0.92);
+        }, fitsWebp ? "image/webp" : "image/png", 0.92);
       } catch (e) {
         console.warn("Transform preview error", e);
       }
@@ -381,6 +387,7 @@ export function ResizeCropStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
     setTransformedMap({});
     setPerItemMap({});
     clearAll();
+    setFailures({});
     setNotice(null);
   }
 
@@ -427,20 +434,26 @@ export function ResizeCropStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
     setBusy(true);
     setNotice(null);
     setDone(false);
+    stopRef.current = false;
+    setStopping(false);
 
     const isBatch = items.length > 1;
     const isCrop = settings.mode === "crop";
     const processedFiles: { blob: Blob; name: string }[] = [];
     const newResults: Record<string, ResizeResult> = { ...results };
+    const failed: { id: string; name: string; message: string }[] = [];
+    let stopped = false;
 
     try {
       const targetItems = items;
 
       for (let i = 0; i < targetItems.length; i++) {
+        if (stopRef.current) {
+          stopped = true;
+          break;
+        }
         const item = targetItems[i];
         setProgress({ current: i + 1, total: targetItems.length, name: item.file.name });
-
-        const image = await loadImageFile(item.file);
 
         // Merge tool-wide settings with per-item customization
         const itemSaved = perItemMapRef.current[item.id] || {};
@@ -467,57 +480,100 @@ export function ResizeCropStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
           itemSettings.height = String(Math.max(1, Math.round(targetW * ratio)));
         }
 
-        const { canvas, format } = renderResize(image, item.file, itemSettings);
-        const blob = await canvasToBlob(canvas, format, settings.quality / 100);
-        const name = outputFilename(
-          item.file.name,
-          format,
-          `-${canvas.width}x${canvas.height}`,
-        );
+        try {
+          // A result this browser cannot hold is reported before the picture is decoded.
+          if (item.width && item.height) {
+            const planned = computeResizeOutput(itemSettings, item.width, item.height);
+            assertCanvasFits(planned.width, planned.height);
+            if (itemSettings.rotation % 360 || itemSettings.flipX || itemSettings.flipY) {
+              assertCanvasFits(item.width, item.height);
+            }
+          }
+          const image = await decodeImage(item.file);
+          let rendered: ReturnType<typeof renderResize>;
+          try {
+            rendered = renderResize(image, item.file, itemSettings);
+          } finally {
+            image.release();
+          }
+          const { canvas, format } = rendered;
+          const outWidth = canvas.width;
+          const outHeight = canvas.height;
+          let blob: Blob;
+          try {
+            blob = await canvasToBlob(canvas, format, settings.quality / 100);
+          } finally {
+            releaseCanvas(canvas);
+          }
+          const name = outputFilename(item.file.name, format, `-${outWidth}x${outHeight}`);
 
-        const previewUrl = URL.createObjectURL(blob);
-        newResults[item.id] = {
-          blob,
-          previewUrl,
-          name,
-          bytes: blob.size,
-          width: canvas.width,
-          height: canvas.height,
-          originalBytes: item.file.size,
-        };
-
-        processedFiles.push({ blob, name });
+          const old = newResults[item.id];
+          if (old) URL.revokeObjectURL(old.previewUrl);
+          newResults[item.id] = {
+            blob,
+            previewUrl: URL.createObjectURL(blob),
+            name,
+            bytes: blob.size,
+            width: outWidth,
+            height: outHeight,
+            originalBytes: item.file.size,
+          };
+          processedFiles.push({ blob, name });
+        } catch (thrown) {
+          // This one image did not work out; say why and carry on with the rest.
+          console.error("Resize failed:", thrown);
+          const old = newResults[item.id];
+          if (old) URL.revokeObjectURL(old.previewUrl);
+          delete newResults[item.id];
+          failed.push({ id: item.id, name: item.file.name, message: imageErrorMessage(thrown) });
+        }
+        await breathe();
       }
 
       setResults(newResults);
+      setFailures(Object.fromEntries(failed.map((entry) => [entry.id, entry.message])));
+      const failedNote = failureSummary(failed, isCrop ? "cropped" : "resized");
 
-      if (processedFiles.length === 1) {
+      if (stopped) {
+        setNoticeTone("info");
+        setNotice(`Stopped. ${processedFiles.length} of ${targetItems.length} images are done; press the button again to do them all.`);
+      } else if (processedFiles.length === 1) {
         const single = processedFiles[0];
+        const made = Object.values(newResults).find((result) => result.blob === single.blob);
         downloadBlob(single.blob, single.name);
-        setNoticeTone("success");
+        setNoticeTone(failed.length ? "error" : "success");
         setNotice(
-          `Exported ${single.name} · ${newResults[targetItems[0].id].width} × ${
-            newResults[targetItems[0].id].height
-          } px · ${formatBytes(single.blob.size)}.`,
+          failed.length
+            ? `Exported ${single.name}. ${failedNote}`
+            : `Exported ${single.name} · ${made?.width ?? 0} × ${made?.height ?? 0} px · ${formatBytes(single.blob.size)}.`,
         );
       } else if (processedFiles.length > 1) {
         const zipName = isCrop ? "frebies-cropped.zip" : "frebies-resized.zip";
-        await downloadAllAsZip(processedFiles, zipName);
-        setNoticeTone("success");
-        setNotice(`Exported all ${processedFiles.length} images bundled into ${zipName}.`);
+        downloadBlob(await zipFiles(processedFiles), zipName);
+        setNoticeTone(failed.length ? "error" : "success");
+        setNotice(
+          failed.length
+            ? `Exported ${processedFiles.length} images in ${zipName}. ${failedNote}`
+            : `Exported all ${processedFiles.length} images bundled into ${zipName}.`,
+        );
+      } else if (failed.length) {
+        setNoticeTone("error");
+        setNotice(failedNote);
       }
-      setDone(true);
+      setDone(!stopped && processedFiles.length > 0);
     } catch (thrown) {
       setNoticeTone("error");
-      setNotice(
-        thrown instanceof Error
-          ? thrown.message
-          : "An error occurred while processing the images. Please try again.",
-      );
+      setNotice(imageErrorMessage(thrown, "An error occurred while processing the images. Please try again."));
     } finally {
       setBusy(false);
       setProgress(null);
+      setStopping(false);
     }
+  }
+
+  function stopRun() {
+    stopRef.current = true;
+    setStopping(true);
   }
 
   const totalInputBytes = items.reduce((sum, item) => sum + item.file.size, 0);
@@ -526,7 +582,10 @@ export function ResizeCropStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
   const readyResults = items
     .map((item) => results[item.id])
     .filter((result): result is ResizeResult => Boolean(result));
-  const outputReady = done && !busy && items.length > 0 && readyResults.length === items.length;
+  const failedCount = items.filter((item) => !results[item.id] && failures[item.id]).length;
+  const activeFailure = activeItem && !results[activeItem.id] ? failures[activeItem.id] : undefined;
+  const outputReady =
+    done && !busy && readyResults.length > 0 && readyResults.length + failedCount === items.length;
   const totalOutputBytes = readyResults.reduce((sum, result) => sum + result.bytes, 0);
   const firstResult = readyResults[0];
 
@@ -537,9 +596,8 @@ export function ResizeCropStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
       downloadBlob(readyResults[0].blob, readyResults[0].name);
       return;
     }
-    void downloadAllAsZip(
-      readyResults.map((result) => ({ blob: result.blob, name: result.name })),
-      settings.mode === "crop" ? "frebies-cropped.zip" : "frebies-resized.zip",
+    void zipFiles(readyResults.map((result) => ({ blob: result.blob, name: result.name }))).then((zip) =>
+      downloadBlob(zip, settings.mode === "crop" ? "frebies-cropped.zip" : "frebies-resized.zip"),
     );
   }
 
@@ -563,6 +621,7 @@ export function ResizeCropStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
           ? `About ${formatBytes(estimate)} · downloads when it finishes`
           : "Downloads when it finishes";
   const noticeError = noticeTone === "error" ? notice : null;
+  const noticeInfo = noticeTone === "info" ? notice : null;
 
   return (
     <StudioFrame id="resize" label="Image resize and crop studio">
@@ -572,7 +631,7 @@ export function ResizeCropStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
             title="Drop an image to resize or crop"
             description="Set exact pixels, scale by percent, or crop to a ratio. Add several images to do them in one go."
             buttonLabel="Choose images"
-            limits={`JPG, PNG, WebP, AVIF, HEIC, BMP · up to ${maxSizeMB} MB each · ${MAX_FILES} per batch`}
+            limits="JPG, PNG, WebP, AVIF, HEIC, BMP · No file size limit"
             onChoose={() => openPicker()}
             dragging={dragging}
             onDragOver={onDragOver}
@@ -741,15 +800,16 @@ export function ResizeCropStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                 onAdd={() => openPicker()}
                 items={items.map((item) => {
                   const made = results[item.id];
+                  const failure = made ? undefined : failures[item.id];
                   return {
                     id: item.id,
                     name: made
                       ? `${item.file.name}, exported at ${made.width} by ${made.height} pixels`
                       : item.file.name,
-                    src: transformedMap[item.id] || item.preview,
+                    src: transformedMap[item.id] || stripSource(item),
                     done: Boolean(made),
-                    badge: made ? `${made.width}×${made.height}` : undefined,
-                    title: item.file.name,
+                    badge: made ? `${made.width}×${made.height}` : failure ? "Not done" : undefined,
+                    title: failure ? `${item.file.name} · ${failure}` : item.file.name,
                   };
                 })}
               />
@@ -777,7 +837,13 @@ export function ResizeCropStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
         />
 
         {error ? <Note tone="error" className="m-3 shrink-0">{error}</Note> : null}
+        {activeFailure && !noticeError ? (
+          <Note tone="error" className="m-3 shrink-0">
+            {activeItem?.file.name} could not be done. {activeFailure}
+          </Note>
+        ) : null}
         {noticeError ? <Note tone="error" className="m-3 shrink-0">{noticeError}</Note> : null}
+        {noticeInfo ? <Note className="m-3 shrink-0">{noticeInfo}</Note> : null}
       </StudioStage>
 
       <ImageResizeSettings
@@ -805,6 +871,7 @@ export function ResizeCropStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
               </ActionRow>
             </>
           ) : (
+            <>
             <PrimaryAction
               label={actionLabel}
               busyLabel={
@@ -823,6 +890,14 @@ export function ResizeCropStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
               onClick={handleExecute}
               hint={actionHint}
             />
+            {busy && items.length > 1 ? (
+              <ActionRow>
+                <SecondaryAction onClick={stopRun} disabled={stopping} icon={<Square size={12} aria-hidden />}>
+                  {stopping ? "Stopping…" : "Stop"}
+                </SecondaryAction>
+              </ActionRow>
+            ) : null}
+            </>
           )
         }
         settings={settings}

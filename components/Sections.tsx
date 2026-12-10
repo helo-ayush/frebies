@@ -37,6 +37,8 @@ import { LampContainer } from "./ui/lamp";
 import { TextHoverEffect } from "./ui/text-hover-effect";
 import { TracingBeam } from "./ui/tracing-beam";
 import { Btn, Reveal, ease, grads } from "./ui";
+import { DAILY_FREE_CREDITS } from "@/lib/billing/catalog";
+import { FREE_OFFER } from "@/lib/site/offer";
 
 export function Head({
   label,
@@ -581,7 +583,7 @@ const TOOLS: [LucideIcon, string, string, string, boolean][] = [
   [Minimize2, "Image compressor", "Smaller files", "/image/compress", false],
   [Crop, "Resize & crop", "Exact dimensions", "/image/resize", false],
   [Layers, "Merge PDF", "Combine files", "/document/merge-pdf", false],
-  [ScanText, "OCR", "Scans to text", "/document/ocr", true],
+  [ScanText, "OCR", "Scans to text", "/document/ocr", false],
   [ImageIcon, "Image upscaler", "Up to 4×", "/image/upscaler", true],
   [Eraser, "Background remover", "One-click cut-outs", "/image/remove-background", true],
   [Type, "Text to speech", "Natural AI voices", "/audio/text-to-speech", true],
@@ -663,12 +665,12 @@ const PLANS = [
   },
   {
     name: "AI credits",
-    price: "25",
-    period: "free credits",
+    price: String(DAILY_FREE_CREDITS),
+    period: "free credits a day",
     description: "For the heavier jobs that need a model, not just a browser.",
     features: [
       "Image upscaling and background removal",
-      "OCR and AI-assisted PDF editing",
+      "AI-assisted PDF editing",
       "Natural speech and transcription",
       "Failed runs refunded automatically",
     ],
@@ -684,7 +686,7 @@ export function Pricing() {
       <Head
         label="Pricing"
         title="Free for everyday. Credits only for AI."
-        copy="Start without an account. Sign in only when you want the AI tools, and get 25 credits on the house."
+        copy={`Start without an account. Sign in only when you want the AI tools. ${FREE_OFFER.sentence}`}
         cta=""
       />
       <div className="mt-12 grid gap-3 md:grid-cols-2">
@@ -719,7 +721,7 @@ export function Pricing() {
               <p className="text-lg">{plan.name}</p>
               <p className="mt-6 text-6xl tracking-[-0.04em]">
                 {plan.pro ? (
-                  <NumberTicker value={25} className="text-6xl tracking-[-0.04em]" />
+                  <NumberTicker value={DAILY_FREE_CREDITS} className="text-6xl tracking-[-0.04em]" />
                 ) : (
                   plan.price
                 )}
@@ -911,9 +913,9 @@ export function CTA() {
             </HoverBorderGradient>
           </div>
           <p className="mt-6 text-sm text-white/55">
-            New accounts get{" "}
-            <NumberTicker value={25} className="font-medium text-white" /> free credits for
-            the AI tools.
+            Signed-in accounts get{" "}
+            <NumberTicker value={DAILY_FREE_CREDITS} className="font-medium text-white" /> free credits a day
+            for the AI tools.
           </p>
         </LampContainer>
       </Reveal>
@@ -944,7 +946,7 @@ const COLS: { title: string; links: [string, string][] }[] = [
     title: "Account",
     links: [
       ["Sign in", "/sign-in"],
-      ["Sign up · 25 free credits", "/sign-up"],
+      [`Sign up · ${FREE_OFFER.button}`, "/sign-up"],
       ["Privacy approach", "#privacy"],
     ],
   },

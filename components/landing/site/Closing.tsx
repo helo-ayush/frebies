@@ -8,6 +8,9 @@ import { categories, tools, toolsForCategory } from "@/lib/registry/tools";
 import { EASE, MaskBlock, MaskLines, Rule, Sq, roundPath, useSize } from "@/components/site/kit";
 import { LogoMark } from "@/components/brand/Wordmark";
 import { HOME_FAQ } from "@/lib/seo/home-faq";
+import { contact } from "@/lib/site/business";
+import { COMPANY_PAGES } from "@/lib/site/pages";
+import { DEFAULT_GENERATION_TTL_HOURS } from "@/lib/storage/retention";
 
 const MachineFront = dynamic(() => import("@/components/site/MachineCanvas").then((module) => module.MachineFront), { ssr: false });
 
@@ -193,7 +196,7 @@ export function Footer() {
         </div>
 
         <div className="grid border-t border-white/10 lg:grid-cols-[minmax(0,1fr)_300px]">
-          <div className="grid grid-cols-2 gap-x-6 gap-y-10 px-[clamp(20px,3vw,44px)] py-11 md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-10 px-[clamp(20px,3vw,44px)] py-11 md:grid-cols-4 xl:grid-cols-5">
             {categories.map((category) => (
               <div key={category.slug}>
                 <Link href={`/${category.slug}`} className="fb-label !text-white/45 hover:!text-white">
@@ -210,12 +213,25 @@ export function Footer() {
                 </ul>
               </div>
             ))}
+            <nav aria-label="Company">
+              <p className="fb-label !text-white/45">Company</p>
+              <ul className="mt-5 space-y-3">
+                {COMPANY_PAGES.map((page) => (
+                  <li key={page.path}>
+                    <Link href={page.path} className="text-[15.5px] text-white/85 transition-colors hover:text-[var(--fb-coral)]">
+                      {page.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </nav>
           </div>
           <div className="flex flex-col justify-between gap-10 border-white/10 px-[clamp(20px,3vw,44px)] py-11 max-lg:border-t lg:border-l lg:px-8">
             <div>
               <p className="fb-label !text-white/45">Your files</p>
               <p className="mt-5 text-[15.5px] leading-[1.5] text-white/75">
-                Free tools run in your browser. AI results are kept for 24 hours, then deleted.
+                Free tools run in your browser. AI results are kept for up to {DEFAULT_GENERATION_TTL_HOURS} hours, then
+                deleted.
               </p>
             </div>
             <ul className="space-y-3 text-[15.5px]">
@@ -258,7 +274,15 @@ export function Footer() {
         </motion.p>
 
         <div className="relative flex flex-wrap items-center justify-between gap-3 border-t border-white/10 bg-[#1f1e21] px-[clamp(20px,3vw,44px)] py-6 text-[14px] text-white/50">
-          <p>© 2026 frebies</p>
+          <p>
+            © 2026 frebies
+            {contact.legalName ? (
+              <>
+                {" · "}
+                <span className={contact.legalName.placeholder ? "text-[var(--fb-coral)]" : undefined}>{contact.legalName.text}</span>
+              </>
+            ) : null}
+          </p>
           <p className="flex items-center gap-2.5">
             <Sq className="!h-2 !w-2" />
             Made for the small jobs

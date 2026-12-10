@@ -9,6 +9,7 @@ import { HomeGlyph, SparkGlyph, ToolGlyph } from "@/components/icons/NavGlyph";
 import { Arrow } from "@/components/site/kit";
 import { Seam, seamLabel } from "@/components/ui/Seam";
 import { categories, tools, toolsForCategory, type CategorySlug, type Tool } from "@/lib/registry/tools";
+import { FREE_OFFER } from "@/lib/site/offer";
 import { useAuthSuffix } from "./Topbar";
 
 const STORE = "frebies:index";
@@ -180,6 +181,8 @@ export function Sidebar({ open, collapsed, onClose }: { open: boolean; collapsed
                 );
               })}
             </div>
+
+            <PolicyLinks className="mt-auto px-3 pt-8" />
           </div>
         )}
 
@@ -214,7 +217,7 @@ export function Sidebar({ open, collapsed, onClose }: { open: boolean; collapsed
           ) : (
             <Link
               href={`/sign-up${authSuffix}`}
-              title="Create an account for 25 free AI credits"
+              title={`Create an account: ${FREE_OFFER.lines.join(" ")}`}
               className={`group flex items-center gap-3 border border-line bg-panel transition-colors hover:border-ink hover:bg-ink hover:text-white ${
                 collapsed ? "h-10 w-10 justify-center" : "h-14 pl-3.5 pr-4"
               }`}
@@ -223,9 +226,9 @@ export function Sidebar({ open, collapsed, onClose }: { open: boolean; collapsed
               {collapsed ? null : (
                 <>
                   <span className="flex-1 text-[13.5px] font-semibold leading-tight">
-                    25 AI credits
+                    {FREE_OFFER.lines[0]}
                     <span className="block font-normal text-muted transition-colors group-hover:text-white/65">
-                      when you sign up
+                      {FREE_OFFER.lines[1]}
                     </span>
                   </span>
                   <Arrow />
@@ -286,6 +289,7 @@ export function Sidebar({ open, collapsed, onClose }: { open: boolean; collapsed
               <span className="flex items-center gap-2"><span className="h-[6px] w-5 bg-ink" />AI credits</span>
               <span className="flex items-center gap-2"><span className="h-[6px] w-5 bg-line-strong" />Preview</span>
             </p>
+            <PolicyLinks className="px-4 pb-6" onNavigate={onClose} />
           </div>
           {isSignedIn && user ? (
             <button
@@ -310,7 +314,7 @@ export function Sidebar({ open, collapsed, onClose }: { open: boolean; collapsed
                 onClick={onClose}
                 className="flex h-16 items-center justify-center bg-accent-deep text-[14px] font-semibold uppercase text-white"
               >
-                25 free credits
+                {FREE_OFFER.button}
               </Link>
             </div>
           )}
@@ -371,6 +375,27 @@ function ToolRow({ tool, on }: { tool: Tool; on: boolean }) {
         ) : null}
       </Link>
     </li>
+  );
+}
+
+const POLICY_LINKS = [
+  { href: "/pricing", label: "Pricing" },
+  { href: "/terms", label: "Terms" },
+  { href: "/privacy", label: "Privacy" },
+  { href: "/refund-policy", label: "Refunds" },
+  { href: "/contact", label: "Contact" },
+];
+
+/** Small links at the end of the index, out of the way of the tools. */
+function PolicyLinks({ className = "", onNavigate }: { className?: string; onNavigate?: () => void }) {
+  return (
+    <nav aria-label="Pricing and policies" className={`flex flex-wrap gap-x-4 gap-y-1 text-[12.5px] text-muted ${className}`}>
+      {POLICY_LINKS.map((link) => (
+        <Link key={link.href} href={link.href} onClick={onNavigate} className="transition-colors hover:text-ink">
+          {link.label}
+        </Link>
+      ))}
+    </nav>
   );
 }
 

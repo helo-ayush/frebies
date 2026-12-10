@@ -1,4 +1,4 @@
-import { supportsFormat, type EncodeFormat } from "@/lib/image/encode";
+import { WEBP_MAX_SIDE, supportsFormat, type EncodeFormat } from "@/lib/image/encode";
 
 export type CompressGoal = "quality" | "target" | "percent";
 export type OutputFormat = "auto" | "jpg" | "png" | "webp" | "avif";
@@ -43,7 +43,6 @@ export type CompressSettings = {
   colorProfile: string;
 };
 
-export const MAX_FILES = 20;
 export const MIN_QUALITY = 5;
 export const MAX_QUALITY = 100;
 
@@ -215,12 +214,19 @@ export function formatMeta(format: OutputFormat): FormatOption {
 }
 
 /** The encoder format this browser will actually use for the chosen output. */
-export function resolveOutputFormat(settings: CompressSettings, file: File): EncodeFormat {
+export function resolveOutputFormat(
+  settings: CompressSettings,
+  file: File,
+  size?: { width?: number; height?: number },
+): EncodeFormat {
   if (settings.format === "jpg") return "jpeg";
   if (settings.format === "png") return "png";
   if (settings.format === "webp") return "webp";
   if (settings.format === "avif") return supportsFormat("avif") ? "avif" : "webp";
 
+  // Auto: WebP stops at 16,383 px a side, so bigger pictures stay PNG or become JPG.
+  const tooBigForWebp = Math.max(size?.width ?? 0, size?.height ?? 0) > WEBP_MAX_SIDE;
+  if (tooBigForWebp) return file.type === "image/png" ? "png" : "jpeg";
   if (file.type === "image/webp") return "webp";
   if (file.type === "image/png") return supportsFormat("webp") ? "webp" : "png";
   return supportsFormat("webp") ? "webp" : "jpeg";

@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { Check, Maximize2 } from "lucide-react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { createRenderQueue, type RenderQueue } from "@/components/tool/viewer/render-queue";
-import { openPdfDocument, renderPdfPage } from "./merge/pdf-thumbnail";
+import { renderPdfPage } from "./merge/pdf-thumbnail";
+import { openPdfBlob } from "./pdf-open";
+import { TOO_BIG, isTooBig } from "./too-big";
 
 export type PdfDocumentState = {
   pdf: PDFDocumentProxy | null;
-  bytes: ArrayBuffer | null;
   pageCount: number;
   /** Size of page 1 in PDF points, used for output size readouts. */
   firstPage: { width: number; height: number } | null;
@@ -18,15 +19,18 @@ export type PdfDocumentState = {
 
 const EMPTY: PdfDocumentState = {
   pdf: null,
-  bytes: null,
   pageCount: 0,
   firstPage: null,
   loading: false,
   error: null,
 };
 
-/** Opens a PDF file with pdf.js in the browser and keeps it until the file changes. */
-export function usePdfDocument(file: File | null): PdfDocumentState {
+/**
+ * Opens a PDF (a picked file or one made here) with pdf.js and keeps it until the file changes. pdf.js reads
+ * the file from disk in parts, the pages in view first and the rest behind them, so the first pages show at
+ * once and a big file is never held twice.
+ */
+export function usePdfDocument(file: Blob | null): PdfDocumentState {
   const [state, setState] = useState<PdfDocumentState>(EMPTY);
 
   useEffect(() => {
@@ -41,8 +45,7 @@ export function usePdfDocument(file: File | null): PdfDocumentState {
 
     (async () => {
       try {
-        const bytes = await file.arrayBuffer();
-        const pdf = await openPdfDocument(bytes);
+        const pdf = await openPdfBlob(file, { prefetch: true });
         opened = pdf;
         if (cancelled) {
           void pdf.destroy();
@@ -54,7 +57,6 @@ export function usePdfDocument(file: File | null): PdfDocumentState {
         if (cancelled) return;
         setState({
           pdf,
-          bytes,
           pageCount: pdf.numPages,
           firstPage: { width: viewport.width, height: viewport.height },
           loading: false,
@@ -68,7 +70,9 @@ export function usePdfDocument(file: File | null): PdfDocumentState {
           error:
             name === "PasswordException"
               ? "This PDF is password-protected. Remove the password, then add it again."
-              : "This file could not be read as a PDF. It may be damaged.",
+              : isTooBig(error)
+                ? TOO_BIG
+                : "This file could not be read as a PDF. It may be damaged.",
         });
       }
     })();
@@ -95,7 +99,11 @@ const TAG_TONES = [
 export type PageSize = "s" | "m" | "l";
 const PAGE_MIN: Record<PageSize, number> = { s: 96, m: 138, l: 214 };
 
-function PageThumb({
+/**
+ * One page of the grid. Memoised, with handlers that take the page number, so a change elsewhere in the
+ * studio (progress, a setting) does not redraw thousands of them: only the pages whose own props changed.
+ */
+const PageThumb = memo(function PageThumb({
   pdf,
   page,
   cache,
@@ -115,8 +123,8 @@ function PageThumb({
   renderWidth: number;
   selected?: boolean;
   dimmed?: boolean;
-  onToggle?: (event: MouseEvent) => void;
-  onOpen?: () => void;
+  onToggle?: (page: number, event: MouseEvent) => void;
+  onOpen?: (page: number) => void;
   tag?: string;
   tagTone?: number;
 }) {
@@ -134,17 +142,29 @@ function PageThumb({
     if (!node) return;
 
     let cancelled = false;
+    let visible = false;
+    let queued = false;
+    const draw = () => {
+      if (queued) return;
+      queued = true;
+      enqueue(async () => {
+        queued = false;
+        // Scrolled past before its turn came: skipped, so a long document never keeps the pages in
+        // view waiting behind hundreds it flew by. It is drawn when it comes back into view.
+        return cancelled || !visible ? null : renderPdfPage(pdf, page, renderWidth);
+      })
+        .then((thumb) => {
+          if (!thumb || cancelled) return;
+          observer.disconnect();
+          cache.set(key, thumb.dataUrl);
+          setSrc(thumb.dataUrl);
+        })
+        .catch(() => undefined);
+    };
     const observer = new IntersectionObserver(
       (entries) => {
-        if (!entries.some((entry) => entry.isIntersecting)) return;
-        observer.disconnect();
-        enqueue(async () => (cancelled ? null : renderPdfPage(pdf, page, renderWidth)))
-          .then((thumb) => {
-            if (!thumb || cancelled) return;
-            cache.set(key, thumb.dataUrl);
-            setSrc(thumb.dataUrl);
-          })
-          .catch(() => undefined);
+        visible = entries[entries.length - 1]?.isIntersecting ?? false;
+        if (visible) draw();
       },
       { rootMargin: "240px" },
     );
@@ -203,7 +223,7 @@ function PageThumb({
       {selectable ? (
         <button
           type="button"
-          onClick={onToggle}
+          onClick={(event) => onToggle?.(page, event)}
           aria-pressed={selected}
           aria-label={`Page ${page}`}
           className="block w-full text-left outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-4 focus-visible:ring-offset-canvas"
@@ -216,7 +236,7 @@ function PageThumb({
       {onOpen ? (
         <button
           type="button"
-          onClick={onOpen}
+          onClick={() => onOpen(page)}
           aria-label={`Read page ${page}`}
           title="Read this page"
           data-slot="viewer-open"
@@ -227,7 +247,7 @@ function PageThumb({
       ) : null}
     </div>
   );
-}
+});
 
 /**
  * Real page thumbnails for an open PDF, rendered lazily as they scroll into
@@ -260,6 +280,21 @@ export function PdfPageGrid({
   const cache = useMemo(() => new Map<string, string>(), [pdf]); // eslint-disable-line react-hooks/exhaustive-deps
   const enqueue = useMemo(() => createRenderQueue(), [pdf]); // eslint-disable-line react-hooks/exhaustive-deps
   const lastRef = useRef<number | null>(null);
+  // The latest handlers, behind callbacks that never change, so the memoised pages keep their props.
+  const handlers = useRef({ onToggle, onRange, onOpen });
+  handlers.current = { onToggle, onRange, onOpen };
+  const toggle = useCallback((page: number, event: MouseEvent) => {
+    const { onToggle: pick, onRange: pickRun } = handlers.current;
+    if (!pick) return;
+    const last = lastRef.current;
+    lastRef.current = page;
+    if (event.shiftKey && pickRun && last && last !== page) {
+      pickRun(Math.min(last, page), Math.max(last, page));
+    } else {
+      pick(page);
+    }
+  }, []);
+  const open = useCallback((page: number) => handlers.current.onOpen?.(page), []);
 
   const pages = useMemo(
     () => Array.from({ length: pageCount }, (_, index) => index + 1),
@@ -283,20 +318,8 @@ export function PdfPageGrid({
             renderWidth={size === "l" ? 380 : 240}
             selected={selected ? selected.has(page) : undefined}
             dimmed={tagOf ? tag === null : false}
-            onToggle={
-              onToggle
-                ? (event) => {
-                    const last = lastRef.current;
-                    lastRef.current = page;
-                    if (event.shiftKey && onRange && last && last !== page) {
-                      onRange(Math.min(last, page), Math.max(last, page));
-                    } else {
-                      onToggle(page);
-                    }
-                  }
-                : undefined
-            }
-            onOpen={onOpen ? () => onOpen(page) : undefined}
+            onToggle={onToggle ? toggle : undefined}
+            onOpen={onOpen ? open : undefined}
             tag={tag?.label}
             tagTone={tag?.tone}
           />

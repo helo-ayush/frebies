@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Check, Cloud, Play } from "lucide-react";
-import type { Category, Tool } from "@/lib/registry/tools";
+import { creditLabel, type Category, type Tool } from "@/lib/registry/tools";
 import { Badge } from "@/components/ui/Badge";
 import { buttonClasses } from "@/components/ui/Button";
 import { ArrowRightGlyph, ChevronGlyph, ToolGlyph } from "@/components/icons/NavGlyph";
@@ -34,7 +34,7 @@ export function VocalRemoverHero({ tool, category }: { tool: Tool; category: Cat
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
               <Badge tone="credits">
-                <span className="h-1.5 w-1.5 rounded-full bg-accent" />4 credits / min
+                <span className="h-1.5 w-1.5 rounded-full bg-accent" />{creditLabel(tool, true)}
               </Badge>
               <Badge tone="neutral">
                 <Cloud size={10} aria-hidden />
@@ -48,7 +48,7 @@ export function VocalRemoverHero({ tool, category }: { tool: Tool; category: Cat
           </h1>
           <p className="mt-3 max-w-[550px] text-[15px] leading-relaxed text-[#6a6156]">
             Split a song or recording into clean stems. Choose vocals and instrumental, or
-            go deeper with four stems — four credits per started minute.
+            keep just the one you need, for {creditLabel(tool)}.
           </p>
 
           <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-micro font-medium text-[#6e6458]">
@@ -75,8 +75,8 @@ export function VocalRemoverHero({ tool, category }: { tool: Tool; category: Cat
               <ArrowRightGlyph size={14} />
             </Link>
             <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-[#786e61]">
-              <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />4 credits per
-              started minute
+              <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />
+              {creditLabel(tool)}
             </span>
           </div>
         </div>
@@ -128,7 +128,7 @@ export function VocalRemoverHero({ tool, category }: { tool: Tool; category: Cat
                 <span className="text-[8px] text-faint">0:00 / 3:42</span>
               </div>
               <span className="inline-flex items-center gap-1 text-[8.5px] font-medium text-ink">
-                <span className="h-1.5 w-1.5 rounded-full bg-accent" />4 credits/min
+                <span className="h-1.5 w-1.5 rounded-full bg-accent" />{creditLabel(tool, true)}
               </span>
             </div>
           </div>

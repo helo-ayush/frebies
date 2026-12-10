@@ -7,6 +7,7 @@ import { LogOut } from "lucide-react";
 import { Wordmark } from "@/components/brand/Wordmark";
 import { Arrow, MaskLines, Rule, Sq, useMedia } from "@/components/site/kit";
 import { buttonClasses } from "@/components/ui/Button";
+import { FREE_OFFER } from "@/lib/site/offer";
 import { useAuthSession } from "./AuthContext";
 
 const MachineFront = dynamic(
@@ -57,14 +58,37 @@ const COPY = {
   "sign-in": {
     lines: ["Welcome", "back."],
     display: ["HELLO", "AGAIN"] as [string, string],
-    note: "Pick up your AI credits and everything you made in the last 24 hours.",
+    note: "Pick up the AI tools and everything you made in the last 24 hours.",
   },
   "sign-up": {
-    lines: ["25 credits,", "on us."],
-    display: ["YOURS", "25"] as [string, string],
+    lines: FREE_OFFER.headline,
+    display: FREE_OFFER.display,
     note: "For voices, dubbing, upscaling and vocal splits. Free tools never ask for an account.",
   },
 };
+
+const LEGAL_LINK =
+  "font-medium text-ink underline decoration-line-strong underline-offset-[3px] transition-colors hover:text-accent-deep";
+
+/**
+ * The Terms and Privacy line next to the sign-up and sign-in buttons. Sign-in carries it too, because
+ * signing in with Google can create an account. The links open in a new tab so the form keeps what was typed.
+ */
+export function AuthLegalNote({ action }: { action: string }) {
+  return (
+    <p className="text-[13.5px] leading-[1.5] text-muted">
+      By {action}, you agree to our{" "}
+      <Link href="/terms" target="_blank" className={LEGAL_LINK}>
+        Terms of Service
+      </Link>{" "}
+      and confirm you have read our{" "}
+      <Link href="/privacy" target="_blank" className={LEGAL_LINK}>
+        Privacy Policy
+      </Link>
+      .
+    </p>
+  );
+}
 
 export function AuthShell({
   mode,

@@ -1,9 +1,7 @@
-import { execFile } from "node:child_process";
 import crypto from "node:crypto";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
 import {
   DEFAULT_VOCAL_SETTINGS,
   getVocalEngineMeta,
@@ -24,28 +22,205 @@ import {
   parseWav,
   resolveFfmpegPath,
 } from "@/lib/audio/wav-utils";
+import { settleStoppedRun, type JobCharge, type JobCredits } from "@/lib/billing/worker-billing";
 import {
   buildGpuStudioAuthHeaders,
   ensureGpuStudioReady,
   getGpuStudioBaseUrl,
+  getGpuStudioQueueDepth,
   getGpuStudioStatus,
+  toPublicGpuStudioStatus,
   withGpuStudioLock,
   type GpuStudioStatusSnapshot,
 } from "@/lib/gpu/upscaler-vocal-studio";
+import {
+  measureDecodedAudioSec,
+  probeMediaFile,
+  runMediaTool,
+  safeInputArgs,
+  type ProbeResult,
+} from "@/lib/media/probe";
+import {
+  badRequest,
+  ClientError,
+  isClientError,
+  rateLimited,
+  tooLarge,
+  unavailable,
+  unsupportedMedia,
+} from "@/lib/security/errors";
+import { ConcurrencyLimiter } from "@/lib/security/rate-limit";
 import {
   getGenerationStore,
   type GenerationStorageStats,
   type StorageProviderKind,
 } from "@/lib/storage/generation-store";
+import { isOwnStorageUrl } from "@/lib/storage/r2-client";
 import { DEFAULT_GENERATION_TTL_MS } from "@/lib/storage/retention";
-
-const execFileAsync = promisify(execFile);
 
 export const VOCAL_TOOL_SLUG = "audio/vocal-remover";
 export const VOCAL_INST_TOOL_SLUG = "audio/vocal-inst";
 export const VOCAL_SOURCE_TOOL_SLUG = "audio/vocal-source";
-const VOCAL_MANAGER_REVISION = 3;
+const VOCAL_MANAGER_REVISION = 4;
 const CHUNK_SECONDS = 240; // 4-minute slices for reliable GPU separation
+
+/** Active (queued or running) jobs one owner may have at once. */
+const MAX_ACTIVE_JOBS_PER_OWNER = 3;
+/** Jobs waiting to start across everyone. */
+const MAX_QUEUED_JOBS = 50;
+/** Longest source accepted (the tool promises up to 30 minutes). */
+const MAX_SOURCE_DURATION_SEC = 30 * 60;
+const PROBE_TIMEOUT_MS = 20_000;
+const GENERIC_JOB_ERROR = "Vocal separation failed. Please try again.";
+const CANCELED_JOB_ERROR = "Canceled.";
+/** Rough GPU seconds per second of audio, per-job overhead and cold start, for queue estimates. */
+const EST_SEC_PER_AUDIO_SEC = 0.3;
+const EST_JOB_OVERHEAD_SEC = 8;
+const EST_COLD_START_SEC = 120;
+
+const VOCAL_STEM_MODES: readonly VocalStemOutputMode[] = ["both", "vocals", "instrumental"];
+const VOCAL_SAMPLE_RATES: readonly VocalSampleRate[] = [44100, 48000, 24000];
+const VOCAL_CHANNEL_MODES: readonly VocalChannelMode[] = ["stereo", "mono"];
+const VOCAL_FORMATS: readonly VocalOutputFormat[] = ["mp3", "wav"];
+const VOCAL_BITRATES: readonly VocalBitrate[] = [192, 256, 320];
+
+class JobCanceledError extends Error {
+  constructor() {
+    super(CANCELED_JOB_ERROR);
+    this.name = "JobCanceledError";
+  }
+}
+
+/** Picks a known value, uses the fallback when the field is missing, and rejects anything else. */
+function pickEnum<T extends string | number>(value: unknown, allowed: readonly T[], fallback: T, field: string): T {
+  if (value === undefined || value === null || value === "") return fallback;
+  const candidate =
+    typeof value === "string" && typeof allowed[0] === "number" && value.trim() !== "" ? Number(value) : value;
+  if ((allowed as readonly unknown[]).includes(candidate)) return candidate as T;
+  throw badRequest(`Unknown ${field} setting.`, "BAD_SETTING", { field });
+}
+
+function pickBoolean(value: unknown, fallback: boolean, field: string): boolean {
+  if (value === undefined || value === null || value === "") return fallback;
+  if (typeof value === "boolean") return value;
+  if (value === "true" || value === "1" || value === 1) return true;
+  if (value === "false" || value === "0" || value === 0) return false;
+  throw badRequest(`Unknown ${field} setting.`, "BAD_SETTING", { field });
+}
+
+/** Message safe to keep on a job: ClientError text as is, anything else becomes the generic line. */
+function publicJobError(err: unknown): string {
+  if (err instanceof JobCanceledError) return CANCELED_JOB_ERROR;
+  if (isClientError(err)) return err.message;
+  return GENERIC_JOB_ERROR;
+}
+
+/** Older saved errors could hold hosts, paths or upstream text; show those as the generic line. */
+function sanitizeStoredJobError(text: string | null | undefined): string | null {
+  if (!text) return text ?? null;
+  return /https?:|\/\/|\b[\w-]+\.(ai|com|dev|net|io|fun|cn)\b|[A-Za-z]:\\|\/(tmp|app|usr|home|var)\/|ffmpeg|stderr|HTTP \d{3}|GPU Studio/i.test(
+    text,
+  )
+    ? GENERIC_JOB_ERROR
+    : text;
+}
+
+/** Content type for the stored source copy, from what the probe found (never from the client). */
+function sourceMimeFromProbe(probe: ProbeResult): string {
+  switch (probe.demuxer) {
+    case "mp3":
+      return "audio/mpeg";
+    case "wav":
+      return "audio/wav";
+    case "flac":
+      return "audio/flac";
+    case "ogg":
+      return "audio/ogg";
+    case "aac":
+      return "audio/aac";
+    case "mov":
+      return probe.hasVideo ? "video/mp4" : "audio/mp4";
+    case "matroska":
+      return probe.hasVideo ? "video/webm" : "audio/webm";
+    default:
+      return "application/octet-stream";
+  }
+}
+
+/** Decode time limit, scaled to the track length. */
+function decodeTimeoutMs(durationSec: number): number {
+  return Math.round(Math.min(15 * 60_000, 120_000 + Math.max(0, durationSec) * 100));
+}
+
+/** Uploads having their real length measured at once: one per owner, three in all (each is a full decode). */
+const measuring = new ConcurrencyLimiter(1, 3);
+
+/** Largest file the GPU studio is sent in one request (its gateway takes 32 MB with the form around it). */
+const FAST_PATH_MAX_BYTES = 22 * 1024 * 1024;
+
+/**
+ * The upload's first audio track alone, copied (not re-encoded) into a new Matroska file with no metadata,
+ * for the GPU studio. The studio's ffmpeg guesses formats and has no time limit, so it never gets the upload
+ * itself: only packets of the track whose decoded length was measured at enqueue.
+ */
+async function remuxAudioForStudio(source: Buffer, demuxer: string | undefined, durationSec: number): Promise<Buffer> {
+  if (!demuxer) throw new Error("The source's demuxer is not known.");
+  const workDir = await fsp.mkdtemp(path.join(os.tmpdir(), "frebies-vocal-mux-"));
+  const inPath = path.join(workDir, "input.bin");
+  const outPath = path.join(workDir, "audio.mka");
+  try {
+    await fsp.writeFile(inPath, source);
+    await runMediaTool(
+      "ffmpeg",
+      [
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        ...safeInputArgs(inPath, { demuxer }),
+        "-map",
+        "0:a:0",
+        "-vn",
+        "-sn",
+        "-dn",
+        "-c:a",
+        "copy",
+        "-map_metadata",
+        "-1",
+        "-map_chapters",
+        "-1",
+        "-t",
+        String(Math.ceil(durationSec) + 1),
+        "-fs",
+        String(source.length + 1024 * 1024),
+        "-f",
+        "matroska",
+        outPath,
+      ],
+      { timeoutMs: 60_000 },
+    );
+    return await fsp.readFile(outPath);
+  } finally {
+    await fsp.rm(workDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/** A job as the worker sends it: the snapshot, plus its credits while this process knows them. */
+export type VocalJobView = VocalJobSnapshot & { credits?: JobCredits };
+
+/** Optional hooks of one vocal job's creation (new jobs and retries). */
+export type VocalJobHooks = {
+  /**
+   * Called with the decoded length (seconds) once it is measured, before anything is stored or queued, and
+   * awaited: it returns the run's credits (the worker reserves them here); throw to refuse the job. Also
+   * called with `refused: true` and the 30-minute limit for a file that plays longer than its header said,
+   * just before that file is refused (the decode it cost counts toward the daily allowance, nothing is held).
+   */
+  onMeasured?: (
+    durationSec: number,
+    info: { jobId: string; refused?: boolean },
+  ) => Promise<JobCharge | null | void> | JobCharge | null | void;
+};
 
 export type CreateVocalJobInput = {
   ownerId: string;
@@ -68,6 +243,8 @@ type NormalizedVocalInput = {
   ownerId: string;
   sourceFileName: string;
   sourceMimeType: string;
+  /** Demuxer the probe picked at enqueue; ffmpeg reads the source only through it. */
+  sourceDemuxer?: string;
   engineModel: VocalEngineModel;
   stems: VocalStemOutputMode;
   sampleRate: VocalSampleRate;
@@ -105,6 +282,17 @@ type InternalVocalJob = {
   instrumentalByteLength: number | null;
   instrumentalPeaks: number[];
   error: string | null;
+  /** When the job left the queue. */
+  startedAt?: number | null;
+  /** Set when the audio was sent to the GPU studio: from then on, stopping the job no longer gives its credits back. */
+  workBegan?: boolean;
+  /** Set when the owner deletes the job while it runs; it stops at its next checkpoint. */
+  cancelRequested?: boolean;
+  /**
+   * The run's credits: captured when it is done, released when it fails or is deleted before its work began,
+   * captured when it is deleted after that (settleStoppedRun). Never saved to disk.
+   */
+  charge?: JobCharge | null;
 };
 
 type VocalStoredMeta = {
@@ -177,6 +365,7 @@ async function decodeToWorkingWav(
   sourceBuffer: Buffer,
   sampleRate: VocalSampleRate,
   channelMode: VocalChannelMode,
+  source: { demuxer?: string; durationSec: number },
 ): Promise<Buffer> {
   const ffmpeg = resolveFfmpegPath();
   if (!ffmpeg) {
@@ -187,15 +376,24 @@ async function decodeToWorkingWav(
   const outPath = path.join(workDir, "decoded.wav");
   try {
     await fsp.writeFile(inPath, sourceBuffer);
-    await execFileAsync(
-      ffmpeg,
+    // The upload is read only through the demuxer the probe allowed (probed again if not known).
+    const probe = source.demuxer
+      ? { demuxer: source.demuxer }
+      : await probeMediaFile(inPath, {
+          kinds: ["audio", "video"],
+          maxDurationSec: MAX_SOURCE_DURATION_SEC,
+          timeoutMs: PROBE_TIMEOUT_MS,
+        });
+    await runMediaTool(
+      "ffmpeg",
       [
         "-y",
         "-hide_banner",
         "-loglevel",
         "error",
-        "-i",
-        inPath,
+        ...safeInputArgs(inPath, probe),
+        "-map",
+        "0:a:0",
         "-vn",
         "-acodec",
         "pcm_s16le",
@@ -203,9 +401,16 @@ async function decodeToWorkingWav(
         String(sampleRate),
         "-ac",
         channelMode === "mono" ? "1" : "2",
+        // Cut by sample count, not by the file's own timestamps; -fs stops it at the same length anyway.
+        "-af",
+        "asetpts=N/SR/TB",
+        "-t",
+        String(MAX_SOURCE_DURATION_SEC),
+        "-fs",
+        String(MAX_SOURCE_DURATION_SEC * sampleRate * (channelMode === "mono" ? 2 : 4) + 1024 * 1024),
         outPath,
       ],
-      { timeout: 120_000 },
+      { timeoutMs: decodeTimeoutMs(source.durationSec) },
     );
     return await fsp.readFile(outPath);
   } finally {
@@ -239,15 +444,14 @@ async function applyHighpassAndEncode(
     const hpOut = path.join(hpWorkDir, "hp.wav");
     try {
       await fsp.writeFile(hpIn, buildWav(processedPcm, sampleRate, numChannels, 16, 1));
-      await execFileAsync(
-        ffmpeg,
+      await runMediaTool(
+        "ffmpeg",
         [
           "-y",
           "-hide_banner",
           "-loglevel",
           "error",
-          "-i",
-          hpIn,
+          ...safeInputArgs(hpIn, { demuxer: "wav" }),
           "-af",
           `highpass=f=${options.highpassHz}`,
           "-acodec",
@@ -258,7 +462,7 @@ async function applyHighpassAndEncode(
           String(numChannels),
           hpOut,
         ],
-        { timeout: 90_000 },
+        { timeoutMs: 90_000 },
       );
       const hpWav = await fsp.readFile(hpOut);
       processedPcm = parseWav(hpWav).pcmData;
@@ -287,7 +491,7 @@ async function applyHighpassAndEncode(
   const encOut = path.join(encWorkDir, `out.${options.format}`);
   try {
     await fsp.writeFile(encIn, wavBuffer);
-    const args: string[] = ["-y", "-hide_banner", "-loglevel", "error", "-i", encIn];
+    const args: string[] = ["-y", "-hide_banner", "-loglevel", "error", ...safeInputArgs(encIn, { demuxer: "wav" })];
     if (options.metadata) {
       args.push("-metadata", `title=${options.title}`, "-metadata", "artist=frebies Vocal Studio");
     } else {
@@ -298,7 +502,7 @@ async function applyHighpassAndEncode(
     } else {
       args.push("-c:a", "pcm_s16le", encOut);
     }
-    await execFileAsync(ffmpeg, args, { timeout: 120_000 });
+    await runMediaTool("ffmpeg", args, { timeoutMs: 120_000 });
     const outBuf = await fsp.readFile(encOut);
     return {
       buffer: outBuf,
@@ -317,6 +521,10 @@ class VocalManagerCore {
   private readonly jobs = new Map<string, InternalVocalJob>();
   private readonly pendingQueue: string[] = [];
   private readonly pendingSourceUploads = new Map<string, Promise<unknown>>();
+  /** Jobs deleted while running: hidden from the owner, kept here until they stop. */
+  private readonly canceling = new Map<string, InternalVocalJob>();
+  private readonly reservedByOwner = new Map<string, number>();
+  private reservedTotal = 0;
   private activeJobs = 0;
   private readonly maxConcurrent = 1;
   private initialized = false;
@@ -348,11 +556,16 @@ class VocalManagerCore {
             await fsp.unlink(full).catch(() => {});
             continue;
           }
+          if (parsed.cancelRequested) {
+            await fsp.unlink(full).catch(() => {});
+            continue;
+          }
           if (parsed.status !== "completed" && parsed.status !== "failed") {
             parsed.status = "failed";
             parsed.error = "Interrupted by worker restart. Click Retry to separate again.";
             parsed.stageLabel = "Interrupted";
           }
+          parsed.error = sanitizeStoredJobError(parsed.error);
           this.jobs.set(parsed.id, parsed);
         } catch {
           await fsp.unlink(full).catch(() => {});
@@ -436,58 +649,183 @@ class VocalManagerCore {
     const serializable: InternalVocalJob = {
       ...job,
       tempSourceAudioPath: null,
+      charge: undefined,
     };
     await fsp
       .writeFile(path.join(this.cacheRoot, "jobs", `${job.id}.json`), JSON.stringify(serializable))
       .catch(() => {});
   }
 
-  public async enqueueJob(rawInput: CreateVocalJobInput): Promise<VocalJobSnapshot> {
+  private isActiveJob(job: InternalVocalJob): boolean {
+    return job.status !== "completed" && job.status !== "failed";
+  }
+
+  /**
+   * Caps: at most MAX_ACTIVE_JOBS_PER_OWNER active (queued or running) jobs per owner and
+   * MAX_QUEUED_JOBS waiting jobs overall. Jobs being created right now count through their reserved slot.
+   */
+  private assertCapacity(ownerId: string): void {
+    let ownerActive = this.reservedByOwner.get(ownerId) ?? 0;
+    let waiting = this.reservedTotal;
+    for (const job of [...this.jobs.values(), ...this.canceling.values()]) {
+      if (!this.isActiveJob(job)) continue;
+      if (job.ownerId === ownerId) ownerActive += 1;
+      if (job.status === "queued" && !job.startedAt) waiting += 1;
+    }
+    if (ownerActive >= MAX_ACTIVE_JOBS_PER_OWNER) {
+      throw rateLimited(
+        `You can have ${MAX_ACTIVE_JOBS_PER_OWNER} separations going at once. Wait for one to finish.`,
+        30,
+        "TOO_MANY_ACTIVE_JOBS",
+      );
+    }
+    if (waiting >= MAX_QUEUED_JOBS) {
+      throw rateLimited("The vocal remover is busy right now. Please try again in a few minutes.", 60, "QUEUE_FULL");
+    }
+  }
+
+  /** Holds a slot (synchronously, right after assertCapacity) until the new job is in the queue. */
+  private reserveSlot(ownerId: string): () => void {
+    this.reservedByOwner.set(ownerId, (this.reservedByOwner.get(ownerId) ?? 0) + 1);
+    this.reservedTotal += 1;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const left = (this.reservedByOwner.get(ownerId) ?? 1) - 1;
+      if (left > 0) this.reservedByOwner.set(ownerId, left);
+      else this.reservedByOwner.delete(ownerId);
+      this.reservedTotal = Math.max(0, this.reservedTotal - 1);
+    };
+  }
+
+  /** The one place vocal jobs are created (new jobs and retries). */
+  public async enqueueJob(rawInput: CreateVocalJobInput, hooks?: VocalJobHooks): Promise<VocalJobView> {
     await this.ensureInitialized();
+    this.assertCapacity(rawInput.ownerId);
+    const releaseSlot = this.reserveSlot(rawInput.ownerId);
+    try {
+      return await this.createJob(rawInput, hooks);
+    } finally {
+      releaseSlot();
+    }
+  }
+
+  private async createJob(rawInput: CreateVocalJobInput, hooks?: VocalJobHooks): Promise<VocalJobView> {
     const id = `voc_${crypto.randomBytes(6).toString("hex")}`;
     const now = Date.now();
     const ttlMs = DEFAULT_GENERATION_TTL_MS;
 
-    const engineModel: VocalEngineModel = VOCAL_ENGINE_MODELS.some((m) => m.id === rawInput.engineModel)
-      ? (rawInput.engineModel as VocalEngineModel)
-      : DEFAULT_VOCAL_SETTINGS.engineModel;
-    const stems: VocalStemOutputMode =
-      rawInput.stems === "vocals" || rawInput.stems === "instrumental" || rawInput.stems === "both"
-        ? rawInput.stems
-        : DEFAULT_VOCAL_SETTINGS.stems;
-    const sampleRate: VocalSampleRate =
-      rawInput.sampleRate === 24000 || rawInput.sampleRate === 48000 || rawInput.sampleRate === 44100
-        ? rawInput.sampleRate
-        : DEFAULT_VOCAL_SETTINGS.sampleRate;
-    const channelMode: VocalChannelMode =
-      rawInput.channelMode === "mono" || rawInput.channelMode === "stereo"
-        ? rawInput.channelMode
-        : DEFAULT_VOCAL_SETTINGS.channelMode;
-    const format: VocalOutputFormat = rawInput.format === "wav" ? "wav" : DEFAULT_VOCAL_SETTINGS.format;
-    const bitrate: VocalBitrate =
-      rawInput.bitrate === 192 || rawInput.bitrate === 256 || rawInput.bitrate === 320
-        ? rawInput.bitrate
-        : DEFAULT_VOCAL_SETTINGS.bitrate;
+    // Every enum setting is checked: a missing one takes its default, an unknown one is rejected.
+    const engineModel = pickEnum(
+      rawInput.engineModel,
+      VOCAL_ENGINE_MODELS.map((m) => m.id),
+      DEFAULT_VOCAL_SETTINGS.engineModel,
+      "model",
+    );
+    const stems = pickEnum(rawInput.stems, VOCAL_STEM_MODES, DEFAULT_VOCAL_SETTINGS.stems, "stems");
+    const sampleRate = pickEnum(rawInput.sampleRate, VOCAL_SAMPLE_RATES, DEFAULT_VOCAL_SETTINGS.sampleRate, "sample rate");
+    const channelMode = pickEnum(rawInput.channelMode, VOCAL_CHANNEL_MODES, DEFAULT_VOCAL_SETTINGS.channelMode, "channels");
+    const format = pickEnum(rawInput.format, VOCAL_FORMATS, DEFAULT_VOCAL_SETTINGS.format, "format");
+    const bitrate = pickEnum(rawInput.bitrate, VOCAL_BITRATES, DEFAULT_VOCAL_SETTINGS.bitrate, "bitrate");
+    // The yes/no settings too, before anything is measured or reserved.
+    const debleed = pickBoolean(rawInput.debleed, DEFAULT_VOCAL_SETTINGS.debleed, "de-bleed");
+    const normalize = pickBoolean(rawInput.normalize, DEFAULT_VOCAL_SETTINGS.normalize, "normalize");
+    const keepBacking = pickBoolean(rawInput.keepBacking, DEFAULT_VOCAL_SETTINGS.keepBacking, "backing vocals");
+    const metadata = pickBoolean(rawInput.metadata, DEFAULT_VOCAL_SETTINGS.metadata, "metadata");
+
+    if (rawInput.audioBuffer.length === 0) {
+      throw badRequest("The audio file is empty.");
+    }
+
+    const sourceFileName = String(rawInput.sourceFileName ?? "").trim().slice(0, 140) || "audio-track.mp3";
+
+    // Probe before queueing: only plain audio or video files with sound, at most 30 minutes long.
+    // The measured length is stored on the job before it is queued.
+    await fsp.mkdir(path.join(this.cacheRoot, "tmp"), { recursive: true });
+    const tempSourceAudioPath = path.join(this.cacheRoot, "tmp", `${id}.bin`);
+    await fsp.writeFile(tempSourceAudioPath, rawInput.audioBuffer);
+    let probe: ProbeResult;
+    try {
+      probe = await probeMediaFile(tempSourceAudioPath, {
+        kinds: ["audio", "video"],
+        maxDurationSec: MAX_SOURCE_DURATION_SEC,
+        timeoutMs: PROBE_TIMEOUT_MS,
+      });
+      if (!probe.hasAudio) {
+        throw unsupportedMedia("This file has no audio track.");
+      }
+    } catch (err) {
+      await fsp.unlink(tempSourceAudioPath).catch(() => {});
+      if (isClientError(err)) throw err;
+      console.warn("[vocal] source probe failed:", err instanceof Error ? err.message : err);
+      throw unsupportedMedia("We couldn't read this file. Try an MP3, WAV or M4A.");
+    }
+
+    // The header's length can be a lie, so the samples that really decode are counted as well (the decode
+    // stops just past the limit). That count is the job's length.
+    const releaseMeasure = measuring.tryAcquire(rawInput.ownerId);
+    if (!releaseMeasure) {
+      await fsp.unlink(tempSourceAudioPath).catch(() => {});
+      if (measuring.inUse(rawInput.ownerId) > 0) {
+        throw rateLimited("Your last upload is still being checked. Try again in a moment.", 10);
+      }
+      throw new ClientError(503, "BUSY", "The vocal remover is busy right now. Try again in a minute.", {
+        retryAfterSec: 15,
+      });
+    }
+    let decodedSec: number;
+    try {
+      decodedSec = await measureDecodedAudioSec(tempSourceAudioPath, probe, { maxSec: MAX_SOURCE_DURATION_SEC });
+    } catch (err) {
+      await fsp.unlink(tempSourceAudioPath).catch(() => {});
+      if (isClientError(err)) throw err;
+      console.warn("[vocal] source decode failed:", err instanceof Error ? err.message : err);
+      throw unsupportedMedia("We couldn't read this file. Try an MP3, WAV or M4A.");
+    } finally {
+      releaseMeasure();
+    }
+    if (decodedSec > MAX_SOURCE_DURATION_SEC) {
+      await fsp.unlink(tempSourceAudioPath).catch(() => {});
+      // It plays longer than its header said: measuring it cost a full decode, so it counts (no credits).
+      try {
+        await hooks?.onMeasured?.(MAX_SOURCE_DURATION_SEC, { jobId: id, refused: true });
+      } catch {
+        // Over the allowance already; refused either way.
+      }
+      console.warn(`[vocal] ${rawInput.ownerId}: header said ${probe.durationSec.toFixed(1)} s, audio plays longer than the limit`);
+      throw tooLarge("This file is longer than 30 minutes.", { maxDurationSec: MAX_SOURCE_DURATION_SEC });
+    }
+    if (!(decodedSec >= 0.1)) {
+      await fsp.unlink(tempSourceAudioPath).catch(() => {});
+      throw unsupportedMedia("No audio could be decoded from this file.");
+    }
+    const durationSec = Math.max(0.1, Math.round(decodedSec * 10) / 10);
+    // The run's credits are reserved here: after the decoded length is known, before anything is stored or queued.
+    let charge: JobCharge | null = null;
+    try {
+      charge = (await hooks?.onMeasured?.(durationSec, { jobId: id })) ?? null;
+    } catch (err) {
+      await fsp.unlink(tempSourceAudioPath).catch(() => {});
+      throw err;
+    }
 
     const normalized: NormalizedVocalInput = {
       ownerId: rawInput.ownerId,
-      sourceFileName: rawInput.sourceFileName || "audio-track.mp3",
-      sourceMimeType: rawInput.sourceMimeType || "audio/mpeg",
+      sourceFileName,
+      sourceMimeType: sourceMimeFromProbe(probe),
+      sourceDemuxer: probe.demuxer,
       engineModel,
       stems,
       sampleRate,
       channelMode,
-      debleed: rawInput.debleed ?? DEFAULT_VOCAL_SETTINGS.debleed,
-      normalize: rawInput.normalize ?? DEFAULT_VOCAL_SETTINGS.normalize,
-      keepBacking: rawInput.keepBacking ?? DEFAULT_VOCAL_SETTINGS.keepBacking,
+      debleed,
+      normalize,
+      keepBacking,
       format,
       bitrate,
-      metadata: rawInput.metadata ?? DEFAULT_VOCAL_SETTINGS.metadata,
+      metadata,
     };
-
-    await fsp.mkdir(path.join(this.cacheRoot, "tmp"), { recursive: true });
-    const tempSourceAudioPath = path.join(this.cacheRoot, "tmp", `${id}.bin`);
-    await fsp.writeFile(tempSourceAudioPath, rawInput.audioBuffer);
 
     const sourceGenId = `${id}_src`;
     const sourceUploadPromise = this.store
@@ -503,7 +841,10 @@ class VocalManagerCore {
         ttlMs,
         meta: { parentVocalJobId: id },
       })
-      .catch(() => null);
+      .catch((err) => {
+        console.warn(`[vocal] job ${id}: source copy not stored:`, err instanceof Error ? err.message : err);
+        return null;
+      });
     this.pendingSourceUploads.set(id, sourceUploadPromise);
 
     const job: InternalVocalJob = {
@@ -522,7 +863,7 @@ class VocalManagerCore {
       sourceGenId,
       vocalsGenId: stems === "instrumental" ? null : id,
       instrumentalGenId: stems === "both" ? `${id}_inst` : stems === "instrumental" ? id : null,
-      durationSec: 0,
+      durationSec,
       chunkCount: 1,
       vocalsFileName:
         stems === "instrumental" ? null : buildStemFileName(normalized.sourceFileName, "vocals", format),
@@ -533,6 +874,9 @@ class VocalManagerCore {
       instrumentalByteLength: null,
       instrumentalPeaks: [],
       error: null,
+      startedAt: null,
+      cancelRequested: false,
+      charge,
     };
 
     this.jobs.set(id, job);
@@ -571,7 +915,20 @@ class VocalManagerCore {
     }
   }
 
+  private throwIfCanceled(job: InternalVocalJob): void {
+    if (job.cancelRequested) throw new JobCanceledError();
+  }
+
+  /** The ids a job's stems are stored under (the vocals under the job's own id, the instrumental under `_inst`). */
+  private outputIdsOf(job: InternalVocalJob): string[] {
+    return Array.from(new Set([job.id, job.vocalsGenId, job.instrumentalGenId].filter((x): x is string => Boolean(x))));
+  }
+
   private async executeJob(job: InternalVocalJob): Promise<void> {
+    // Started from here on (set before the first await, so a delete from now on cancels instead).
+    job.startedAt = Date.now();
+    /** The stems are being (or were) stored: removed again if the job does not complete. */
+    let saving = false;
     try {
       let sourceBuffer: Buffer | null = null;
       if (job.tempSourceAudioPath) {
@@ -584,6 +941,7 @@ class VocalManagerCore {
       if (!sourceBuffer) {
         throw new Error("Original audio file could not be loaded.");
       }
+      this.throwIfCanceled(job);
 
       const modelMeta = getVocalEngineMeta(job.input.engineModel);
       const returnVocals = job.input.stems !== "instrumental";
@@ -598,8 +956,10 @@ class VocalManagerCore {
       job.stageLabel = `Getting ${modelMeta.shortLabel} ready...`;
 
       const gpuSnap = await ensureGpuStudioReady(240_000, { requireProUpscaler: false });
+      this.throwIfCanceled(job);
       if (gpuSnap.state !== "ready") {
-        throw new Error(gpuSnap.lastError || "GPU Vocal Separation Studio did not become ready in time.");
+        console.warn(`[vocal] job ${job.id}: GPU studio not ready: ${gpuSnap.lastError ?? gpuSnap.state}`);
+        throw unavailable("The vocal remover did not start in time. Please try again in a few minutes.");
       }
 
       // Fast single-pass path: send compressed source directly via multipart to /separate/upload
@@ -611,7 +971,19 @@ class VocalManagerCore {
 
       const wantDirectMp3 = job.input.format === "mp3";
       const remoteFormat = wantDirectMp3 ? "mp3" : "flac";
-      const canTryFastSinglePass = sourceBuffer.length <= 22 * 1024 * 1024;
+      // The studio gets a clean copy of the measured audio track, never the upload; if that copy can't be
+      // made, the job takes the chunked path below (decoded here, with the same length cap).
+      const studioUpload =
+        sourceBuffer.length <= FAST_PATH_MAX_BYTES
+          ? await remuxAudioForStudio(sourceBuffer, job.input.sourceDemuxer, job.durationSec).catch((err) => {
+              console.warn(
+                `[vocal] job ${job.id}: no clean copy for the fast path, using chunks:`,
+                err instanceof Error ? err.message.slice(0, 300) : err,
+              );
+              return null;
+            })
+          : null;
+      const canTryFastSinglePass = Boolean(studioUpload && studioUpload.length <= FAST_PATH_MAX_BYTES);
       let directVocalsTarget: Awaited<ReturnType<typeof this.store.prepareDirectUploadTarget>> = null;
       let directInstTarget: Awaited<ReturnType<typeof this.store.prepareDirectUploadTarget>> = null;
       let directVocalsByteLength = 0;
@@ -653,17 +1025,14 @@ class VocalManagerCore {
 
           const fastRes = await withGpuStudioLock(
             async () => {
+              // Deleted while waiting for the GPU: give the slot straight back.
+              this.throwIfCanceled(job);
+              job.workBegan = true;
               const controller = new AbortController();
               const timer = setTimeout(() => controller.abort(), 300_000);
               try {
                 const form = new FormData();
-                form.append(
-                  "file",
-                  new Blob([new Uint8Array(sourceBuffer!)], {
-                    type: job.input.sourceMimeType || "audio/mpeg",
-                  }),
-                  job.input.sourceFileName || "audio.mp3",
-                );
+                form.append("file", new Blob([new Uint8Array(studioUpload!)], { type: "audio/x-matroska" }), "audio.mka");
                 form.append("model", job.input.engineModel);
                 form.append("sample_rate", String(job.input.sampleRate));
                 form.append("mono", job.input.channelMode === "mono" ? "true" : "false");
@@ -677,8 +1046,13 @@ class VocalManagerCore {
                 form.append("compute_peaks", "true");
                 form.append("title_base", titleBase);
                 form.append("metadata", job.input.metadata ? "true" : "false");
-                if (directVocalsTarget?.putUrl) form.append("vocals_put_url", directVocalsTarget.putUrl);
-                if (directInstTarget?.putUrl) form.append("instrumental_put_url", directInstTarget.putUrl);
+                // The studio only ever gets upload URLs on our own bucket.
+                if (directVocalsTarget?.putUrl && isOwnStorageUrl(directVocalsTarget.putUrl)) {
+                  form.append("vocals_put_url", directVocalsTarget.putUrl);
+                }
+                if (directInstTarget?.putUrl && isOwnStorageUrl(directInstTarget.putUrl)) {
+                  form.append("instrumental_put_url", directInstTarget.putUrl);
+                }
 
                 const res = await fetch(`${baseUrl}/separate/upload`, {
                   method: "POST",
@@ -714,7 +1088,8 @@ class VocalManagerCore {
             const hasV = !returnVocals || Boolean(payload.vocals_uploaded_direct && payload.vocals_byte_length) || Boolean(payload.vocals_base64);
             const hasI = !returnInstrumental || Boolean(payload.instrumental_uploaded_direct && payload.instrumental_byte_length) || Boolean(payload.instrumental_base64);
             if (hasV && hasI) {
-              if (typeof payload.duration_sec === "number" && payload.duration_sec > 0) {
+              // durationSec stays the length measured at enqueue; the studio's figure is only a fallback.
+              if (!(job.durationSec > 0) && typeof payload.duration_sec === "number" && payload.duration_sec > 0) {
                 job.durationSec = Math.round(payload.duration_sec * 10) / 10;
               }
               job.chunkCount = 1;
@@ -776,26 +1151,30 @@ class VocalManagerCore {
               usedFastSinglePass = true;
             }
           }
-        } catch {
+        } catch (err) {
+          if (err instanceof JobCanceledError) throw err;
           // Fall back cleanly to chunked WAV path below (e.g. if single response exceeded 32 MB gateway limit)
+          console.warn(`[vocal] job ${job.id}: fast path failed, using chunks:`, err instanceof Error ? err.message : err);
           usedFastSinglePass = false;
         }
       }
+      this.throwIfCanceled(job);
 
       if (!usedFastSinglePass) {
         job.status = "extracting";
         job.progress = 18;
         job.stageLabel = `Decoding ${job.input.sampleRate / 1000} kHz ${job.input.channelMode} audio...`;
 
-        const workingWav = await decodeToWorkingWav(
-          sourceBuffer,
-          job.input.sampleRate,
-          job.input.channelMode,
-        );
+        const workingWav = await decodeToWorkingWav(sourceBuffer, job.input.sampleRate, job.input.channelMode, {
+          demuxer: job.input.sourceDemuxer,
+          durationSec: job.durationSec,
+        });
+        this.throwIfCanceled(job);
         const parsed = parseWav(workingWav);
         const bytesPerSec = parsed.sampleRate * parsed.numChannels * 2;
         const durationSec = bytesPerSec > 0 ? parsed.pcmData.length / bytesPerSec : 0;
-        job.durationSec = Math.round(durationSec * 10) / 10;
+        // durationSec stays the length measured at enqueue; the decoded length is only a fallback.
+        if (!(job.durationSec > 0)) job.durationSec = Math.round(durationSec * 10) / 10;
 
         // Cap each WAV chunk so request AND dual-stem JSON payloads stay safely under
         // ModelScope API gateway's 32 MB (33,554,432 byte) body limit even at 48 kHz Stereo.
@@ -837,8 +1216,11 @@ class VocalManagerCore {
             1,
           );
 
+          this.throwIfCanceled(job);
           const sepResult = await withGpuStudioLock(
             async () => {
+              this.throwIfCanceled(job);
+              job.workBegan = true;
               const controller = new AbortController();
               const timer = setTimeout(() => controller.abort(), 300_000);
               try {
@@ -871,7 +1253,7 @@ class VocalManagerCore {
           const rawText = sepResult.text;
 
           if (httpStatus < 200 || httpStatus >= 300) {
-            throw new Error(`GPU Studio /separate HTTP ${httpStatus}: ${rawText.slice(0, 220)}`);
+            throw this.gpuFailure(job, httpStatus, rawText);
           }
 
           const payload = JSON.parse(rawText) as {
@@ -937,6 +1319,12 @@ class VocalManagerCore {
         await pendingSrc;
         this.pendingSourceUploads.delete(job.id);
       }
+      this.throwIfCanceled(job);
+
+      // Neither stem is served until the job is done and charged: the first one saved can't be fetched while
+      // the second is still saving, and a delete or a failure from here on leaves nothing downloadable.
+      this.store.withhold(this.outputIdsOf(job));
+      saving = true;
 
       const completedAt = Date.now();
       const stageLabel = `Ready (${modelMeta.shortLabel} · ${job.input.sampleRate / 1000} kHz ${job.input.format.toUpperCase()})`;
@@ -1040,6 +1428,9 @@ class VocalManagerCore {
           : Promise.resolve(null),
       ]);
 
+      // Deleted while saving: the results go too (finishCanceledJob removes the stored files).
+      this.throwIfCanceled(job);
+
       job.storageProvider = storedPrimary.record.storageProvider;
       job.expiresAt = storedPrimary.record.expiresAt;
       job.ttlMs = storedPrimary.record.ttlMs;
@@ -1047,25 +1438,82 @@ class VocalManagerCore {
       job.progress = 100;
       job.completedAt = completedAt;
       job.stageLabel = stageLabel;
-      await this.persistJobState(job);
+      // Served from now on, and kept across a restart from here (the stored records are no longer pending)...
+      await this.store.reveal(this.outputIdsOf(job));
+      // ...then the credits are kept (a capture the ledger no longer takes is logged; the stems are delivered anyway).
+      void job.charge?.capture();
+      // A delete that came in meanwhile already removed the job and its state: it is not written back.
+      if (this.jobs.get(job.id) === job) await this.persistJobState(job);
     } catch (err) {
+      const canceled = err instanceof JobCanceledError || Boolean(job.cancelRequested);
+      if (!canceled) {
+        // Full detail (hosts, upstream replies, ffmpeg output) stays in the logs only.
+        console.error(`[vocal] job ${job.id} failed:`, err instanceof Error ? err.message : err);
+      }
       job.status = "failed";
-      job.error = err instanceof Error ? err.message : "Vocal separation failed.";
-      job.stageLabel = "Failed";
+      job.error = canceled ? CANCELED_JOB_ERROR : publicJobError(err);
+      job.stageLabel = canceled ? "Canceled" : "Failed";
       job.completedAt = Date.now();
-      await this.persistJobState(job);
+      if (canceled) {
+        // Deleted by its owner: charged once the audio was sent to the GPU, else everything goes back.
+        settleStoppedRun(job.charge, { workBegan: Boolean(job.workBegan) });
+      } else {
+        // Failed: every credit goes back, and no stem of it is kept (one may have been saved already).
+        void job.charge?.release("failed");
+        if (saving) {
+          for (const id of this.outputIdsOf(job)) await this.store.deleteGeneration(id, job.ownerId).catch(() => {});
+        }
+        await this.persistJobState(job);
+      }
     } finally {
       if (job.tempSourceAudioPath) {
         await fsp.unlink(job.tempSourceAudioPath).catch(() => {});
         job.tempSourceAudioPath = null;
       }
+      if (job.cancelRequested) {
+        await this.finishCanceledJob(job);
+      }
     }
   }
 
-  public async retryJob(id: string, ownerId: string): Promise<VocalJobSnapshot | null> {
+  /** Error for a failed studio call: plain text for the user, the studio's reply only in the logs. */
+  private gpuFailure(job: InternalVocalJob, status: number, detail: string): Error {
+    console.warn(
+      `[vocal] job ${job.id}: studio call failed (HTTP ${status || "none"}): ${String(detail || "").slice(0, 300)}`,
+    );
+    if (status === 400 || status === 413 || status === 415 || status === 422) {
+      return new ClientError(422, "MEDIA_REJECTED", "The vocal remover could not read this audio. Try an MP3 or WAV.");
+    }
+    return new Error(`studio call failed (HTTP ${status || "none"})`);
+  }
+
+  /**
+   * Cleans up after a job that was deleted while running: any saved stems first, then its source copy and its
+   * state. deleteJob withheld all of them already, so none is served while this runs.
+   */
+  private async finishCanceledJob(job: InternalVocalJob): Promise<void> {
+    const outputs = this.outputIdsOf(job);
+    this.store.withhold([...outputs, job.sourceGenId]);
+    for (const id of outputs) await this.store.deleteGeneration(id, job.ownerId).catch(() => {});
+    const pendingSrc = this.pendingSourceUploads.get(job.id);
+    if (pendingSrc) {
+      await pendingSrc.catch(() => null);
+      this.pendingSourceUploads.delete(job.id);
+    }
+    if (job.sourceGenId) {
+      await this.store.deleteGeneration(job.sourceGenId, job.ownerId).catch(() => {});
+    }
+    await fsp.unlink(path.join(this.cacheRoot, "jobs", `${job.id}.json`)).catch(() => {});
+    this.canceling.delete(job.id);
+  }
+
+  /** Retry makes a new job (new id, new hold) through enqueueJob, so it passes every check a new upload does. */
+  public async retryJob(id: string, ownerId: string, hooks?: VocalJobHooks): Promise<VocalJobView | null> {
     await this.ensureInitialized();
     const existing = this.jobs.get(id);
     if (!existing || existing.ownerId !== ownerId || !existing.sourceGenId) return null;
+    // Cheap cap check before downloading the source; enqueueJob checks again and holds the slot.
+    this.assertCapacity(ownerId);
     const asset = await this.store.readArtifact(existing.sourceGenId, ownerId);
     if (!asset) return null;
 
@@ -1084,10 +1532,10 @@ class VocalManagerCore {
       format: existing.input.format,
       bitrate: existing.input.bitrate,
       metadata: existing.input.metadata,
-    });
+    }, hooks);
   }
 
-  public async listJobsAsync(ownerId: string): Promise<VocalJobSnapshot[]> {
+  public async listJobsAsync(ownerId: string): Promise<VocalJobView[]> {
     await this.ensureInitialized();
     const now = Date.now();
     return Array.from(this.jobs.values())
@@ -1097,32 +1545,52 @@ class VocalManagerCore {
       .map((j) => this.toSnapshot(j));
   }
 
-  public async getJobAsync(id: string, ownerId: string): Promise<VocalJobSnapshot | null> {
+  public async getJobAsync(id: string, ownerId: string): Promise<VocalJobView | null> {
     await this.ensureInitialized();
     const job = this.jobs.get(id);
     if (!job || job.ownerId !== ownerId || job.expiresAt <= Date.now()) return null;
     return this.toSnapshot(job);
   }
 
+  /**
+   * Delete. Its files stop being served at once (withheld before anything is awaited). A queued job that
+   * never started is removed outright and gives its credits back. A job that already started gets a cancel
+   * flag, disappears from the owner's list, stops at its next checkpoint, and its files are removed then; its
+   * credits are kept once the audio was sent to the GPU (the Terms: a run stopped after it started is not
+   * refunded), and given back if it was still waiting for the GPU.
+   */
   public async deleteJob(id: string, ownerId: string): Promise<boolean> {
     await this.ensureInitialized();
     const job = this.jobs.get(id);
     if (!job || job.ownerId !== ownerId) return false;
-    if (
-      job.status === "extracting" ||
-      job.status === "separating" ||
-      job.status === "post_processing"
-    ) {
-      return false;
-    }
+    this.store.withhold([...this.outputIdsOf(job), job.sourceGenId]);
 
     const qIdx = this.pendingQueue.indexOf(id);
-    if (qIdx !== -1) this.pendingQueue.splice(qIdx, 1);
+    if (qIdx !== -1 && job.status === "queued" && !job.startedAt) {
+      this.pendingQueue.splice(qIdx, 1);
+      // Never started: every credit goes back.
+      void job.charge?.release("deleted_while_queued");
+    } else if (this.isActiveJob(job)) {
+      // Running: it stops at its next checkpoint and is settled then (settleStoppedRun).
+      job.cancelRequested = true;
+      job.stageLabel = "Canceling...";
+      this.jobs.delete(id);
+      this.canceling.set(id, job);
+      this.refreshQueueLabels();
+      await fsp.unlink(path.join(this.cacheRoot, "jobs", `${id}.json`)).catch(() => {});
+      return true;
+    }
     this.jobs.delete(id);
     this.refreshQueueLabels();
     await fsp.unlink(path.join(this.cacheRoot, "jobs", `${id}.json`)).catch(() => {});
     if (job.tempSourceAudioPath) {
       await fsp.unlink(job.tempSourceAudioPath).catch(() => {});
+    }
+    const pendingSrc = this.pendingSourceUploads.get(id);
+    if (pendingSrc) {
+      // Let a source copy that is still uploading land first, so it can be deleted too.
+      await pendingSrc.catch(() => null);
+      this.pendingSourceUploads.delete(id);
     }
     if (job.sourceGenId) {
       await this.store.deleteGeneration(job.sourceGenId, ownerId).catch(() => {});
@@ -1134,28 +1602,50 @@ class VocalManagerCore {
     return true;
   }
 
+  /**
+   * Studio status. By default only the coarse public view (ready/booting/sleeping, queue length,
+   * estimated wait); hardware, loaded models and error text need `detailed: true` (admins only).
+   */
   public async getStatusSnapshot(opts?: {
     wakeIfDown?: boolean;
     force?: boolean;
+    detailed?: boolean;
   }): Promise<GpuStudioStatusSnapshot> {
-    return getGpuStudioStatus(opts);
+    const snap = await getGpuStudioStatus({ wakeIfDown: opts?.wakeIfDown, force: opts?.force });
+    let queueLength = 0;
+    let workSec = 0;
+    for (const job of [...this.jobs.values(), ...this.canceling.values()]) {
+      if (!this.isActiveJob(job)) continue;
+      queueLength += 1;
+      workSec += EST_JOB_OVERHEAD_SEC + Math.max(0, job.durationSec) * EST_SEC_PER_AUDIO_SEC;
+    }
+    // Other tools' work on the shared GPU (upscales, dub separation) adds a little more.
+    workSec += Math.max(0, getGpuStudioQueueDepth() - this.activeJobs) * EST_JOB_OVERHEAD_SEC;
+    const withQueue: GpuStudioStatusSnapshot = {
+      ...snap,
+      queueLength,
+      estimatedWaitSec: Math.round((snap.state === "ready" ? 0 : EST_COLD_START_SEC) + workSec),
+    };
+    return opts?.detailed ? withQueue : toPublicGpuStudioStatus(withQueue);
   }
 
-  public async getStorageStats(ownerId: string): Promise<GenerationStorageStats> {
-    return this.store.getStorageStats(ownerId);
+  /** Storage numbers; bucket name and bucket-wide totals only with `detailed: true` (admins). */
+  public async getStorageStats(ownerId: string, opts?: { detailed?: boolean }): Promise<GenerationStorageStats> {
+    return this.store.getStorageStats(ownerId, opts);
   }
 
-  public getCachedStorageStats(ownerId: string): GenerationStorageStats {
-    return this.store.getCachedStats(ownerId);
+  public getCachedStorageStats(ownerId: string, opts?: { detailed?: boolean }): GenerationStorageStats {
+    return this.store.getCachedStats(ownerId, opts);
   }
 
-  private toSnapshot(job: InternalVocalJob): VocalJobSnapshot {
+  private toSnapshot(job: InternalVocalJob): VocalJobView {
     const now = Date.now();
     const elapsedMs = Math.max(0, (job.completedAt ?? now) - job.createdAt);
     const meta = getVocalEngineMeta(job.input.engineModel);
     const completed = job.status === "completed";
 
     return {
+      ...(job.charge ? { credits: job.charge.credits() } : {}),
       id: job.id,
       ownerId: job.ownerId,
       status: job.status,

@@ -134,10 +134,9 @@ export async function saveAs(
       void pdf.destroy();
     }
     if (files.length === 1) return { blob: files[0].blob, name: `${base}.${format}` };
-    const { default: JSZip } = await import("jszip");
-    const zip = new JSZip();
-    for (const file of files) zip.file(file.name, file.blob);
-    return { blob: await zip.generateAsync({ type: "blob" }), name: `${base}-${format}.zip` };
+    // Made of the pictures themselves, so a long document costs no extra memory here.
+    const { zipBlobs } = await import("../../zip");
+    return { blob: await zipBlobs(files), name: `${base}-${format}.zip` };
   }
 }
 

@@ -6,7 +6,7 @@ import { HandleSSOCallback } from "@clerk/react";
 import { Wordmark } from "@/components/brand/Wordmark";
 import { IsoBlock } from "@/components/site/blocks";
 import { buttonClasses } from "@/components/ui/Button";
-import { AUTH_ROUTES, sanitizeRedirectUrl } from "@/lib/auth/clerk-config";
+import { AUTH_ROUTES, afterAuthDestination, sanitizeRedirectUrl } from "@/lib/auth/clerk-config";
 import { useAuthSession } from "./AuthContext";
 
 function ClerkSsoCallbackRunner({ redirectUrl }: { redirectUrl: string }) {
@@ -15,8 +15,8 @@ function ClerkSsoCallbackRunner({ redirectUrl }: { redirectUrl: string }) {
   return (
     <HandleSSOCallback
       navigateToApp={({ decorateUrl }) => {
-        const destination = decorateUrl(redirectUrl);
-        if (destination.startsWith("http")) {
+        const destination = afterAuthDestination(decorateUrl(redirectUrl), redirectUrl);
+        if (destination.startsWith("https://")) {
           window.location.href = destination;
           return;
         }

@@ -1,22 +1,72 @@
-import { execFile } from "node:child_process";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
 import {
   buildAtempoChain,
   buildWav,
   computeWavPeaks,
+  ensureWavBuffer,
+  isWavBuffer,
   parseWav,
   postProcessWav,
   resolveFfmpegPath,
   trimChunkSilence,
+  wavDurationSec,
+  wavInputArgs,
 } from "@/lib/audio/wav-utils";
-import type { DubAlignedSegment, DubSegment } from "./dub-types";
-
-const execFileAsync = promisify(execFile);
+import { aiLabelArgs, labelWavBytes } from "@/lib/media/ai-label";
+import { mediaTimeoutMs, runMediaTool } from "@/lib/media/probe";
+import { badRequest } from "@/lib/security/errors";
+import { MAX_DUB_DURATION_SEC, type DubAlignedSegment, type DubSegment } from "./dub-types";
 
 const OUTPUT_SAMPLE_RATE = 44_100;
+/** The longest source a dub can have (2 hours, plus the 15 s of slack the routes allow). */
+const MAX_SOURCE_SEC = MAX_DUB_DURATION_SEC + 15;
+/** How far a dubbed voice track may run on past the end of its source. */
+const OUTPUT_TAIL_SEC = 5;
+/** Mixing runs loudness and ducking filters: it must run at least 4x faster than real time, 30 min at most. */
+const MIX_MS_PER_SEC = 250;
+const MIX_TIMEOUT_CEILING_MS = 30 * 60_000;
+
+/**
+ * Checks every line's times before anything is sized from them: numbers, not negative, and not ending
+ * before they start. Throws a ClientError (400 BAD_SEGMENT_TIME) otherwise.
+ */
+export function assertValidSegmentTimes(segments: ReadonlyArray<{ startSec: number; endSec: number }>): void {
+  for (const seg of segments) {
+    const { startSec, endSec } = seg;
+    if (
+      typeof startSec !== "number" ||
+      typeof endSec !== "number" ||
+      !Number.isFinite(startSec) ||
+      !Number.isFinite(endSec)
+    ) {
+      throw badRequest("A line has a missing or invalid time.", "BAD_SEGMENT_TIME");
+    }
+    if (startSec < 0 || endSec < 0) {
+      throw badRequest("A line has a time before the start of the audio.", "BAD_SEGMENT_TIME");
+    }
+    if (endSec < startSec) {
+      throw badRequest("A line ends before it starts.", "BAD_SEGMENT_TIME");
+    }
+  }
+}
+
+/** The source's length: the job's own when it has one, else where the last line ends; never over 2 hours. */
+function sourceLengthOf(totalDurationSec: number, segments: ReadonlyArray<{ endSec: number }>): number {
+  if (Number.isFinite(totalDurationSec) && totalDurationSec > 0) return Math.min(totalDurationSec, MAX_SOURCE_SEC);
+  const lastEnd = segments.reduce((max, seg) => Math.max(max, seg.endSec), 0);
+  return Math.min(Math.max(1, lastEnd), MAX_SOURCE_SEC);
+}
+
+/** Line times clamped into [0, source length]. Lines already inside are returned as they are. */
+function clampSegmentTimes<T extends { startSec: number; endSec: number }>(segments: T[], sourceSec: number): T[] {
+  return segments.map((seg) => {
+    const startSec = Math.min(sourceSec, Math.max(0, seg.startSec));
+    const endSec = Math.min(sourceSec, Math.max(startSec, seg.endSec));
+    return startSec === seg.startSec && endSec === seg.endSec ? seg : { ...seg, startSec, endSec };
+  });
+}
 
 /**
  * Voice clean-up for every dubbed track. Cloned TTS voices carry a heavy chest resonance
@@ -92,8 +142,7 @@ async function normalizeAndFitWav(
       "-hide_banner",
       "-loglevel",
       "error",
-      "-i",
-      inPath,
+      ...wavInputArgs(inPath),
       ...(filters.length > 0 ? ["-filter:a", filters.join(",")] : []),
       "-ar",
       String(targetSampleRate),
@@ -104,7 +153,7 @@ async function normalizeAndFitWav(
       outPath,
     ];
 
-    await execFileAsync(ffmpeg, args);
+    await runMediaTool("ffmpeg", args, { timeoutMs: mediaTimeoutMs(rawDuration) });
     const processed = await fsp.readFile(outPath);
     const parsedOut = parseWav(processed);
     const durationSec = parsedOut.pcmData.length / 2 / parsedOut.sampleRate;
@@ -439,6 +488,8 @@ export function keepOriginalBetweenLines(params: {
   vocals: Buffer;
   segments: Array<{ startSec: number; endSec: number }>;
 }): { wav: Buffer; originalSec: number } | null {
+  // Without every line's place it can't be known where nobody speaks: keep the separated bed throughout.
+  if (params.segments.some((seg) => !Number.isFinite(seg.startSec) || !Number.isFinite(seg.endSec))) return null;
   let bg: ReturnType<typeof parseWav>;
   let orig: ReturnType<typeof parseWav>;
   let voc: ReturnType<typeof parseWav>;
@@ -531,18 +582,25 @@ export function keepOriginalBetweenLines(params: {
  */
 async function mixSpeechAndBackgroundToMp3(params: {
   speechWavPath: string;
+  /** Length of the speech track: the mix never runs more than a few seconds past it. */
+  speechDurationSec: number;
   backgroundWavBuffer: Buffer;
   backgroundLevel: number;
   isInstrumentalStem?: boolean;
   title: string;
   voiceLabel: string;
   outMp3Path: string;
-  ffmpeg: string;
 }): Promise<Buffer> {
   const bgPath = path.join(path.dirname(params.speechWavPath), "bg.wav");
   // The background keeps its own level: lifting quiet music made it fight the voice.
-  const preparedBg = params.backgroundWavBuffer;
+  // It is read as WAV only; anything else is decoded to WAV first, through the probe.
+  const preparedBg = isWavBuffer(params.backgroundWavBuffer)
+    ? params.backgroundWavBuffer
+    : await ensureWavBuffer(params.backgroundWavBuffer, { maxDurationSec: MAX_SOURCE_SEC });
   await fsp.writeFile(bgPath, preparedBg);
+  const limitSec = Math.max(1, params.speechDurationSec) + OUTPUT_TAIL_SEC;
+  const outputLimit = ["-t", limitSec.toFixed(3)];
+  const timeoutMs = mediaTimeoutMs(Math.max(limitSec, wavDurationSec(preparedBg)), MIX_MS_PER_SEC, MIX_TIMEOUT_CEILING_MS);
 
   const bgGain = Math.max(0.05, Math.min(0.85, params.backgroundLevel));
   // For clean BS-RoFormer stereo stems, preserve true 1:1 original loudness (default 0.55 -> ~1.16x,
@@ -568,60 +626,73 @@ async function mixSpeechAndBackgroundToMp3(params: {
     `[bg_ducked][sp_mix]amix=inputs=2:duration=longest:dropout_transition=0.25:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=${OUTPUT_SAMPLE_RATE},alimiter=limit=0.96[aout]`;
 
   try {
-    await execFileAsync(params.ffmpeg, [
-      "-y",
-      "-hide_banner",
-      "-loglevel",
-      "error",
-      "-i",
-      params.speechWavPath,
-      "-i",
-      bgPath,
-      "-filter_complex",
-      filterComplex,
-      "-map",
-      "[aout]",
-      "-ac",
-      "2",
-      "-c:a",
-      "libmp3lame",
-      "-b:a",
-      "192k",
-      "-metadata",
-      `title=${params.title}`,
-      "-metadata",
-      "artist=frebies AI Dubbing Studio",
-      "-metadata",
-      `comment=Voice: ${params.voiceLabel}`,
-      params.outMp3Path,
-    ]);
-  } catch {
+    await runMediaTool(
+      "ffmpeg",
+      [
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        ...wavInputArgs(params.speechWavPath),
+        ...wavInputArgs(bgPath),
+        "-filter_complex",
+        filterComplex,
+        "-map",
+        "[aout]",
+        ...outputLimit,
+        "-ac",
+        "2",
+        "-c:a",
+        "libmp3lame",
+        "-b:a",
+        "192k",
+        "-metadata",
+        `title=${params.title}`,
+        "-metadata",
+        "artist=frebies AI Dubbing Studio",
+        // Synthetic speech: the label is the comment and the description (lib/media/ai-label.ts).
+        ...aiLabelArgs("mp3"),
+        params.outMp3Path,
+      ],
+      { timeoutMs },
+    );
+  } catch (err) {
+    // A run that hit its time limit would only hit it again.
+    if ((err as { reason?: string }).reason === "timeout") throw err;
     // Simple constant-ducked fallback mix if sidechaincompress isn't supported in a build
     const simpleFilter =
       `[1:a]aresample=${OUTPUT_SAMPLE_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${bgVolume.toFixed(2)}[bg];` +
       `[0:a]aresample=${OUTPUT_SAMPLE_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo[sp];` +
       `[bg][sp]amix=inputs=2:duration=longest:normalize=0[aout]`;
-    await execFileAsync(params.ffmpeg, [
-      "-y",
-      "-hide_banner",
-      "-loglevel",
-      "error",
-      "-i",
-      params.speechWavPath,
-      "-i",
-      bgPath,
-      "-filter_complex",
-      simpleFilter,
-      "-map",
-      "[aout]",
-      "-ac",
-      "2",
-      "-c:a",
-      "libmp3lame",
-      "-b:a",
-      "192k",
-      params.outMp3Path,
-    ]);
+    await runMediaTool(
+      "ffmpeg",
+      [
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        ...wavInputArgs(params.speechWavPath),
+        ...wavInputArgs(bgPath),
+        "-filter_complex",
+        simpleFilter,
+        "-map",
+        "[aout]",
+        ...outputLimit,
+        "-ac",
+        "2",
+        "-c:a",
+        "libmp3lame",
+        "-b:a",
+        "192k",
+        "-metadata",
+        `title=${params.title}`,
+        "-metadata",
+        "artist=frebies AI Dubbing Studio",
+        ...aiLabelArgs("mp3"),
+        params.outMp3Path,
+      ],
+      { timeoutMs },
+    );
   }
 
   return await fsp.readFile(params.outMp3Path);
@@ -655,10 +726,16 @@ export async function assembleDubbedSpeechTrack(options: {
   durationSeconds: number;
   alignedSegments: DubAlignedSegment[];
 }> {
-  const { segments, rawWavs, syncToTimeline } = options;
-  if (segments.length !== rawWavs.length || segments.length === 0) {
+  const { rawWavs, syncToTimeline } = options;
+  if (options.segments.length !== rawWavs.length || options.segments.length === 0) {
     throw new Error("Segment count mismatch while assembling dubbed audio.");
   }
+  // Line times are checked and clamped into the source before anything is sized from them, and the
+  // track never runs more than a few seconds past the source's end.
+  assertValidSegmentTimes(options.segments);
+  const sourceSec = sourceLengthOf(options.totalDurationSec, options.segments);
+  const segments = clampSegmentTimes(options.segments, sourceSec);
+  const maxCanvasSec = sourceSec + OUTPUT_TAIL_SEC;
 
   // Pass 1: Measure actual trimmed speech duration of every synthesized segment upfront
   // so adjacent windows can share upcoming slack via 1-step lookahead without rushing.
@@ -681,7 +758,7 @@ export async function assembleDubbedSpeechTrack(options: {
   const placements: { startSample: number; pcm16: Buffer }[] = [];
   const alignedSegments: DubAlignedSegment[] = [];
   let cursorSec = Number.NEGATIVE_INFINITY;
-  let canvasEndSec = Math.max(1, options.totalDurationSec);
+  let canvasEndSec = Math.min(maxCanvasSec, Math.max(1, sourceSec));
 
   // Pass 2 (anchored placement): every line starts where the original line started. It may run on
   // into the original's own silence, never past the next line's start, so nothing drifts and
@@ -691,7 +768,7 @@ export async function assembleDubbedSpeechTrack(options: {
   const windowOf = (i: number) => {
     const seg = segments[i];
     const next = segments[i + 1];
-    const end = next ? next.startSec - gapBefore(i + 1) : Math.max(seg.endSec + 1.2, options.totalDurationSec);
+    const end = next ? next.startSec - gapBefore(i + 1) : Math.max(seg.endSec + 1.2, sourceSec);
     return Math.max(0.4, end - seg.startSec);
   };
   // One speed per take: pieces of one performance never change pace against each other. The take gets
@@ -828,7 +905,7 @@ export async function assembleDubbedSpeechTrack(options: {
     const startSec = Math.max(0, startFor(i, cursorSec));
     const alignedEndSec = startSec + segmentDurationSec;
     cursorSec = alignedEndSec;
-    canvasEndSec = Math.max(canvasEndSec, alignedEndSec + 0.15);
+    canvasEndSec = Math.min(maxCanvasSec, Math.max(canvasEndSec, alignedEndSec + 0.15));
 
     placements.push({
       startSample: Math.round(startSec * OUTPUT_SAMPLE_RATE),
@@ -875,7 +952,7 @@ export async function assembleDubbedSpeechTrack(options: {
         const outPath = path.join(shortDir, "dubbed.mp3");
         await fsp.writeFile(inPath, wavBuffer);
         await options.onSpeechTrack?.(inPath).catch(() => {});
-        await encodeSpeechMp3(ffmpeg, inPath, outPath, options.title, options.voiceLabel);
+        await encodeSpeechMp3(inPath, outPath, options.title, options.voiceLabel, finalDurationSec);
         return {
           mp3Buffer: await fsp.readFile(outPath),
           mimeType: "audio/mpeg",
@@ -895,6 +972,7 @@ export async function assembleDubbedSpeechTrack(options: {
       speed: 1,
       pitch: 1,
       metadata: true,
+      aiSpeechLabel: true,
       voiceName: options.voiceLabel,
       title: options.title.slice(0, 64) || "frebies dubbed audio",
     });
@@ -963,7 +1041,8 @@ export async function assembleDubbedSpeechTrack(options: {
     );
 
     if (!ffmpeg) {
-      const wavBuf = await fsp.readFile(speechWavPath);
+      // No ffmpeg to encode with: the WAV goes out as it is, labelled as synthetic speech.
+      const wavBuf = labelWavBytes(await fsp.readFile(speechWavPath));
       return {
         mp3Buffer: wavBuf,
         mimeType: "audio/wav",
@@ -976,13 +1055,13 @@ export async function assembleDubbedSpeechTrack(options: {
     if (options.keepBackground && options.backgroundWavBuffer && options.backgroundWavBuffer.length > 44) {
       const mp3Buffer = await mixSpeechAndBackgroundToMp3({
         speechWavPath,
+        speechDurationSec: finalDurationSec,
         backgroundWavBuffer: options.backgroundWavBuffer,
         backgroundLevel: options.backgroundLevel ?? 0.55,
         isInstrumentalStem: options.isInstrumentalStem,
         title: options.title.slice(0, 64) || "frebies dubbed audio",
         voiceLabel: options.voiceLabel,
         outMp3Path,
-        ffmpeg,
       });
       return {
         mp3Buffer,
@@ -993,7 +1072,7 @@ export async function assembleDubbedSpeechTrack(options: {
       };
     }
 
-    await encodeSpeechMp3(ffmpeg, speechWavPath, outMp3Path, options.title, options.voiceLabel);
+    await encodeSpeechMp3(speechWavPath, outMp3Path, options.title, options.voiceLabel, finalDurationSec);
     const mp3Buffer = await fsp.readFile(outMp3Path);
     return {
       mp3Buffer,
@@ -1009,37 +1088,40 @@ export async function assembleDubbedSpeechTrack(options: {
 
 /** Speech-only track to MP3, through the voice clean-up and a comfortable loudness. */
 async function encodeSpeechMp3(
-  ffmpeg: string,
   inWavPath: string,
   outMp3Path: string,
   title: string,
   voiceLabel: string,
+  durationSec: number,
 ): Promise<void> {
-  await execFileAsync(ffmpeg, [
-    "-y",
-    "-hide_banner",
-    "-loglevel",
-    "error",
-    "-i",
-    inWavPath,
-    "-af",
-    `${SPEECH_POLISH},${SPEECH_LOUDNESS}`,
-    "-ar",
-    String(OUTPUT_SAMPLE_RATE),
-    "-ac",
-    "2",
-    "-c:a",
-    "libmp3lame",
-    "-b:a",
-    "192k",
-    "-metadata",
-    `title=${title.slice(0, 64) || "frebies dubbed audio"}`,
-    "-metadata",
-    "artist=frebies AI Dubbing Studio",
-    "-metadata",
-    `comment=Voice: ${voiceLabel}`,
-    outMp3Path,
-  ]);
+  await runMediaTool(
+    "ffmpeg",
+    [
+      "-y",
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      ...wavInputArgs(inWavPath),
+      "-af",
+      `${SPEECH_POLISH},${SPEECH_LOUDNESS}`,
+      "-ar",
+      String(OUTPUT_SAMPLE_RATE),
+      "-ac",
+      "2",
+      "-c:a",
+      "libmp3lame",
+      "-b:a",
+      "192k",
+      "-metadata",
+      `title=${title.slice(0, 64) || "frebies dubbed audio"}`,
+      "-metadata",
+      "artist=frebies AI Dubbing Studio",
+      // Synthetic speech: the label is the comment and the description (lib/media/ai-label.ts).
+      ...aiLabelArgs("mp3"),
+      outMp3Path,
+    ],
+    { timeoutMs: mediaTimeoutMs(durationSec, MIX_MS_PER_SEC, MIX_TIMEOUT_CEILING_MS) },
+  );
 }
 
 /**
@@ -1051,6 +1133,9 @@ export async function fitEditedLine(
   rawWav: Buffer,
   opts: { windowSec: number; slotSec: number },
 ): Promise<{ pcm16Mono: Buffer; durationSec: number; speed: number }> {
+  if (!(Number.isFinite(opts.windowSec) && opts.windowSec > 0 && Number.isFinite(opts.slotSec) && opts.slotSec > 0)) {
+    throw badRequest("A line has a missing or invalid time.", "BAD_SEGMENT_TIME");
+  }
   const parsed = parseWav(rawWav);
   const cleaned = trimChunkSilence(parsed.pcmData, parsed.sampleRate, parsed.numChannels, parsed.bitsPerSample);
   const spokenSec = cleaned.length / ((parsed.bitsPerSample / 8) * parsed.numChannels) / parsed.sampleRate;
@@ -1075,18 +1160,29 @@ export function replaceLinesInSpeechTrack(
 ): Buffer {
   const parsed = parseWav(speechWav);
   if (parsed.bitsPerSample !== 16 || parsed.numChannels !== 1) throw new Error("Unexpected voice track format.");
+  // Every time is checked before the track is touched: numbers, not negative, never ending before they start.
+  assertValidSegmentTimes(
+    swaps.flatMap((swap) => [
+      { startSec: swap.oldStartSec, endSec: swap.oldEndSec },
+      { startSec: swap.startSec, endSec: swap.limitEndSec },
+    ]),
+  );
   const rate = parsed.sampleRate;
   let pcm = Buffer.from(parsed.pcmData);
+  // A new line may run on past the track's end, but never more than a few seconds.
+  const maxSamples = Math.floor(pcm.length / 2) + Math.round(rate * OUTPUT_TAIL_SEC);
   const edge = Math.round(rate * 0.012);
   for (const swap of swaps) {
     // Lines never overlap and each already fades in and out, so the old one simply goes silent.
-    const a = Math.max(0, Math.round(swap.oldStartSec * rate));
-    const b = Math.min(Math.floor(pcm.length / 2), Math.round(swap.oldEndSec * rate) + Math.round(rate * 0.005));
+    const samples = Math.floor(pcm.length / 2);
+    const a = Math.min(samples, Math.max(0, Math.round(swap.oldStartSec * rate)));
+    const b = Math.min(samples, Math.round(swap.oldEndSec * rate) + Math.round(rate * 0.005));
     pcm.fill(0, a * 2, Math.max(a, b) * 2);
     const start = Math.round(swap.startSec * rate);
     const limit = Math.round(swap.limitEndSec * rate);
     const newLen = Math.floor(swap.pcm16Mono.length / 2);
-    const end = Math.min(start + newLen, Math.max(start + edge * 2, limit));
+    const end = Math.min(maxSamples, start + newLen, Math.max(start + edge * 2, limit));
+    if (end <= start) continue;
     if (end * 2 > pcm.length) {
       pcm = Buffer.concat([pcm, Buffer.alloc(end * 2 - pcm.length)]);
     }
@@ -1111,8 +1207,7 @@ export async function remixSpeechTrack(params: {
   title: string;
   voiceLabel: string;
 }): Promise<{ mp3Buffer: Buffer; peaks: number[]; durationSeconds: number }> {
-  const ffmpeg = resolveFfmpegPath();
-  if (!ffmpeg) throw new Error("ffmpeg is needed to mix the dub.");
+  if (!resolveFfmpegPath()) throw new Error("ffmpeg is needed to mix the dub.");
   const parsed = parseWav(params.speechWav);
   const peaks = computeWavPeaks(parsed.pcmData, 16, 1, 80);
   const durationSeconds = Number((parsed.pcmData.length / 2 / parsed.sampleRate).toFixed(2));
@@ -1125,17 +1220,17 @@ export async function remixSpeechTrack(params: {
     if (params.bedWav && params.bedWav.length > 44) {
       const mp3Buffer = await mixSpeechAndBackgroundToMp3({
         speechWavPath: speechPath,
+        speechDurationSec: durationSeconds,
         backgroundWavBuffer: params.bedWav,
         backgroundLevel: params.backgroundLevel,
         isInstrumentalStem: params.isInstrumentalStem,
         title,
         voiceLabel: params.voiceLabel,
         outMp3Path: outPath,
-        ffmpeg,
       });
       return { mp3Buffer, peaks, durationSeconds };
     }
-    await encodeSpeechMp3(ffmpeg, speechPath, outPath, title, params.voiceLabel);
+    await encodeSpeechMp3(speechPath, outPath, title, params.voiceLabel, durationSeconds);
     return { mp3Buffer: await fsp.readFile(outPath), peaks, durationSeconds };
   } finally {
     await fsp.rm(dir, { recursive: true, force: true }).catch(() => {});

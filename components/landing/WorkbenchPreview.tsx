@@ -6,6 +6,7 @@ import { MagneticButton } from "@/components/aceternity/magnetic-button";
 import { BorderBeam } from "@/components/magicui/border-beam";
 import { ContainerScroll } from "@/components/ui/container-scroll-animation";
 import { Btn } from "@/components/ui";
+import { FREE_OFFER } from "@/lib/site/offer";
 
 const sidebarTools = [
   { name: "Image Converter", path: "/image/convert" },
@@ -68,10 +69,8 @@ function WorkbenchMock() {
           </div>
 
           <div className="mt-8 rounded-[10px] border border-line bg-white p-2.5">
-            <p className="text-[9px] font-medium">25 free credits</p>
-            <p className="mt-1 text-[8px] leading-relaxed text-faint">
-              For AI tools when you sign in.
-            </p>
+            <p className="text-[9px] font-medium">{FREE_OFFER.lines[0]}</p>
+            <p className="mt-1 text-[8px] leading-relaxed text-faint">{FREE_OFFER.lines[1]}</p>
           </div>
         </div>
 
@@ -99,7 +98,7 @@ function WorkbenchMock() {
                 </span>
                 <p className="mt-3 text-[11px] font-medium">Drop your image here</p>
                 <p className="mt-1 text-[9px] text-faint">
-                  JPG, PNG or WebP · up to 25 MB
+                  JPG, PNG or WebP · no file size limit
                 </p>
                 <span className="mt-3 rounded-[6px] border border-line bg-white px-3 py-1.5 text-[9px] font-medium">
                   Choose image

@@ -8,8 +8,20 @@ import type { EditorStore } from "./store";
 
 const NAME = "frebies-pdf-editor";
 const KEY = "draft";
-/** Larger than this is not kept. */
-const LIMIT = 160 * 1024 * 1024;
+
+/**
+ * Whether the browser has room for `bytes` more, leaving a fifth of its storage free. There is no size
+ * limit of our own: a big file is kept as long as this device's browser storage can take it.
+ */
+async function roomFor(bytes: number): Promise<boolean> {
+  try {
+    const estimate = await navigator.storage?.estimate?.();
+    if (!estimate?.quota) return true;
+    return (estimate.usage ?? 0) + bytes < estimate.quota * 0.8;
+  } catch {
+    return true;
+  }
+}
 
 type Kept = {
   version: 1;
@@ -66,8 +78,6 @@ export async function keepDraft(store: EditorStore): Promise<boolean> {
     const own = asset.origin ? store.sources.get(asset.origin.source) : null;
     if (own && !sources.includes(own)) sources.push(own);
   }
-  const weight = [...sources, ...assets].reduce((sum, item) => sum + item.bytes.byteLength, 0);
-  if (weight > LIMIT) return false;
   const kept: Kept = {
     version: 1,
     name: store.name,
@@ -84,6 +94,10 @@ export async function keepDraft(store: EditorStore): Promise<boolean> {
     const there = new Set((await asked(reading.objectStore("bytes").getAllKeys())).map(String));
     const wanted = new Map<string, Uint8Array>();
     for (const item of [...sources, ...assets]) wanted.set(item.id, item.bytes);
+    // Only files not kept yet take more room.
+    let adding = 0;
+    for (const [key, value] of wanted) if (!there.has(key)) adding += value.byteLength;
+    if (!(await roomFor(adding))) return false;
     const writing = db.transaction(["state", "bytes"], "readwrite");
     const bytes = writing.objectStore("bytes");
     for (const key of there) if (!wanted.has(key)) bytes.delete(key);

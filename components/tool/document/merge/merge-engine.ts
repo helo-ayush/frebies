@@ -9,7 +9,10 @@ import {
   type PDFFont,
   type PDFPage,
 } from "pdf-lib";
+import { saveToBlob } from "../jobs/save-blob";
+import { looksLocked } from "../locked";
 import { fileStem } from "../model";
+import { isTooBig, TOO_BIG } from "../too-big";
 import {
   normalizeRotation,
   type MergeSettings,
@@ -19,7 +22,8 @@ import {
 export type MergeSource = {
   id: string;
   name: string;
-  bytes: ArrayBuffer;
+  /** The file itself: it is read only when its turn comes, and let go of right after. */
+  file: Blob;
   /** Selected source pages, 1-based and in output order. */
   pages: number[];
   rotation: number;
@@ -27,7 +31,7 @@ export type MergeSource = {
 };
 
 export type MergeOutcome = {
-  bytes: Uint8Array;
+  blob: Blob;
   pageCount: number;
   bookmarks: number;
   blankPages: number;
@@ -50,52 +54,12 @@ export class MergeCancelled extends Error {
 const A4 = { width: 595.28, height: 841.89 };
 const PAGE_NUMBER_COLOR = rgb(0.31, 0.31, 0.33);
 
+/** Lets the page draw between steps when this runs on it; a worker has no page to keep moving. */
 function yieldToUi() {
+  if (typeof document === "undefined") return Promise.resolve();
   return new Promise<void>((resolve) => {
     setTimeout(resolve, 0);
   });
-}
-
-function safeRead<T>(read: () => T | undefined): T | undefined {
-  try {
-    return read();
-  } catch {
-    return undefined;
-  }
-}
-
-export async function readPdfInfo(bytes: ArrayBuffer): Promise<PdfInfo> {
-  let document: PDFDocument;
-  try {
-    document = await PDFDocument.load(bytes, { updateMetadata: false });
-  } catch (error) {
-    if (error instanceof EncryptedPDFError) {
-      throw new MergeFileError(
-        "This PDF is password-protected. Remove its password, then add the file again.",
-      );
-    }
-    throw new MergeFileError(
-      "This file could not be read as a PDF. It may be damaged or use an unsupported format.",
-    );
-  }
-
-  if (document.isEncrypted) {
-    throw new MergeFileError(
-      "This PDF is password-protected. Remove its password, then add the file again.",
-    );
-  }
-
-  const pageCount = document.getPageCount();
-  if (pageCount < 1) {
-    throw new MergeFileError("This PDF has no pages to merge.");
-  }
-
-  return {
-    pageCount,
-    title: safeRead(() => document.getTitle())?.trim() || undefined,
-    author: safeRead(() => document.getAuthor())?.trim() || undefined,
-    subject: safeRead(() => document.getSubject())?.trim() || undefined,
-  };
 }
 
 function formatPageNumber(format: MergeSettings["numberFormat"], number: number, total: number) {
@@ -255,8 +219,18 @@ export async function mergePdfs(
 
     let input: PDFDocument;
     try {
-      input = await PDFDocument.load(source.bytes, { updateMetadata: false });
-    } catch {
+      // Read now, parsed at once (this runs off the page), and dropped once its pages are copied.
+      input = await PDFDocument.load(await source.file.arrayBuffer(), {
+        updateMetadata: false,
+        parseSpeed: Infinity,
+      });
+    } catch (error) {
+      if (isTooBig(error)) throw new MergeFileError(`“${source.name}”: ${TOO_BIG}`);
+      if (error instanceof EncryptedPDFError || (await looksLocked(source.file))) {
+        throw new MergeFileError(
+          `“${source.name}” is password-protected. Remove its password, then add the file again.`,
+        );
+      }
       throw new MergeFileError(`“${source.name}” could not be opened. Try adding it again.`);
     }
 
@@ -270,7 +244,8 @@ export async function mergePdfs(
     let copied: PDFPage[];
     try {
       copied = await output.copyPages(input, indices);
-    } catch {
+    } catch (error) {
+      if (isTooBig(error)) throw new MergeFileError(`“${source.name}”: ${TOO_BIG}`);
       throw new MergeFileError(
         `Pages from “${source.name}” could not be copied. The file may use unsupported compression.`,
       );
@@ -331,13 +306,14 @@ export async function mergePdfs(
   }
 
   check();
-  report(0.88, settings.optimize ? "Optimizing and writing the PDF…" : "Writing the PDF…");
+  const writing = settings.optimize ? "Optimizing and writing the PDF…" : "Writing the PDF…";
+  report(0.88, writing);
 
-  const bytes = await output.save({
+  const { blob } = await saveToBlob(output, {
     useObjectStreams: settings.optimize,
-    addDefaultPage: false,
+    onWrite: (done, total) => report(0.9 + 0.1 * (done / Math.max(1, total)), writing),
   });
 
   report(1, "Done");
-  return { bytes, pageCount: added.length, bookmarks: bookmarkCount, blankPages };
+  return { blob, pageCount: added.length, bookmarks: bookmarkCount, blankPages };
 }

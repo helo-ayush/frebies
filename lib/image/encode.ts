@@ -7,6 +7,8 @@
  * and JSZip for batch archiving. Nothing is uploaded to any server.
  */
 
+import { ImageTooBigError } from "./errors";
+
 export type EncodeFormat =
   | "jpeg"
   | "png"
@@ -393,22 +395,10 @@ export async function loadImageFile(file: File): Promise<HTMLImageElement> {
   const isTga = lowerName.endsWith(".tga") || file.type.includes("tga");
   if (isTga) {
     try {
-      const buffer = await file.arrayBuffer();
-      const imgData = decodeTgaToImageData(buffer);
-      if (imgData) {
-        const canvas = createCanvas(imgData.width, imgData.height);
-        const ctx = context2d(canvas);
-        ctx.putImageData(imgData, 0, 0);
-        const dataUrl = canvas.toDataURL("image/png");
-        const img = new window.Image();
-        await new Promise<void>((resolve, reject) => {
-          img.onload = () => resolve();
-          img.onerror = () => reject(new Error("Failed to render decoded TGA image."));
-          img.src = dataUrl;
-        });
-        return img;
-      }
-    } catch {
+      const imgData = decodeTgaToImageData(await file.arrayBuffer());
+      if (imgData) return await imageDataToImage(imgData);
+    } catch (error) {
+      if (error instanceof ImageTooBigError) throw error;
       // Fall through
     }
   }
@@ -417,28 +407,39 @@ export async function loadImageFile(file: File): Promise<HTMLImageElement> {
   const isTiff = lowerName.endsWith(".tif") || lowerName.endsWith(".tiff") || file.type.includes("tiff");
   if (isTiff) {
     try {
-      const buffer = await file.arrayBuffer();
-      const imgData = decodeTiffToImageData(buffer);
-      if (imgData) {
-        const canvas = createCanvas(imgData.width, imgData.height);
-        const ctx = context2d(canvas);
-        ctx.putImageData(imgData, 0, 0);
-        const dataUrl = canvas.toDataURL("image/png");
-        const img = new window.Image();
-        await new Promise<void>((resolve, reject) => {
-          img.onload = () => resolve();
-          img.onerror = () => reject(new Error("Failed to render decoded TIFF image."));
-          img.src = dataUrl;
-        });
-        return img;
-      }
-    } catch {
+      const imgData = decodeTiffToImageData(await file.arrayBuffer());
+      if (imgData) return await imageDataToImage(imgData);
+    } catch (error) {
+      if (error instanceof ImageTooBigError) throw error;
       // Fall through
     }
   }
 
   return loadBlobToImage(file);
 }
+
+/**
+ * Pixels from our own decoders, as an image element. Goes through a PNG Blob
+ * made off the main thread rather than a data URL, which for a big picture is
+ * slow, stalls the page and can pass the browser's string limit.
+ */
+async function imageDataToImage(imgData: ImageData): Promise<HTMLImageElement> {
+  const canvas = createCanvas(imgData.width, imgData.height);
+  context2d(canvas).putImageData(imgData, 0, 0);
+  try {
+    return await loadBlobToImage(await canvasToBlob(canvas, "png"));
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
+
+/**
+ * The most pixels a browser canvas holds (Chrome: 16,384 × 16,384). Our own
+ * TGA and TIFF readers refuse headers past it, so a tiny file that claims a
+ * huge size cannot make the page reserve gigabytes for nothing.
+ */
+const MAX_DECODE_PIXELS = 16384 * 16384;
 
 /** Decodes raw TGA buffer into ImageData for browser display. */
 export function decodeTgaToImageData(buffer: ArrayBuffer): ImageData | null {
@@ -455,6 +456,15 @@ export function decodeTgaToImageData(buffer: ArrayBuffer): ImageData | null {
     const topDown = (descriptor & 0x20) !== 0;
 
     if (width <= 0 || height <= 0 || (bpp !== 32 && bpp !== 24 && bpp !== 8)) return null;
+    if (width * height > MAX_DECODE_PIXELS) throw new ImageTooBigError();
+    // The pixels must be in the file: in full when stored plainly, and at most
+    // 128 pixels per run when run-length packed.
+    const stored = buffer.byteLength - 18 - idLen;
+    const pixelBytes = bpp / 8;
+    if ((imageType === 2 || imageType === 3) && stored < width * height * pixelBytes) return null;
+    if ((imageType === 10 || imageType === 11) && width * height > Math.ceil(stored / (1 + pixelBytes)) * 128) {
+      return null;
+    }
 
     const imgData = new ImageData(width, height);
     const data = imgData.data;
@@ -557,7 +567,8 @@ export function decodeTgaToImageData(buffer: ArrayBuffer): ImageData | null {
       }
     }
     return imgData;
-  } catch {
+  } catch (error) {
+    if (error instanceof ImageTooBigError) throw error;
     return null;
   }
 }
@@ -598,6 +609,9 @@ export function decodeTiffToImageData(buffer: ArrayBuffer): ImageData | null {
     }
 
     if (width > 0 && height > 0 && stripOffset > 0 && stripOffset < buffer.byteLength) {
+      if (width * height > MAX_DECODE_PIXELS) throw new ImageTooBigError();
+      // Plain (uncompressed) pixels must all be in the file.
+      if (buffer.byteLength - stripOffset < width * height * Math.max(3, samplesPerPixel)) return null;
       const imgData = new ImageData(width, height);
       const data = imgData.data;
       let srcIdx = stripOffset;
@@ -616,7 +630,8 @@ export function decodeTiffToImageData(buffer: ArrayBuffer): ImageData | null {
       }
       return imgData;
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof ImageTooBigError) throw error;
     return null;
   }
   return null;
@@ -626,8 +641,23 @@ export function createCanvas(width: number, height: number): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(width));
   canvas.height = Math.max(1, Math.round(height));
+  // Browsers make a canvas's memory on first use. Touch one pixel now, so a canvas
+  // this device cannot hold (past the browser's size limit, or out of memory) is
+  // reported here instead of quietly turning into a blank picture later.
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (context) {
+    context.clearRect(0, 0, 1, 1);
+    if (context.isContextLost?.()) {
+      canvas.width = 0;
+      canvas.height = 0;
+      throw new ImageTooBigError();
+    }
+  }
   return canvas;
 }
+
+/** WebP pictures cannot be wider or taller than this. */
+export const WEBP_MAX_SIDE = 16383;
 
 export function context2d(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
   const context = canvas.getContext("2d", { willReadFrequently: true });
@@ -1111,6 +1141,34 @@ export function canvasToSvgBlob(canvas: HTMLCanvasElement): Blob {
   return new Blob([svg], { type: "image/svg+xml" });
 }
 
+/**
+ * The same SVG wrapper, made from an off-thread PNG and written in pieces, so a
+ * big picture neither stalls the page nor runs into the browser's string limit.
+ */
+async function canvasToSvgBlobInParts(canvas: HTMLCanvasElement): Promise<Blob> {
+  const width = canvas.width;
+  const height = canvas.height;
+  const png = await canvasToBlob(canvas, "png");
+  const parts: BlobPart[] = [
+    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">
+  <title>Converted Image</title>
+  <image width="${width}" height="${height}" href="data:image/png;base64,`,
+  ];
+  // 3 MB slices: a multiple of 3 bytes, so the base64 pieces join without padding.
+  const slice = 3 * 1024 * 1024;
+  for (let start = 0; start < png.size; start += slice) {
+    const bytes = new Uint8Array(await png.slice(start, start + slice).arrayBuffer());
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + 0x8000)));
+    }
+    parts.push(btoa(binary));
+  }
+  parts.push(`" />
+</svg>`);
+  return new Blob(parts, { type: "image/svg+xml" });
+}
+
 /** Encodes a canvas into a 32-bit Truevision Targa (TGA) file. */
 export function canvasToTgaBlob(canvas: HTMLCanvasElement): Blob {
   const width = canvas.width;
@@ -1149,23 +1207,46 @@ export function canvasToEpsBlob(canvas: HTMLCanvasElement): Blob {
   const width = canvas.width;
   const height = canvas.height;
   const context = context2d(canvas);
-  const imgData = context.getImageData(0, 0, width, height);
-  const data = imgData.data;
 
-  const parts: string[] = [
+  const parts: BlobPart[] = [
     `%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 ${width} ${height}\n%%Pages: 1\n%%Title: Converted Image\n%%Creator: frebies\n%%EndComments\n`,
     `/picstr ${width * 3} string def\ngsave\n0 0 translate\n${width} ${height} scale\n`,
     `${width} ${height} 8 [${width} 0 0 -${height} 0 ${height}] {currentfile picstr readhexstring pop} false 3 colorimage\ngrestore\n`,
   ];
 
-  let hex = "";
-  for (let i = 0; i < data.length; i += 4) {
-    hex += data[i].toString(16).padStart(2, "0") +
-           data[i + 1].toString(16).padStart(2, "0") +
-           data[i + 2].toString(16).padStart(2, "0");
-    if ((i / 4) % 30 === 29) hex += "\n";
+  // Hex text, a line break after every 30 pixels. Built in byte chunks a band of
+  // rows at a time, so a big picture never becomes one giant string (browsers cap
+  // string length) and never needs all its pixels read at once.
+  const digits = new TextEncoder().encode("0123456789abcdef");
+  const rowsPerBand = Math.max(1, Math.floor(4_000_000 / Math.max(1, width)));
+  let pending: Uint8Array[] = [];
+  let pendingBytes = 0;
+  let pixel = 0;
+  for (let top = 0; top < height; top += rowsPerBand) {
+    const rows = Math.min(rowsPerBand, height - top);
+    const data = context.getImageData(0, top, width, rows).data;
+    const count = width * rows;
+    const out = new Uint8Array(count * 6 + Math.ceil(count / 30) + 1);
+    let at = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      for (let channel = 0; channel < 3; channel += 1) {
+        const value = data[i + channel];
+        out[at++] = digits[value >> 4];
+        out[at++] = digits[value & 15];
+      }
+      if (pixel % 30 === 29) out[at++] = 10;
+      pixel += 1;
+    }
+    pending.push(out.subarray(0, at));
+    pendingBytes += at;
+    if (pendingBytes > 64 * 1024 * 1024) {
+      // Hand big runs to the browser's blob store so page memory stays small.
+      parts.push(new Blob(pending));
+      pending = [];
+      pendingBytes = 0;
+    }
   }
-  parts.push(hex + "\n%%EOF\n");
+  parts.push(...pending, "\n%%EOF\n");
 
   return new Blob(parts, { type: "application/postscript" });
 }
@@ -1175,8 +1256,6 @@ export function canvasToGifBlob(canvas: HTMLCanvasElement): Blob {
   const width = canvas.width;
   const height = canvas.height;
   const context = context2d(canvas);
-  const imgData = context.getImageData(0, 0, width, height);
-  const data = imgData.data;
 
   // 6x6x6 color cube (216 colors) + 40 grayscale levels = 256 colors
   const palette: number[][] = [];
@@ -1191,108 +1270,107 @@ export function canvasToGifBlob(canvas: HTMLCanvasElement): Blob {
     const v = Math.round((i / 39) * 255);
     palette.push([v, v, v]);
   }
+  const level = new Uint8Array(256);
+  for (let v = 0; v < 256; v++) level[v] = Math.min(5, Math.max(0, Math.round(v / 51)));
 
-  const indexedPixels = new Uint8Array(width * height);
-  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
-    const rIdx = Math.min(5, Math.max(0, Math.round(data[i] / 51)));
-    const gIdx = Math.min(5, Math.max(0, Math.round(data[i + 1] / 51)));
-    const bIdx = Math.min(5, Math.max(0, Math.round(data[i + 2] / 51)));
-    indexedPixels[p] = rIdx * 36 + gIdx * 6 + bIdx;
-  }
+  // Output in 1 MB pieces, so a big picture never needs one huge array.
+  const pieces: Uint8Array[] = [];
+  let piece = new Uint8Array(1 << 20);
+  let used = 0;
+  const put = (byte: number) => {
+    if (used === piece.length) {
+      pieces.push(piece);
+      piece = new Uint8Array(1 << 20);
+      used = 0;
+    }
+    piece[used++] = byte;
+  };
 
+  [0x47, 0x49, 0x46, 0x38, 0x39, 0x61].forEach(put); // 'GIF89a'
+  [width & 0xff, (width >> 8) & 0xff, height & 0xff, (height >> 8) & 0xff, 0xf7, 0x00, 0x00].forEach(put);
+  for (let i = 0; i < 256; i++) palette[i].forEach(put);
+  [0x21, 0xf9, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00].forEach(put);
+  [0x2c, 0x00, 0x00, 0x00, 0x00, width & 0xff, (width >> 8) & 0xff, height & 0xff, (height >> 8) & 0xff, 0x00].forEach(put);
+
+  // LZW, as GIF decoders expect it (the same scheme as omggif's writer). Codes are
+  // looked up in flat typed arrays; a generation stamp clears the table at once.
   const minCodeSize = 8;
   const clearCode = 1 << minCodeSize;
   const eoiCode = clearCode + 1;
-
-  const outBytes: number[] = [
-    0x47, 0x49, 0x46, 0x38, 0x39, 0x61, // 'GIF89a'
-    width & 0xff, (width >> 8) & 0xff,
-    height & 0xff, (height >> 8) & 0xff,
-    0xf7, 0x00, 0x00, // 256 colors
-  ];
-
-  for (let i = 0; i < 256; i++) {
-    const col = palette[i] ?? [0, 0, 0];
-    outBytes.push(col[0], col[1], col[2]);
-  }
-
-  outBytes.push(0x21, 0xf9, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00);
-  outBytes.push(0x2c, 0x00, 0x00, 0x00, 0x00);
-  outBytes.push(width & 0xff, (width >> 8) & 0xff);
-  outBytes.push(height & 0xff, (height >> 8) & 0xff);
-  outBytes.push(0x00, minCodeSize);
-
-  let curCodeSize = minCodeSize + 1;
+  put(minCodeSize);
+  const codes = new Int16Array(4096 * 256);
+  const stamps = new Uint32Array(4096 * 256);
+  let generation = 1;
   let nextCode = eoiCode + 1;
-  const dict = new Map<string, number>();
-
-  let accum = 0;
-  let accumBits = 0;
-  const subBlock: number[] = [];
-
-  function writeBits(code: number, numBits: number) {
-    accum |= code << accumBits;
-    accumBits += numBits;
-    while (accumBits >= 8) {
-      subBlock.push(accum & 0xff);
-      accum >>= 8;
-      accumBits -= 8;
-      if (subBlock.length === 254) {
-        outBytes.push(subBlock.length, ...subBlock);
-        subBlock.length = 0;
+  let codeSize = minCodeSize + 1;
+  const block = new Uint8Array(255);
+  let blockLength = 0;
+  let bits = 0;
+  let bitCount = 0;
+  const emit = (code: number) => {
+    bits |= code << bitCount;
+    bitCount += codeSize;
+    while (bitCount >= 8) {
+      block[blockLength++] = bits & 0xff;
+      bits >>>= 8;
+      bitCount -= 8;
+      if (blockLength === 255) {
+        put(255);
+        for (let i = 0; i < 255; i++) put(block[i]);
+        blockLength = 0;
       }
     }
-  }
+  };
 
-  function flushBits() {
-    if (accumBits > 0) {
-      subBlock.push(accum & 0xff);
-      accum = 0;
-      accumBits = 0;
-    }
-    if (subBlock.length > 0) {
-      outBytes.push(subBlock.length, ...subBlock);
-      subBlock.length = 0;
-    }
-  }
-
-  writeBits(clearCode, curCodeSize);
-
-  let prefix = "";
-  for (let i = 0; i < indexedPixels.length; i++) {
-    const k = indexedPixels[i].toString();
-    const pk = prefix === "" ? k : prefix + "," + k;
-    if (dict.has(pk)) {
-      prefix = pk;
-    } else {
-      const code = prefix === "" ? indexedPixels[i] : (prefix.includes(",") ? dict.get(prefix)! : Number(prefix));
-      writeBits(code, curCodeSize);
-      if (nextCode < 4096) {
-        dict.set(pk, nextCode++);
-        if (nextCode > (1 << curCodeSize) && curCodeSize < 12) {
-          curCodeSize++;
-        }
-      } else {
-        writeBits(clearCode, curCodeSize);
-        dict.clear();
-        curCodeSize = minCodeSize + 1;
+  emit(clearCode);
+  let prefix = -1;
+  const rowsPerBand = Math.max(1, Math.floor(4_000_000 / Math.max(1, width)));
+  for (let top = 0; top < height; top += rowsPerBand) {
+    const data = context.getImageData(0, top, width, Math.min(rowsPerBand, height - top)).data;
+    for (let i = 0; i < data.length; i += 4) {
+      const k = level[data[i]] * 36 + level[data[i + 1]] * 6 + level[data[i + 2]];
+      if (prefix < 0) {
+        prefix = k;
+        continue;
+      }
+      const key = (prefix << 8) | k;
+      if (stamps[key] === generation) {
+        prefix = codes[key];
+        continue;
+      }
+      emit(prefix);
+      if (nextCode === 4096) {
+        emit(clearCode);
+        generation += 1;
         nextCode = eoiCode + 1;
+        codeSize = minCodeSize + 1;
+      } else {
+        if (nextCode >= 1 << codeSize) codeSize += 1;
+        codes[key] = nextCode++;
+        stamps[key] = generation;
       }
       prefix = k;
     }
   }
-
-  if (prefix !== "") {
-    const code = prefix.includes(",") ? dict.get(prefix)! : Number(prefix);
-    writeBits(code, curCodeSize);
+  if (prefix >= 0) emit(prefix);
+  emit(eoiCode);
+  if (bitCount > 0) {
+    block[blockLength++] = bits & 0xff;
+    if (blockLength === 255) {
+      put(255);
+      for (let i = 0; i < 255; i++) put(block[i]);
+      blockLength = 0;
+    }
   }
+  if (blockLength > 0) {
+    put(blockLength);
+    for (let i = 0; i < blockLength; i++) put(block[i]);
+  }
+  put(0x00); // Terminator
+  put(0x3b); // Trailer
 
-  writeBits(eoiCode, curCodeSize);
-  flushBits();
-
-  outBytes.push(0x00, 0x3b); // Terminator + Trailer
-
-  return new Blob([new Uint8Array(outBytes)], { type: "image/gif" });
+  pieces.push(piece.subarray(0, used));
+  return new Blob(pieces, { type: "image/gif" });
 }
 
 /* ------------------------------------------------------------------ *
@@ -1314,16 +1392,23 @@ export async function canvasToBlob(
   if (format === "bmp") return canvasToBmpBlob(canvas);
   if (format === "ico") return canvasToIcoBlob(canvas, options.icoSize ?? 256, options.backgroundColor);
   if (format === "tiff") return canvasToTiffBlob(canvas);
-  if (format === "svg") return canvasToSvgBlob(canvas);
+  if (format === "svg") return canvasToSvgBlobInParts(canvas);
   if (format === "tga") return canvasToTgaBlob(canvas);
   if (format === "eps") return canvasToEpsBlob(canvas);
   if (format === "gif") return canvasToGifBlob(canvas);
+  if (format === "webp" && (canvas.width > WEBP_MAX_SIDE || canvas.height > WEBP_MAX_SIDE)) {
+    // The browser would quietly cut the picture down to fit, so say so instead.
+    throw new Error(
+      `WebP pictures can be at most ${WEBP_MAX_SIDE.toLocaleString("en-US")} pixels on each side. Pick a smaller size, or another format such as PNG or JPG.`,
+    );
+  }
 
   return new Promise((resolve, reject) => {
     try {
       canvas.toBlob(
         (blob) => {
           if (blob) resolve(blob);
+          else if (canvas.getContext("2d")?.isContextLost?.()) reject(new ImageTooBigError());
           else reject(new Error(`This browser could not encode the image to ${FORMAT_LABEL[format]}.`));
         },
         FORMAT_MIME[format],

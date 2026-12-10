@@ -8,7 +8,8 @@ import {
   Sparkles,
   WandSparkles,
 } from "lucide-react";
-import type { Tool } from "@/lib/registry/tools";
+import { creditLabel, type Tool } from "@/lib/registry/tools";
+import { FREE_OFFER } from "@/lib/site/offer";
 import {
   ActionBar,
   ChoiceCards,
@@ -222,7 +223,7 @@ export function TextToSpeechWorkspace({ tool }: { tool: Tool }) {
             Add paragraphs and pauses to shape the delivery. Your script stays here while you explore voices.
           </p>
         </div>
-        <ActionBar tool={tool} label="Generate speech" note="1 credit per generation · 25 free credits on sign-up" />
+        <ActionBar tool={tool} label="Generate speech" note={`${creditLabel(tool)} · ${FREE_OFFER.lines.join(" ")}`} />
       </WorkspaceGrid>
       <WorkspaceHistory tool={tool} />
     </>

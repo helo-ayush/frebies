@@ -357,6 +357,96 @@ export const DEFAULT_DUB_SETTINGS: DubSettings = {
 /** Most languages one upload can be dubbed into at once. */
 export const MAX_DUB_LANGUAGES_PER_RUN = 8;
 
+/** Largest extracted audio one dub accepts. */
+export const MAX_DUB_SOURCE_BYTES = 160 * 1024 * 1024;
+/** Most lines one dub's script may have. */
+export const MAX_DUB_SEGMENTS = 1800;
+/** Longest one line may be: its original words, and its translation. */
+export const MAX_DUB_SOURCE_LINE_CHARS = 1000;
+export const MAX_DUB_TRANSLATED_LINE_CHARS = 1200;
+/** A script may hold about this many characters per minute of audio (fast speech is about 1,000 to 1,200). */
+export const MAX_DUB_SCRIPT_CHARS_PER_MIN = 1500;
+/** A line may end at most this long after the audio does. */
+export const DUB_SEGMENT_END_SLACK_SEC = 1;
+/** A voice sample for a speaker is this many seconds long, at least and at most. */
+export const DUB_VOICE_CLIP_MIN_SEC = 3;
+export const DUB_VOICE_CLIP_MAX_SEC = 60;
+/** Largest one voice sample may be, as base64 text (about 18 MB of audio, the worker's own limit). */
+export const MAX_DUB_VOICE_CLIP_BASE64 = 25 * 1024 * 1024;
+/** All voice samples of one dub together, as base64 text. */
+export const MAX_DUB_VOICE_CLIPS_BASE64 = 40 * 1024 * 1024;
+/** Most speakers one dub's cast may list. */
+export const MAX_DUB_CAST = 12;
+/** One owner runs one dub (one upload, with all its languages) at a time. */
+export const MAX_DUB_ACTIVE_RUNS_PER_OWNER = 1;
+/** Most dubs waiting in line, across all owners. */
+export const MAX_DUB_QUEUED_JOBS = 50;
+/** Most lines one edit may change, and most edits one dub may get. */
+export const MAX_DUB_LINE_EDITS = 60;
+export const MAX_DUB_REVISIONS_PER_JOB = 20;
+/** Largest finished video that can be kept with a dub. */
+export const MAX_DUB_VIDEO_BYTES = 45 * 1024 * 1024;
+
+/** Thrown when the owner stopped a dub: the step in progress gives up quietly. */
+export class DubCancelledError extends Error {
+  constructor() {
+    super("Cancelled.");
+    this.name = "DubCancelledError";
+  }
+}
+
+export function isDubCancelled(err: unknown): err is DubCancelledError {
+  return err instanceof DubCancelledError;
+}
+
+/** Throws DubCancelledError once `signal` has aborted (the owner stopped the dub). */
+export function throwIfCancelled(signal?: AbortSignal | null): void {
+  if (signal?.aborted) throw new DubCancelledError();
+}
+
+/**
+ * A signal that aborts after `timeoutMs`, or as soon as `parent` aborts (the owner stopped the dub).
+ * Call `done()` when the request is over.
+ */
+export function timeoutSignal(
+  timeoutMs: number,
+  parent?: AbortSignal | null,
+): { signal: AbortSignal; done: () => void } {
+  const controller = new AbortController();
+  const onParentAbort = () => controller.abort();
+  const timer = setTimeout(() => controller.abort(), Math.max(1, timeoutMs));
+  if (parent) {
+    if (parent.aborted) controller.abort();
+    else parent.addEventListener("abort", onParentAbort, { once: true });
+  }
+  return {
+    signal: controller.signal,
+    done: () => {
+      clearTimeout(timer);
+      parent?.removeEventListener("abort", onParentAbort);
+    },
+  };
+}
+
+/** Waits `ms`; throws DubCancelledError as soon as `signal` aborts. */
+export function sleepUnlessCancelled(ms: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DubCancelledError());
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DubCancelledError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 export type DubJobSnapshot = {
   id: string;
   ownerId: string;
@@ -411,6 +501,10 @@ export type DubJobSnapshot = {
   modelUsed?: string | null;
   segments: DubAlignedSegment[];
   error: string | null;
+  /** Length of the uploaded audio as the server measured it, in seconds: what this dub is billed on. */
+  billableSeconds?: number;
+  /** The dub left the queue and began work. One that never started costs nothing. */
+  started?: boolean;
 };
 
 export function dubCredits(durationSeconds: number): number {

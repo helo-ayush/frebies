@@ -1,3 +1,4 @@
+import { upscaleCost } from "@/lib/billing/prices";
 import type { StorageProviderKind } from "@/lib/storage/generation-store";
 
 export type UpscaleFactor = 2 | 4;
@@ -33,7 +34,8 @@ export type UpscaleSettings = {
   metadata: boolean;
 };
 
-export const UPSCALE_COST = 2;
+/** The least an upscale costs (Fast, small result). */
+export const UPSCALE_COST = upscaleCost({ mode: "fast", outWidth: 1, outHeight: 1 });
 
 export const DEFAULT_UPSCALE_SETTINGS: UpscaleSettings = {
   tier: "free",
@@ -348,38 +350,96 @@ export type UpscaleValidationResult = {
   exceeds4kCap?: boolean;
   canCapTo4k?: boolean;
   canSwitchTo2x?: boolean;
+  /** The size limit would not make the image any larger (it is already that big): nothing to pay for. */
+  notLarger?: boolean;
   outputWidth: number;
   outputHeight: number;
   outputMegapixels: number;
 };
 
+/** The longest side each size limit allows. */
+export const UPSCALE_PRESET_LONG_EDGE: Record<Exclude<UpscaleTargetPreset, "exact">, number> = {
+  "1080p": 1920,
+  "2k": 2560,
+  "4k": 3840,
+};
+
+const PRESET_NAMES: Record<Exclude<UpscaleTargetPreset, "exact">, string> = {
+  "1080p": "1080p",
+  "2k": "2K",
+  "4k": "4K",
+};
+
+/**
+ * Whether a size limit makes this image larger. A limit sets the longest side to its own length, so for an
+ * image already that long or longer it would give back the same size, or a smaller one. "exact" always does.
+ */
+export function presetEnlarges(width: number, height: number, preset: UpscaleTargetPreset): boolean {
+  if (preset === "exact") return true;
+  const longEdge = Math.max(Math.round(width || 0), Math.round(height || 0));
+  if (longEdge <= 0) return true;
+  return UPSCALE_PRESET_LONG_EDGE[preset] > longEdge;
+}
+
+/** "Already larger than 2K": the largest size limit an image already reaches, or null when none. */
+export function presetsOutgrownNote(width: number, height: number): string | null {
+  const outgrown = (["4k", "2k", "1080p"] as const).find((preset) => !presetEnlarges(width, height, preset));
+  return outgrown ? `This image is already ${PRESET_NAMES[outgrown]} or larger.` : null;
+}
+
+/**
+ * Scale and size limit fitted to a new image: a limit that would not make it larger is turned off, then a
+ * result over ~4K drops to 2× or to the 4K limit when that fits. Returns `settings` itself when nothing changes.
+ */
+export function fitUpscaleSettings<T extends { factor: UpscaleFactor; targetPreset: UpscaleTargetPreset }>(
+  width: number,
+  height: number,
+  settings: T,
+): T {
+  let next = settings;
+  if (!presetEnlarges(width, height, next.targetPreset)) next = { ...next, targetPreset: "exact" };
+  const check = validateUpscaleRequest({ width, height, factor: next.factor, targetPreset: next.targetPreset });
+  if (!check.ok && check.exceeds4kCap) {
+    if (check.canSwitchTo2x) next = { ...next, factor: 2 };
+    else if (check.canCapTo4k) next = { ...next, targetPreset: "4k" };
+  }
+  return next;
+}
+
+/**
+ * What running a job again costs: the credits its run held, while the media server still says, else the
+ * price of the same input (lib/billing/prices.ts, as the server prices it: the measured size times the scale,
+ * after the size limit). Null when the server says the run was free, or the size is unknown.
+ */
+export function upscaleJobCredits(
+  job: Pick<UpscaleJobSnapshot, "tier" | "factor" | "targetPreset" | "originalWidth" | "originalHeight"> & {
+    credits?: { amount: number; state: string } | null;
+  },
+): number | null {
+  if (job.credits && typeof job.credits.amount === "number") {
+    if (job.credits.state === "free") return null;
+    if (job.credits.amount > 0) return job.credits.amount;
+  }
+  const target = upscaleTarget(job.originalWidth, job.originalHeight, job.factor, job.targetPreset);
+  if (!target.width || !target.height) return null;
+  return upscaleCredits(job.tier, job.factor, target.width, target.height);
+}
+
+/**
+ * What an upscale costs, from lib/billing/prices.ts (the table the worker charges from): Fast or Best detail,
+ * by the pixels of the result. With no result size yet, the least that mode can cost.
+ */
 export function upscaleCredits(
   tier: UpscaleTier,
-  factor: UpscaleFactor,
+  _factor: UpscaleFactor,
   outWidth?: number,
   outHeight?: number,
 ): number {
-  const hasDims = Boolean(outWidth && outHeight && outWidth > 0 && outHeight > 0);
-  if (!hasDims) {
-    if (tier === "pro") return factor === 4 ? 8 : 5;
-    return factor === 4 ? 3 : 2;
-  }
-  const longEdge = Math.max(outWidth!, outHeight!);
-  const pixels = outWidth! * outHeight!;
-
-  // Up to 1080p (~2.5 MP)
-  if (longEdge <= 1920 && pixels <= 2_500_000) {
-    return tier === "pro" ? 3 : 1;
-  }
-  // Up to 2K (~6 MP)
-  if (longEdge <= 2600 && pixels <= 6_000_000) {
-    return tier === "pro" ? 5 : 2;
-  }
-  // Up to ~4K (padded 4400 px / 19.5 MP)
-  if (tier === "pro") {
-    return factor === 4 ? 8 : 6;
-  }
-  return factor === 4 ? 4 : 3;
+  const mode = tier === "pro" ? "best" : "fast";
+  const width = Math.round(outWidth ?? 0);
+  const height = Math.round(outHeight ?? 0);
+  if (width > 0 && height > 0) return upscaleCost({ mode, outWidth: width, outHeight: height });
+  return upscaleCost({ mode, outWidth: 1, outHeight: 1 });
 }
 
 export function upscaleTarget(
@@ -390,12 +450,7 @@ export function upscaleTarget(
 ) {
   if (!width || !height) return { width: 0, height: 0 };
   if (targetPreset !== "exact") {
-    const maxEdgeMap: Record<Exclude<UpscaleTargetPreset, "exact">, number> = {
-      "1080p": 1920,
-      "2k": 2560,
-      "4k": 3840,
-    };
-    const maxEdge = maxEdgeMap[targetPreset];
+    const maxEdge = UPSCALE_PRESET_LONG_EDGE[targetPreset];
     const longEdge = Math.max(width, height);
     const ratio = maxEdge / longEdge;
     return {
@@ -468,6 +523,18 @@ export function validateUpscaleRequest(params: {
       };
     }
 
+    // A size limit the image already reaches would give back the same size or a smaller one: nothing to run.
+    if (params.targetPreset !== "exact" && !presetEnlarges(width, height, params.targetPreset)) {
+      return {
+        ok: false,
+        notLarger: true,
+        reason: `This image is already ${PRESET_NAMES[params.targetPreset]} or larger, so that size limit wouldn't make it bigger. Turn the limit off, or pick a larger one.`,
+        outputWidth: target.width,
+        outputHeight: target.height,
+        outputMegapixels,
+      };
+    }
+
     const outLongEdge = Math.max(target.width, target.height);
     if (outLongEdge > UPSCALE_MAX_OUTPUT_LONG_EDGE || outputPixels > UPSCALE_MAX_OUTPUT_PIXELS) {
       const twoX = upscaleTarget(width, height, 2, "exact");
@@ -476,8 +543,10 @@ export function validateUpscaleRequest(params: {
         Math.max(twoX.width, twoX.height) <= UPSCALE_MAX_OUTPUT_LONG_EDGE &&
         twoX.width * twoX.height <= UPSCALE_MAX_OUTPUT_PIXELS;
       const fourK = upscaleTarget(width, height, params.factor, "4k");
+      // Only when the 4K limit still makes the image larger (an image that is already 4K has nothing to gain).
       const canCapTo4k =
         params.targetPreset === "exact" &&
+        presetEnlarges(width, height, "4k") &&
         Math.max(fourK.width, fourK.height) <= UPSCALE_MAX_OUTPUT_LONG_EDGE &&
         fourK.width * fourK.height <= UPSCALE_MAX_OUTPUT_PIXELS;
 
@@ -487,9 +556,13 @@ export function validateUpscaleRequest(params: {
         canCapTo4k,
         canSwitchTo2x,
         reason: `Output ${target.width} × ${target.height} exceeds the ~4K maximum (${UPSCALE_MAX_OUTPUT_LONG_EDGE} px / 19.5 MP). ${
-          canSwitchTo2x
+          canSwitchTo2x && canCapTo4k
             ? "Switch to 2× or set the 4K size limit."
-            : "Enable the 4K size limit to stay within bounds."
+            : canSwitchTo2x
+              ? "Switch to 2×."
+              : canCapTo4k
+                ? "Enable the 4K size limit to stay within bounds."
+                : "This image is already close to 4K, so it can't be made larger here."
         }`,
         outputWidth: target.width,
         outputHeight: target.height,

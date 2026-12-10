@@ -24,7 +24,6 @@ import { DropChip } from "@/components/tool/kit/Dropzone";
 import { AudioDropzone } from "@/components/tool/audio/AudioDropzone";
 import { AudioFileMeta } from "@/components/tool/audio/AudioFileMeta";
 import { AudioPlayer, type AudioSelection } from "@/components/tool/audio/AudioPlayer";
-import { computePeaks, useAudioFile } from "@/components/tool/audio/useAudioFile";
 import {
   estimateEncodedBytes,
   estimatePcmBytes,
@@ -41,7 +40,8 @@ import {
   type TrimFormat,
   type TrimSettings,
 } from "./model";
-import { ConversionCancelled, cancelEngine } from "../converter/engine";
+import { AudioCancelled, failureMessage } from "../converter/local-engine";
+import { readingLabel, useAudioSource } from "../converter/useAudioSource";
 import { trimAudio } from "./engine";
 
 type Phase = "idle" | "running" | "done" | "error";
@@ -54,6 +54,7 @@ type TrimOutcome = {
   format: TrimFormat;
   bitrate: number;
   baseName: string;
+  release: () => void;
 };
 
 const STRUCTURAL_KEYS: (keyof TrimSettings)[] = [
@@ -77,9 +78,9 @@ const FORMAT_OPTIONS = TRIM_FORMATS.map((format) => ({
   title: format.hint,
 }));
 
-export function AudioTrimmerStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
-  const { item, error, dragging, inputRef, openPicker, onPick, onDragOver, onDragLeave, onDrop, clear } =
-    useAudioFile({ maxSizeMB, maxDurationMin: 30 });
+export function AudioTrimmerStudio() {
+  const { item, error, dragging, inputRef, openPicker, onPick, onDragOver, onDragLeave, onDrop, clear, engine } =
+    useAudioSource();
   const [settings, setSettings] = useState<TrimSettings>(DEFAULT_TRIM_SETTINGS);
   const [selection, setSelection] = useState<AudioSelection | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
@@ -91,14 +92,12 @@ export function AudioTrimmerStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
 
   const resultRef = useRef<TrimOutcome | null>(null);
   const runIdRef = useRef(0);
-  const cancelledRef = useRef(false);
-  const cancelRef = useRef<(() => void) | null>(null);
 
   resultRef.current = result;
 
   function revokeResult() {
     if (resultRef.current) {
-      URL.revokeObjectURL(resultRef.current.url);
+      resultRef.current.release();
       resultRef.current = null;
     }
     setResult(null);
@@ -118,11 +117,9 @@ export function AudioTrimmerStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
     setSelection({ start, end });
   }, [item]);
 
-  // A new source file invalidates any previous trim.
+  // A new source file invalidates any previous trim (the file hook has already stopped its run).
   useEffect(() => {
     runIdRef.current += 1;
-    cancelledRef.current = true;
-    cancelEngine();
     revokeResult();
     setPhase("idle");
     setRunError(null);
@@ -133,7 +130,7 @@ export function AudioTrimmerStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
 
   useEffect(
     () => () => {
-      if (resultRef.current) URL.revokeObjectURL(resultRef.current.url);
+      resultRef.current?.release();
     },
     [],
   );
@@ -141,15 +138,21 @@ export function AudioTrimmerStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
   const trimDuration = selection ? Math.max(0, selection.end - selection.start) : 0;
   const estimated = item
     ? settings.format === "wav"
-      ? estimatePcmBytes(trimDuration, item.sampleRate || 44100, item.channels || 2)
+      ? estimatePcmBytes(
+          trimDuration,
+          item.sampleRate || 44100,
+          item.channels || 2,
+          item.analysis?.pcm?.bits ?? 16,
+        )
       : estimateEncodedBytes(trimDuration, settings.bitrate)
     : 0;
   const minGap = item ? Math.min(0.2, item.duration / 20) : 0.2;
   const sourceFormat = item ? fileFormatLabel(item.file) : "—";
   const lossless = settings.format === "wav";
   const busy = phase === "running";
-  const canRun = Boolean(item && !item.decoding && item.buffer && selection && trimDuration > 0 && !busy);
-  const decodeFailed = Boolean(item && !item.decoding && !item.buffer);
+  const reading = Boolean(item?.decoding);
+  const canRun = Boolean(item?.analysis && selection && trimDuration > 0 && !busy);
+  const decodeFailed = Boolean(item && !item.decoding && !item.analysis);
 
   function patch(next: Partial<TrimSettings>) {
     setSettings((current) => ({ ...current, ...next }));
@@ -171,101 +174,66 @@ export function AudioTrimmerStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
   }
 
   async function runTrim() {
-    const source = item?.buffer;
-    if (!item || !source || !selection || busy || !canRun) return;
+    const analysis = item?.analysis;
+    if (!item || !analysis || !selection || busy || !canRun) return;
     const usedSelection = { ...selection };
     const usedSettings = { ...settings };
     setPhase("running");
     setProgress({ value: 0, label: "Preparing…" });
     setRunError(null);
     setStale(false);
-    cancelledRef.current = false;
     const runId = ++runIdRef.current;
 
-    cancelRef.current = () => {
-      cancelledRef.current = true;
-      cancelEngine();
-    };
-
     try {
-      const trimmed = await trimAudio(
-        source,
+      const output = await trimAudio(
+        engine(),
+        item.file,
+        analysis,
         usedSelection,
         usedSettings,
         item.name,
         (value, label) => {
           if (runIdRef.current === runId) setProgress({ value, label });
         },
-        () => cancelledRef.current || runIdRef.current !== runId,
       );
-      if (cancelledRef.current || runIdRef.current !== runId) return;
-
-      const outcome = await describeTrimmed(trimmed.blob, usedSettings, item, usedSelection);
-      if (cancelledRef.current || runIdRef.current !== runId) {
-        URL.revokeObjectURL(outcome.url);
+      if (runIdRef.current !== runId) {
+        output.release();
         return;
       }
+      // The waveform of the kept part is the matching slice of the one already drawn.
+      const total = item.duration || 1;
+      const from = Math.floor((usedSelection.start / total) * item.peaks.length);
+      const to = Math.ceil((usedSelection.end / total) * item.peaks.length);
+      const outcome: TrimOutcome = {
+        url: output.url,
+        size: output.size,
+        duration: usedSelection.end - usedSelection.start,
+        peaks: item.peaks.slice(from, Math.max(from + 1, to)),
+        format: usedSettings.format,
+        bitrate: usedSettings.bitrate,
+        baseName: item.name.replace(/\.[^.]+$/, ""),
+        release: output.release,
+      };
       revokeResult();
       resultRef.current = outcome;
       setResult(outcome);
       setPhase("done");
       setProgress({ value: 1, label: "Done" });
     } catch (trimError) {
-      if (
-        trimError instanceof ConversionCancelled ||
-        cancelledRef.current ||
-        runIdRef.current !== runId
-      ) {
-        setPhase("idle");
+      if (trimError instanceof AudioCancelled || runIdRef.current !== runId) {
+        if (runIdRef.current === runId) setPhase("idle");
         return;
       }
-      setRunError(trimError instanceof Error ? trimError.message : "Trimming failed. Try again.");
+      setRunError(failureMessage(trimError, "trim"));
       setPhase("error");
-    } finally {
-      cancelRef.current = null;
     }
   }
 
   function cancelRun() {
-    cancelRef.current?.();
+    runIdRef.current += 1;
+    engine().cancel();
     setPhase("idle");
     setProgress({ value: 0, label: "Preparing…" });
-  }
-
-  async function describeTrimmed(
-    blob: Blob,
-    usedSettings: TrimSettings,
-    source: NonNullable<typeof item>,
-    usedSelection: AudioSelection,
-  ) {
-    const url = URL.createObjectURL(blob);
-    try {
-      const context = new AudioContext();
-      const decoded = await context.decodeAudioData(await blob.arrayBuffer());
-      await context.close();
-      return {
-        url,
-        size: blob.size,
-        duration: decoded.duration,
-        peaks: computePeaks(decoded.getChannelData(0)),
-        format: usedSettings.format,
-        bitrate: usedSettings.bitrate,
-        baseName: source.name.replace(/\.[^.]+$/, ""),
-      };
-    } catch {
-      const total = source.duration || 1;
-      const from = Math.floor((usedSelection.start / total) * source.peaks.length);
-      const to = Math.ceil((usedSelection.end / total) * source.peaks.length);
-      return {
-        url,
-        size: blob.size,
-        duration: usedSelection.end - usedSelection.start,
-        peaks: source.peaks.slice(from, to),
-        format: usedSettings.format,
-        bitrate: usedSettings.bitrate,
-        baseName: source.name.replace(/\.[^.]+$/, ""),
-      };
-    }
   }
 
   function discardResult() {
@@ -291,7 +259,7 @@ export function AudioTrimmerStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
     runError && phase === "error"
       ? runError
       : decodeFailed
-        ? "This file could not be decoded in your browser. Try an MP3, WAV, M4A or OGG file."
+        ? (item?.problem ?? "This file could not be read in your browser. Try an MP3, WAV, M4A or OGG file.")
         : null;
 
   function notices(className: string) {
@@ -319,7 +287,7 @@ export function AudioTrimmerStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
             title="Drop audio to trim"
             description="Drag two handles across the waveform, loop the selection to check it, then export."
             buttonLabel="Choose audio"
-            limits={`MP3, WAV, M4A or OGG · up to ${maxSizeMB} MB`}
+            limits="MP3, WAV, M4A or OGG · no size limit"
             onChoose={() => openPicker()}
             dragging={dragging}
             onDragOver={onDragOver}
@@ -471,10 +439,10 @@ export function AudioTrimmerStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
                     ? `Trim to ${formatTime(trimDuration, true)} · ${trimFormatName(settings.format)}`
                     : "Trim audio"
                 }
-                busyLabel={busy ? stageLabel(progress.label) : "Reading audio…"}
+                busyLabel={busy ? stageLabel(progress.label) : readingLabel(item?.stage)}
                 icon={<Scissors size={16} aria-hidden />}
-                busy={busy || Boolean(item?.decoding)}
-                progress={busy ? progress.value : undefined}
+                busy={busy || reading}
+                progress={busy ? progress.value : reading ? item?.progress : undefined}
                 disabled={!canRun}
                 onClick={() => void runTrim()}
                 hint={
@@ -544,22 +512,25 @@ export function AudioTrimmerStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
             onChange={(metadata) => patch({ metadata })}
           />
 
-          {!lossless ? (
-            <Note>
-              The first MP3, M4A or OGG export downloads the encoder once (about 32 MB). WAV needs no
-              download.
-            </Note>
-          ) : null}
+          <Note>The first trim downloads the audio engine once (about 32 MB).</Note>
         </div>
       </StudioRail>
     </StudioFrame>
   );
 }
 
-/** "Encoding MP3 · 40%" → "Encoding MP3": the button shows the overall percentage itself. */
+/** "Trimming to MP3 · 40%" → "Trimming to MP3": the button shows the percentage itself. */
 function stageLabel(label: string): string {
-  if (label.startsWith("Downloading")) return "Downloading encoder";
+  if (label.startsWith("Downloading")) return "Downloading the audio engine";
   return label.replace(/\s*·\s*\d+%$/, "").replace(/…$/, "") || "Working";
+}
+
+/** Typed times: seconds ("95.5"), m:ss.d ("1:35.5"), or h:mm:ss.d for long files ("1:02:03.5"). */
+function parseClock(text: string): number | null {
+  const match = text.trim().match(/^(\d+):(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?$/);
+  if (!match) return parseTimeInput(text);
+  const [, hours, minutes, secs, fraction] = match;
+  return Number(hours) * 3600 + Number(minutes) * 60 + Number(secs) + (fraction ? Number(`0.${fraction}`) : 0);
 }
 
 function trimSummary(outcome: TrimOutcome): string {
@@ -598,7 +569,7 @@ function TimeField({
   }, [value]);
 
   function commit() {
-    const parsed = parseTimeInput(text);
+    const parsed = parseClock(text);
     if (parsed === null) {
       setText(formatTime(value, true));
       return;

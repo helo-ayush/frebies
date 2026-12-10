@@ -901,13 +901,26 @@ class Flower {
     while (from < total) {
       const head = from > 0 && Boolean(made.head);
       const room = this.foot - this.y;
-      let to = total;
+      // Only a window of rows that more than fills the room is laid out to find where the page ends, not
+      // every row left (that made a long sheet take minutes: each page laid out the whole rest of it).
+      // It is doubled once more past the room, so a cell spanning rows near its end cannot move the break.
+      let window = 64;
+      let to = Math.min(total, from + window);
       let part = rowsOf(made, from, to, head);
+      while (to < total && part.h <= room + 0.5) {
+        window *= 2;
+        to = Math.min(total, from + window);
+        part = rowsOf(made, from, to, head);
+      }
+      if (to < total) {
+        to = Math.min(total, from + window * 2);
+        part = rowsOf(made, from, to, head);
+      }
       if (part.h > room + 0.5) {
         const lay = layTable({ ...part, id: "", x: 0, y: 0 });
         const shift = head ? 1 : 0;
         let fit = 0;
-        while (fit < total - from && lay.ys[fit + shift + 1] <= room + 0.5) fit += 1;
+        while (fit < to - from && lay.ys[fit + shift + 1] <= room + 0.5) fit += 1;
         if (fit === 0) {
           if (this.y > this.top + 1) {
             this.next();

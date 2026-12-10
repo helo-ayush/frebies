@@ -5,6 +5,7 @@ import { Field, OptionCard, Segmented } from "@/components/tool/kit";
 import { PaidSlider, PaidToggle } from "@/components/tool/paid/PaidControls";
 import { RailSection } from "@/components/tool/studio/RailSection";
 import { RailColors, RailHint, RailLabel, RailPick, RailReset } from "@/components/tool/studio/RailControls";
+import { CREDITS_LIVE } from "@/lib/site/business";
 import {
   DEFAULT_UPSCALE_SETTINGS,
   FREE_UPSCALE_MODELS,
@@ -14,6 +15,8 @@ import {
   UPSCALE_PROFILES,
   UPSCALE_TARGET_PRESETS,
   getUpscaleModelMeta,
+  presetEnlarges,
+  presetsOutgrownNote,
   upscaleCredits,
   upscaleTarget,
   validateUpscaleRequest,
@@ -104,6 +107,8 @@ export function UpscalerControls({
       settings.face === preset.face,
   );
   const targetDims = upscaleTarget(sourceWidth, sourceHeight, settings.factor, settings.targetPreset);
+  /** "This image is already 2K or larger." when some size limits are off for it. */
+  const outgrown = hasImage ? presetsOutgrownNote(sourceWidth, sourceHeight) : null;
   const validation = hasImage
     ? validateUpscaleRequest({
         width: sourceWidth,
@@ -151,9 +156,11 @@ export function UpscalerControls({
               title={
                 <span className="flex items-baseline justify-between gap-2">
                   <span>Fast</span>
-                  <span className="fb-num text-[13px] font-normal opacity-65">
-                    {creditsLabel(upscaleCredits("free", settings.factor, targetDims.width, targetDims.height))}
-                  </span>
+                  {CREDITS_LIVE ? (
+                    <span className="fb-num text-[13px] font-normal opacity-65">
+                      {creditsLabel(upscaleCredits("free", settings.factor, targetDims.width, targetDims.height))}
+                    </span>
+                  ) : null}
                 </span>
               }
               detail="Sharp, clean result in a few seconds."
@@ -164,9 +171,11 @@ export function UpscalerControls({
               title={
                 <span className="flex items-baseline justify-between gap-2">
                   <span>Best detail</span>
-                  <span className="fb-num text-[13px] font-normal opacity-65">
-                    {creditsLabel(upscaleCredits("pro", settings.factor, targetDims.width, targetDims.height))}
-                  </span>
+                  {CREDITS_LIVE ? (
+                    <span className="fb-num text-[13px] font-normal opacity-65">
+                      {creditsLabel(upscaleCredits("pro", settings.factor, targetDims.width, targetDims.height))}
+                    </span>
+                  ) : null}
                 </span>
               }
               detail="Rebuilds faces, skin and fine texture. Slower."
@@ -197,10 +206,13 @@ export function UpscalerControls({
               value: preset.value,
               label: CAP_LABELS[preset.value],
               title: preset.hint,
+              // A limit the image already reaches wouldn't make it any bigger, so there is nothing to pay for.
+              disabled: hasImage && !presetEnlarges(sourceWidth, sourceHeight, preset.value),
             }))}
             value={settings.targetPreset}
             onChange={(targetPreset) => onPatch({ targetPreset })}
           />
+          {outgrown && !(validation && !validation.ok) ? <RailHint>{outgrown}</RailHint> : null}
           {validation && !validation.ok ? (
             <div className="mt-2.5 border border-danger/35 bg-danger-soft/40 px-3 py-2 text-[12.5px] leading-snug text-danger">
               <p>{validation.reason}</p>

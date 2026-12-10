@@ -47,6 +47,29 @@ export function castToSpeakerVoices(cast: CastEntry[], saved: SavedCustomVoice[]
   });
 }
 
+/**
+ * Whether a dub with this cast copies anyone's voice, so it needs the consent box: a speaker kept in their own
+ * voice, a saved or recorded voice, or a speaker the script shows who is not on the cast (anyone not on it is
+ * cloned from the file). A cast of studio voices only copies nobody's voice.
+ */
+export function castCopiesVoice(cast: readonly CastEntry[], scriptSpeakers: readonly { speaker: number }[] = []): boolean {
+  if (cast.some((entry) => entry.voice.kind !== "studio")) return true;
+  return scriptSpeakers.some((s) => s.speaker >= cast.length);
+}
+
+/** One key for the voices picked: changing any of them takes back the consent given for the old ones. */
+export function castVoiceKey(cast: readonly CastEntry[]): string {
+  return cast
+    .map((entry) => {
+      const voice = entry.voice;
+      if (voice.kind === "studio") return `studio:${voice.voiceId}`;
+      if (voice.kind === "saved") return `saved:${voice.voiceId}`;
+      if (voice.kind === "custom") return `custom:${voice.previewUrl}`;
+      return "own";
+    })
+    .join("|");
+}
+
 type Tab = "auto" | "saved" | "studio" | "custom";
 
 /** A speaker of the script: when they first talk. */

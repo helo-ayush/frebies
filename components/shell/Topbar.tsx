@@ -7,9 +7,11 @@ import { LogOut } from "lucide-react";
 import { Wordmark, LogoMark } from "@/components/brand/Wordmark";
 import { PanelGlyph, SearchGlyph } from "@/components/icons/NavGlyph";
 import { useAuthSession } from "@/components/auth/AuthContext";
+import { BalanceBadge } from "@/components/billing/BalanceBadge";
 import { Roll } from "@/components/site/kit";
 import { SoundToggle } from "@/components/ui/sound";
 import { categories, getCategory, getTool, tools } from "@/lib/registry/tools";
+import { FREE_OFFER } from "@/lib/site/offer";
 
 type Crumb = { label: string; href?: string };
 
@@ -142,6 +144,8 @@ export function Topbar({
           className="hidden h-10 w-10 shrink-0 place-items-center text-muted transition-colors hover:bg-hover hover:text-ink sm:grid"
         />
 
+        {isSignedIn ? <BalanceBadge className="shrink-0" /> : null}
+
         {isSignedIn && user ? (
           <div className="hidden items-center gap-3 sm:flex">
             <span className="flex items-center gap-2.5" title={user.email ?? undefined}>
@@ -180,7 +184,7 @@ export function Topbar({
               className="fb-btn fb-ear !hidden !h-10 !px-4 !text-[13px] xl:!inline-flex"
               style={{ ["--ear" as string]: "11px" }}
             >
-              25 free credits
+              {FREE_OFFER.button}
             </Link>
           </div>
         )}

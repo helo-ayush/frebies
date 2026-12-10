@@ -278,7 +278,8 @@ body {
 .fb-run[data-tone="done"]:hover > .fb-run-icon svg { transform: translateY(3px); }
 .fb-run[data-tone="ink"] { background: var(--fb-ink); }
 .fb-run[data-tone="ink"]::before { background: var(--fb-coral-deep); }
-.fb-run:disabled:not([aria-busy="true"]) { background: #cbcac6; color: #6f6e74; cursor: not-allowed; }
+/* Dark enough to read (5:1): a run button that can't start often says why ("Not enough credits"). */
+.fb-run:disabled:not([aria-busy="true"]) { background: #cbcac6; color: #4a494f; cursor: not-allowed; }
 .fb-run:disabled:not([aria-busy="true"]) > .fb-run-icon { background: rgba(0, 0, 0, 0.07); }
 .fb-run[aria-busy="true"] { background: #8f2a10; cursor: progress; }
 .fb-run-fill {

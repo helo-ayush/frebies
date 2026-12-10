@@ -72,18 +72,46 @@ export function renderPdfPage(
 
   const imageWidth = (image as HTMLImageElement).naturalWidth || (image as HTMLCanvasElement).width || 1;
   const imageHeight = (image as HTMLImageElement).naturalHeight || (image as HTMLCanvasElement).height || 1;
+  const fit = options.fit === "cover" ? "cover" : options.fit === "stretch" ? "stretch" : "contain";
 
-  const fitted = drawRegion(
-    image,
-    { x: 0, y: 0, width: imageWidth, height: imageHeight },
-    { width: areaWidth, height: areaHeight },
-    {
-      fit: options.fit === "cover" ? "cover" : options.fit === "stretch" ? "stretch" : "contain",
-      grayscale: Boolean(options.grayscale),
-    },
-  );
-
-  context.drawImage(fitted, Math.round(insetX), Math.round(insetY));
+  if (options.grayscale) {
+    const fitted = drawRegion(
+      image,
+      { x: 0, y: 0, width: imageWidth, height: imageHeight },
+      { width: areaWidth, height: areaHeight },
+      { fit, grayscale: true },
+    );
+    context.drawImage(fitted, Math.round(insetX), Math.round(insetY));
+    fitted.width = 0;
+    fitted.height = 0;
+  } else {
+    // Straight onto the page: the same result without a second full-size canvas,
+    // which matters for big pictures on "Fit image" pages.
+    let drawWidth = areaWidth;
+    let drawHeight = areaHeight;
+    let drawX = 0;
+    let drawY = 0;
+    if (fit !== "stretch") {
+      const scale =
+        fit === "cover"
+          ? Math.max(areaWidth / imageWidth, areaHeight / imageHeight)
+          : Math.min(areaWidth / imageWidth, areaHeight / imageHeight);
+      drawWidth = imageWidth * scale;
+      drawHeight = imageHeight * scale;
+      drawX = (areaWidth - drawWidth) * 0.5;
+      drawY = (areaHeight - drawHeight) * 0.5;
+    }
+    const left = Math.round(insetX);
+    const top = Math.round(insetY);
+    context.save();
+    context.beginPath();
+    context.rect(left, top, areaWidth, areaHeight);
+    context.clip();
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "high";
+    context.drawImage(image, 0, 0, imageWidth, imageHeight, left + drawX, top + drawY, drawWidth, drawHeight);
+    context.restore();
+  }
 
   if (options.pageNumber) {
     const fontSize = Math.max(9, Math.round(height * 0.012));

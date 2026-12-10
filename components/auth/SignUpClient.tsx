@@ -5,15 +5,16 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useSignUp } from "@clerk/react";
 import { KeyRound, UserPlus } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { AUTH_ROUTES, sanitizeRedirectUrl } from "@/lib/auth/clerk-config";
+import { AUTH_ROUTES, afterAuthDestination, sanitizeRedirectUrl } from "@/lib/auth/clerk-config";
 import {
   extractSignalError,
   parseClerkAuthError,
   type ParsedAuthError,
 } from "@/lib/auth/clerk-errors";
+import { FREE_OFFER } from "@/lib/site/offer";
 import { useAuthSession } from "./AuthContext";
 import { AuthCodeVerification } from "./AuthCodeVerification";
-import { AuthDivider, AuthErrorBanner, AuthHeading, AuthShell } from "./AuthShell";
+import { AuthDivider, AuthErrorBanner, AuthHeading, AuthLegalNote, AuthShell } from "./AuthShell";
 import { AuthField, AuthSubmit, PasswordInput } from "./AuthSubmit";
 import { GoogleOAuthButton } from "./GoogleOAuthButton";
 
@@ -93,7 +94,7 @@ function SignUpView({
           ? "Type the code from your email. It opens your account on the last digit."
           : step === "missing_fields"
             ? "One last detail and you are in."
-            : "25 credits for the AI tools, and a library of what you make."}
+            : FREE_OFFER.signup}
       </AuthHeading>
 
       {error && (
@@ -114,6 +115,8 @@ function SignUpView({
             transition={{ duration: 0.2 }}
             className="space-y-5"
           >
+            <AuthLegalNote action="creating an account" />
+
             <GoogleOAuthButton
               label="Sign up with Google"
               loading={oauthBusy}
@@ -334,8 +337,8 @@ function ClerkSignUpFlow({
   async function finalizeSignUp() {
     const res = await signUp.finalize({
       navigate: async ({ decorateUrl }) => {
-        const destination = decorateUrl(redirectUrl);
-        if (destination.startsWith("http")) {
+        const destination = afterAuthDestination(decorateUrl(redirectUrl), redirectUrl);
+        if (destination.startsWith("https://")) {
           window.location.href = destination;
           return;
         }

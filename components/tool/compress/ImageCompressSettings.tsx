@@ -245,7 +245,6 @@ export function ImageCompressSettings({
             <RailStepper
               label={`Target file size in ${settings.targetUnit}`}
               min={1}
-              max={settings.targetUnit === "MB" ? 100 : 100000}
               step={settings.targetUnit === "MB" ? 0.1 : 1}
               value={settings.targetValue}
               placeholder="100"

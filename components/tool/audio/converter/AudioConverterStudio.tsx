@@ -24,7 +24,6 @@ import { DropChip } from "@/components/tool/kit/Dropzone";
 import { AudioDropzone } from "@/components/tool/audio/AudioDropzone";
 import { AudioFileMeta } from "@/components/tool/audio/AudioFileMeta";
 import { AudioPlayer } from "@/components/tool/audio/AudioPlayer";
-import { computePeaks, useAudioFile } from "@/components/tool/audio/useAudioFile";
 import { fileFormatLabel, formatBytes } from "@/components/tool/audio/format";
 import {
   AUDIO_FORMATS,
@@ -43,7 +42,9 @@ import {
   type ChannelMode,
   type ConverterSettings,
 } from "./model";
-import { ConversionCancelled, cancelEngine, convertAudio } from "./engine";
+import { convertAudio } from "./engine";
+import { AudioCancelled, failureMessage } from "./local-engine";
+import { readingLabel, useAudioSource } from "./useAudioSource";
 
 type Phase = "idle" | "running" | "done" | "error";
 
@@ -54,6 +55,7 @@ type ConversionOutcome = {
   peaks: number[];
   format: AudioFormat;
   baseName: string;
+  release: () => void;
 };
 
 const STRUCTURAL_KEYS: (keyof ConverterSettings)[] = [
@@ -96,9 +98,9 @@ const LISTEN = [
   { value: "before", label: "Original" },
 ] as const;
 
-export function AudioConverterStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
-  const { item, error, dragging, inputRef, openPicker, onPick, onDragOver, onDragLeave, onDrop, clear } =
-    useAudioFile({ maxSizeMB, maxDurationMin: 30 });
+export function AudioConverterStudio() {
+  const { item, error, dragging, inputRef, openPicker, onPick, onDragOver, onDragLeave, onDrop, clear, engine } =
+    useAudioSource();
   const [settings, setSettings] = useState<ConverterSettings>(DEFAULT_CONVERTER_SETTINGS);
   const [phase, setPhase] = useState<Phase>("idle");
   const [progress, setProgress] = useState({ value: 0, label: "Preparing…" });
@@ -109,24 +111,20 @@ export function AudioConverterStudio({ maxSizeMB = 50 }: { maxSizeMB?: number })
 
   const resultRef = useRef<ConversionOutcome | null>(null);
   const runIdRef = useRef(0);
-  const cancelledRef = useRef(false);
-  const cancelRef = useRef<(() => void) | null>(null);
 
   resultRef.current = result;
 
   function revokeResult() {
     if (resultRef.current) {
-      URL.revokeObjectURL(resultRef.current.url);
+      resultRef.current.release();
       resultRef.current = null;
     }
     setResult(null);
   }
 
-  // A new source file invalidates any previous conversion.
+  // A new source file invalidates any previous conversion (the file hook has already stopped its run).
   useEffect(() => {
     runIdRef.current += 1;
-    cancelledRef.current = true;
-    cancelEngine();
     revokeResult();
     setPhase("idle");
     setRunError(null);
@@ -137,7 +135,7 @@ export function AudioConverterStudio({ maxSizeMB = 50 }: { maxSizeMB?: number })
 
   useEffect(
     () => () => {
-      if (resultRef.current) URL.revokeObjectURL(resultRef.current.url);
+      resultRef.current?.release();
     },
     [],
   );
@@ -150,8 +148,9 @@ export function AudioConverterStudio({ maxSizeMB = 50 }: { maxSizeMB?: number })
   const sourceFormat = item ? fileFormatLabel(item.file) : "—";
   const estimated = item ? estimateOutputBytes(shown, item.duration) : 0;
   const busy = phase === "running";
-  const canRun = Boolean(item && !item.decoding && item.buffer && !busy);
-  const decodeFailed = Boolean(item && !item.decoding && !item.buffer);
+  const reading = Boolean(item?.decoding);
+  const canRun = Boolean(item?.analysis && !busy);
+  const decodeFailed = Boolean(item && !item.decoding && !item.analysis);
   const advancedSummary = `${SAMPLE_RATES.find((rate) => rate.value === settings.sampleRate)?.label} · ${settings.channels}`;
 
   function patch(next: Partial<ConverterSettings>) {
@@ -161,36 +160,35 @@ export function AudioConverterStudio({ maxSizeMB = 50 }: { maxSizeMB?: number })
   }
 
   async function runConversion() {
-    const source = item?.buffer;
-    if (!item || !source || busy || !canRun) return;
+    const analysis = item?.analysis;
+    if (!item || !analysis || busy || !canRun) return;
+    const usedSettings = { ...settings };
     setPhase("running");
     setProgress({ value: 0, label: "Preparing…" });
     setRunError(null);
     setStale(false);
-    cancelledRef.current = false;
     const runId = ++runIdRef.current;
 
-    cancelRef.current = () => {
-      cancelledRef.current = true;
-      cancelEngine();
-    };
-
     try {
-      const converted = await convertAudio(
-        source,
-        settings,
-        (value, label) => {
-          if (runIdRef.current === runId) setProgress({ value, label });
-        },
-        () => cancelledRef.current || runIdRef.current !== runId,
-      );
-      if (cancelledRef.current || runIdRef.current !== runId) return;
-
-      const outcome = await describeResult(converted.blob, settings, item);
-      if (cancelledRef.current || runIdRef.current !== runId) {
-        URL.revokeObjectURL(outcome.url);
+      const converted = await convertAudio(engine(), item.file, analysis, usedSettings, (value, label) => {
+        if (runIdRef.current === runId) setProgress({ value, label });
+      });
+      if (runIdRef.current !== runId) {
+        converted.output.release();
         return;
       }
+      const total = analysis.duration || 1;
+      const from = Math.floor((converted.start / total) * item.peaks.length);
+      const to = Math.ceil((converted.end / total) * item.peaks.length);
+      const outcome: ConversionOutcome = {
+        url: converted.output.url,
+        size: converted.output.size,
+        duration: Math.max(0, converted.end - converted.start),
+        peaks: item.peaks.slice(from, Math.max(from + 1, to)),
+        format: usedSettings.format,
+        baseName: item.name.replace(/\.[^.]+$/, ""),
+        release: converted.output.release,
+      };
       revokeResult();
       resultRef.current = outcome;
       setResult(outcome);
@@ -198,57 +196,20 @@ export function AudioConverterStudio({ maxSizeMB = 50 }: { maxSizeMB?: number })
       setPhase("done");
       setProgress({ value: 1, label: "Done" });
     } catch (conversionError) {
-      if (
-        conversionError instanceof ConversionCancelled ||
-        cancelledRef.current ||
-        runIdRef.current !== runId
-      ) {
-        setPhase("idle");
+      if (conversionError instanceof AudioCancelled || runIdRef.current !== runId) {
+        if (runIdRef.current === runId) setPhase("idle");
         return;
       }
-      setRunError(
-        conversionError instanceof Error ? conversionError.message : "Conversion failed. Try again.",
-      );
+      setRunError(failureMessage(conversionError, "convert"));
       setPhase("error");
-    } finally {
-      cancelRef.current = null;
     }
   }
 
   function cancelRun() {
-    cancelRef.current?.();
+    runIdRef.current += 1;
+    engine().cancel();
     setPhase("idle");
     setProgress({ value: 0, label: "Preparing…" });
-  }
-
-  async function describeResult(
-    blob: Blob,
-    usedSettings: ConverterSettings,
-    source: NonNullable<typeof item>,
-  ) {
-    const url = URL.createObjectURL(blob);
-    try {
-      const context = new AudioContext();
-      const decoded = await context.decodeAudioData(await blob.arrayBuffer());
-      await context.close();
-      return {
-        url,
-        size: blob.size,
-        duration: decoded.duration,
-        peaks: computePeaks(decoded.getChannelData(0)),
-        format: usedSettings.format,
-        baseName: source.name.replace(/\.[^.]+$/, ""),
-      };
-    } catch {
-      return {
-        url,
-        size: blob.size,
-        duration: source.duration,
-        peaks: source.peaks,
-        format: usedSettings.format,
-        baseName: source.name.replace(/\.[^.]+$/, ""),
-      };
-    }
   }
 
   function startOver() {
@@ -272,7 +233,7 @@ export function AudioConverterStudio({ maxSizeMB = 50 }: { maxSizeMB?: number })
     runError && phase === "error"
       ? runError
       : decodeFailed
-        ? "This file could not be decoded in your browser. Try an MP3, WAV, M4A or OGG file."
+        ? (item?.problem ?? "This file could not be read in your browser. Try an MP3, WAV, M4A or OGG file.")
         : null;
 
   function notices(className: string) {
@@ -300,7 +261,7 @@ export function AudioConverterStudio({ maxSizeMB = 50 }: { maxSizeMB?: number })
             title="Drop audio to convert"
             description="Listen to it first, then pick the format and quality you need."
             buttonLabel="Choose audio"
-            limits={`MP3, WAV, M4A or OGG · up to ${maxSizeMB} MB`}
+            limits="MP3, WAV, M4A or OGG · no size limit"
             onChoose={() => openPicker()}
             dragging={dragging}
             onDragOver={onDragOver}
@@ -381,10 +342,10 @@ export function AudioConverterStudio({ maxSizeMB = 50 }: { maxSizeMB?: number })
               />
               <PrimaryAction
                 label={item ? `Convert to ${target}` : "Convert audio"}
-                busyLabel={busy ? stageLabel(progress.label) : "Reading audio…"}
+                busyLabel={busy ? stageLabel(progress.label) : readingLabel(item?.stage)}
                 icon={<ArrowRightLeft size={16} aria-hidden />}
-                busy={busy || Boolean(item?.decoding)}
-                progress={busy ? progress.value : undefined}
+                busy={busy || reading}
+                progress={busy ? progress.value : reading ? item?.progress : undefined}
                 disabled={!canRun}
                 onClick={() => void runConversion()}
                 hint={
@@ -459,12 +420,7 @@ export function AudioConverterStudio({ maxSizeMB = 50 }: { maxSizeMB?: number })
             </Field>
           )}
 
-          {!lossless ? (
-            <Note>
-              The first MP3, M4A or OGG conversion downloads the encoder once (about 32 MB). WAV needs no
-              download.
-            </Note>
-          ) : null}
+          <Note>The first conversion downloads the audio engine once (about 32 MB).</Note>
         </div>
 
         <div className="-mx-4 border-t border-line px-4 sm:-mx-5 sm:px-5">
@@ -566,9 +522,9 @@ export function AudioConverterStudio({ maxSizeMB = 50 }: { maxSizeMB?: number })
   );
 }
 
-/** "Encoding MP3 · 40%" → "Encoding MP3": the button shows the overall percentage itself. */
+/** "Converting to MP3 · 40%" → "Converting to MP3": the button shows the percentage itself. */
 function stageLabel(label: string): string {
-  if (label.startsWith("Downloading")) return "Downloading encoder";
+  if (label.startsWith("Downloading")) return "Downloading the audio engine";
   return label.replace(/\s*·\s*\d+%$/, "").replace(/…$/, "") || "Working";
 }
 

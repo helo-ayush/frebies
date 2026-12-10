@@ -645,7 +645,8 @@ export function Segmented<T extends string>({
   className = "",
   disabled = false,
 }: {
-  options: readonly { value: T; label: ReactNode; title?: string }[];
+  /** `disabled` on an option takes only that choice away (say why next to the control). */
+  options: readonly { value: T; label: ReactNode; title?: string; disabled?: boolean }[];
   value: T;
   onChange: (value: T) => void;
   label?: string;
@@ -667,7 +668,7 @@ export function Segmented<T extends string>({
             role="radio"
             aria-checked={active}
             title={option.title}
-            disabled={disabled}
+            disabled={disabled || option.disabled}
             onClick={() => onChange(option.value)}
             className={`relative h-10 border-l border-line-strong px-1.5 text-[13.5px] font-medium transition-colors first:border-l-0 disabled:pointer-events-none disabled:opacity-45 ${
               active ? "bg-ink text-white" : "hover:bg-hover"

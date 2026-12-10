@@ -1,6 +1,8 @@
 "use client";
 
 import type { FFmpeg } from "@ffmpeg/ffmpeg";
+import { loadVerifiedFfmpegCore } from "@/components/tool/ffmpeg-core";
+import { aiLabelFfmpegArgs } from "@/components/tool/paid/ai-label";
 import {
   DUB_TRIP_DURATION_SEC,
   DURATION_MATCH_TOLERANCE_SEC,
@@ -15,20 +17,9 @@ import {
 } from "@/lib/video/dub-types";
 
 const FFMPEG_MODULE_URL = "/vendor/ffmpeg/index.js";
-const CORE_BASES = [
-  "https://unpkg.com/@ffmpeg/core@0.12.10/dist/esm",
-  "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm",
-];
 
 let ffmpegSingleton: FFmpeg | null = null;
 let ffmpegLoading: Promise<FFmpeg> | null = null;
-
-async function downloadBlobUrl(url: string, mime: string): Promise<string> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url}`);
-  const buf = await res.arrayBuffer();
-  return URL.createObjectURL(new Blob([buf], { type: mime }));
-}
 
 export async function getSharedBrowserFfmpeg(
   onProgress?: (label: string) => void,
@@ -41,26 +32,18 @@ export async function getSharedBrowserFfmpeg(
     const mod = (await import(/* webpackIgnore: true */ FFMPEG_MODULE_URL)) as {
       FFmpeg: typeof FFmpeg;
     };
-    let lastError: unknown = null;
-
-    for (const base of CORE_BASES) {
-      try {
-        const [coreURL, wasmURL] = await Promise.all([
-          downloadBlobUrl(`${base}/ffmpeg-core.js`, "text/javascript"),
-          downloadBlobUrl(`${base}/ffmpeg-core.wasm`, "application/wasm"),
-        ]);
-        const ff = new mod.FFmpeg();
-        await ff.load({ coreURL, wasmURL });
-        ffmpegSingleton = ff;
-        return ff;
-      } catch (err) {
-        lastError = err;
-      }
+    try {
+      // Pinned and checked against known hashes before it runs.
+      const { coreURL, wasmURL } = await loadVerifiedFfmpegCore();
+      const ff = new mod.FFmpeg();
+      await ff.load({ coreURL, wasmURL });
+      ffmpegSingleton = ff;
+      return ff;
+    } catch (err) {
+      throw new Error(
+        `Could not load browser FFmpeg core (${err instanceof Error ? err.message : "network error"}).`,
+      );
     }
-
-    throw new Error(
-      `Could not load browser FFmpeg core (${lastError instanceof Error ? lastError.message : "network error"}).`,
-    );
   })();
 
   try {
@@ -821,13 +804,17 @@ export async function normalizeCustomCloneAudioFile(
       decoded = await ctx.decodeAudioData(copy);
     }
 
-    if (!decoded || decoded.duration < 2) {
-      throw new Error("Voice reference audio must be at least 2 seconds of clear speech.");
+    // The server takes voice samples of 3 to 60 seconds.
+    if (!decoded || decoded.duration < 3) {
+      throw new Error("Voice samples must be 3 to 60 seconds long.");
     }
 
     const ref = buildVad20sReferenceFromBuffer(decoded, undefined, undefined, 20);
     if (!ref) {
       throw new Error("Uploaded voice clip appears silent or too quiet.");
+    }
+    if (ref.durationSeconds < 3) {
+      throw new Error("Voice samples must be 3 to 60 seconds long.");
     }
     return {
       ...ref,
@@ -1106,7 +1093,9 @@ async function renderBurnedSubtitlesInBrowser(params: {
     await donePromise;
 
     const ext = preferredMime.includes("mp4") ? "mp4" : "webm";
-    const blob = new Blob(chunks, { type: preferredMime.split(";")[0] });
+    const recorded = new Blob(chunks, { type: preferredMime.split(";")[0] });
+    // The recording carries no details of its own: ffmpeg copies it as it is and writes the AI label in.
+    const blob = await labelRecordedVideo(recorded, ext, onProgress);
     const stem = sourceVideo.name.replace(/\.[^/.]+$/, "") || "video";
     return {
       blob,
@@ -1116,6 +1105,47 @@ async function renderBurnedSubtitlesInBrowser(params: {
   } finally {
     URL.revokeObjectURL(videoUrl);
     await audioCtx.close().catch(() => {});
+  }
+}
+
+/**
+ * A recorded video with the AI label (comment and description) in its details: the streams are copied as they
+ * are, nothing is encoded again. If this browser's ffmpeg can't do it, the recording is handed back unchanged
+ * rather than lost.
+ */
+async function labelRecordedVideo(recorded: Blob, ext: "mp4" | "webm", onProgress?: (label: string) => void): Promise<Blob> {
+  let ff: FFmpeg;
+  try {
+    ff = await getSharedBrowserFfmpeg(onProgress);
+  } catch {
+    return recorded;
+  }
+  const inName = `burned_in.${ext}`;
+  const outName = `burned_labeled.${ext}`;
+  try {
+    onProgress?.("Adding the AI label to the video details...");
+    await ff.writeFile(inName, new Uint8Array(await recorded.arrayBuffer()));
+    const exit = await ff.exec([
+      "-y",
+      "-i",
+      inName,
+      "-map",
+      "0",
+      "-c",
+      "copy",
+      ...aiLabelFfmpegArgs(),
+      ...(ext === "mp4" ? ["-movflags", "+faststart"] : []),
+      outName,
+    ]);
+    if (exit !== 0) return recorded;
+    const out = await ff.readFile(outName);
+    const bytes = out instanceof Uint8Array ? out : new TextEncoder().encode(String(out));
+    const labeled = new Blob([new Uint8Array(bytes).buffer], { type: recorded.type });
+    return labeled.size >= 1024 ? labeled : recorded;
+  } catch {
+    return recorded;
+  } finally {
+    await Promise.all([ff.deleteFile(inName).catch(() => {}), ff.deleteFile(outName).catch(() => {})]);
   }
 }
 
@@ -1285,6 +1315,7 @@ export async function bindDubbedAudioToVideoInBrowser(
         "-disposition:a:1",
         "0",
         ...subCodecArgs,
+        ...aiLabelFfmpegArgs(),
         "-movflags",
         "+faststart",
         "-shortest",
@@ -1327,6 +1358,7 @@ export async function bindDubbedAudioToVideoInBrowser(
         "-b:a",
         "192k",
         ...subCodecArgs,
+        ...aiLabelFfmpegArgs(),
         "-movflags",
         "+faststart",
         "-shortest",
@@ -1359,6 +1391,7 @@ export async function bindDubbedAudioToVideoInBrowser(
         "-metadata:s:a:0",
         `title=Dubbed (${targetLanguageLabel})`,
         ...subCodecArgs,
+        ...aiLabelFfmpegArgs(),
         "-movflags",
         "+faststart",
         "-shortest",
@@ -1385,6 +1418,7 @@ export async function bindDubbedAudioToVideoInBrowser(
         "aac",
         "-b:a",
         "192k",
+        ...aiLabelFfmpegArgs(),
         "-movflags",
         "+faststart",
         "-shortest",
@@ -1526,7 +1560,19 @@ export async function bindManyDubsToVideoInBrowser(options: {
     });
     return args;
   };
-  const common = ["-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-shortest", outName];
+  const common = [
+    "-c:v",
+    "copy",
+    "-c:a",
+    "aac",
+    "-b:a",
+    "192k",
+    ...aiLabelFfmpegArgs(),
+    "-movflags",
+    "+faststart",
+    "-shortest",
+    outName,
+  ];
 
   try {
     onProgress?.(`Putting ${tracks.length} languages into one video...`);

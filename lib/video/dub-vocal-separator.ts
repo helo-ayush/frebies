@@ -1,6 +1,8 @@
 import { buildWav, compressWavForTransport, ensureWavBuffer, parseWav } from "@/lib/audio/wav-utils";
+import { studioAuthHeaders } from "@/lib/gpu/studio-auth";
 import { withGpuStudioLock } from "@/lib/gpu/upscaler-vocal-studio";
 import { r2CreateSignedUploadUrl, r2DeleteObjects, r2GetObjectBuffer } from "@/lib/storage/r2-client";
+import { isDubCancelled, sleepUnlessCancelled, throwIfCancelled, timeoutSignal } from "./dub-types";
 
 export type VocalSeparatorModel = "bs_roformer" | "uvr_mdx_inst_hq3" | "kim_vocal_2";
 
@@ -31,7 +33,14 @@ function getOpenApiEndpoint(): string {
   return (process.env.MODELSCOPE_OPENAPI_ENDPOINT || "https://www.modelscope.ai").replace(/\/+$/, "");
 }
 
+/** Headers for requests to the separator studio itself: its ModelScope token and our own studio key. */
 function buildAuthHeaders(): Record<string, string> {
+  const token = getModelScopeToken();
+  return { ...studioAuthHeaders(), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+}
+
+/** Headers for ModelScope's own API (studio status and wake): the studio's own key stays off it. */
+function buildOpenApiHeaders(): Record<string, string> {
   const token = getModelScopeToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
@@ -40,11 +49,11 @@ async function fetchJsonWithTimeout<T>(
   url: string,
   init: RequestInit,
   timeoutMs: number,
+  cancel?: AbortSignal | null,
 ): Promise<{ ok: boolean; status: number; data: T | null; text: string }> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const { signal, done } = timeoutSignal(timeoutMs, cancel);
   try {
-    const res = await fetch(url, { ...init, signal: controller.signal, cache: "no-store" });
+    const res = await fetch(url, { ...init, signal, cache: "no-store" });
     const text = await res.text().catch(() => "");
     let data: T | null = null;
     try {
@@ -53,12 +62,15 @@ async function fetchJsonWithTimeout<T>(
       data = null;
     }
     return { ok: res.ok, status: res.status, data, text };
+  } catch (err) {
+    throwIfCancelled(cancel);
+    throw err;
   } finally {
-    clearTimeout(timer);
+    done();
   }
 }
 
-export async function ensureVocalSeparatorReady(timeoutMs = 210_000): Promise<boolean> {
+export async function ensureVocalSeparatorReady(timeoutMs = 210_000, signal?: AbortSignal | null): Promise<boolean> {
   const baseUrl = getSeparatorBaseUrl();
   const headers = buildAuthHeaders();
   const deadline = Date.now() + timeoutMs;
@@ -70,6 +82,7 @@ export async function ensureVocalSeparatorReady(timeoutMs = 210_000): Promise<bo
       `${baseUrl}/health`,
       { method: "GET", headers },
       15_000,
+      signal,
     );
     if (quick.ok && quick.data) {
       healthResponded = true;
@@ -77,7 +90,8 @@ export async function ensureVocalSeparatorReady(timeoutMs = 210_000): Promise<bo
         return true;
       }
     }
-  } catch {
+  } catch (err) {
+    if (isDubCancelled(err)) throw err;
     // Studio may be asleep or booting
   }
 
@@ -85,20 +99,31 @@ export async function ensureVocalSeparatorReady(timeoutMs = 210_000): Promise<bo
   const studioSlug = (process.env.MODELSCOPE_VOCAL_SEPARATOR_STUDIO || DEFAULT_SEPARATOR_STUDIO).trim();
   const [owner, repo] = studioSlug.split("/");
   if (!healthResponded && owner && repo && getModelScopeToken()) {
+    const openApiHeaders = buildOpenApiHeaders();
     const studioMeta = await fetchJsonWithTimeout<{
       data?: { status?: string; runtime?: { status?: string } };
-    }>(`${getOpenApiEndpoint()}/openapi/v1/studios/${owner}/${repo}`, { method: "GET", headers }, 12_000).catch(
-      () => null,
-    );
+    }>(
+      `${getOpenApiEndpoint()}/openapi/v1/studios/${owner}/${repo}`,
+      { method: "GET", headers: openApiHeaders },
+      12_000,
+      signal,
+    ).catch((err) => {
+      if (isDubCancelled(err)) throw err;
+      return null;
+    });
     const s1 = String(studioMeta?.data?.data?.status || "").toLowerCase();
     const s2 = String(studioMeta?.data?.data?.runtime?.status || "").toLowerCase();
     const activeStates = new Set(["running", "deploying", "building", "starting", "pending"]);
     if (!activeStates.has(s1) && !activeStates.has(s2)) {
       await fetchJsonWithTimeout(
         `${getOpenApiEndpoint()}/openapi/v1/studios/${owner}/${repo}/deploy`,
-        { method: "POST", headers },
+        { method: "POST", headers: openApiHeaders },
         15_000,
-      ).catch(() => null);
+        signal,
+      ).catch((err) => {
+        if (isDubCancelled(err)) throw err;
+        return null;
+      });
     }
   }
 
@@ -108,14 +133,16 @@ export async function ensureVocalSeparatorReady(timeoutMs = 210_000): Promise<bo
         `${baseUrl}/health`,
         { method: "GET", headers },
         8_000,
+        signal,
       );
       if (check.ok && Array.isArray(check.data?.vocal_models_available)) {
         return true;
       }
-    } catch {
+    } catch (err) {
+      if (isDubCancelled(err)) throw err;
       // Still booting
     }
-    await new Promise((r) => setTimeout(r, 4_000));
+    await sleepUnlessCancelled(4_000, signal);
   }
   return false;
 }
@@ -153,6 +180,8 @@ const DIRECT_CHUNK_SEC = Math.max(30, Number(process.env.DUB_SEPARATOR_CHUNK_SEC
 const DIRECT_OVERLAP_SEC = 1;
 /** Upload size the separator accepts in one request (an 8-minute 256 kbps MP3 is about 15 MB). */
 const MAX_UPLOAD_BYTES = 18 * 1024 * 1024;
+/** Longest a stem the studio sends back may decode to: one piece, with room to spare. */
+const MAX_STEM_SEC = DIRECT_CHUNK_SEC + 60;
 
 /** Joins separated pieces (interleaved 16-bit PCM) that overlap by `overlapFrames`, with a linear crossfade. */
 function crossfadeJoin(parts: Buffer[], numChannels: number, overlapFrames: number): Buffer {
@@ -194,9 +223,11 @@ async function separateWithDirectUpload(
     returnVocals: boolean;
     returnInstrumental: boolean;
     onProgress?: (done: number, total: number) => void;
+    signal?: AbortSignal | null;
   },
 ): Promise<{ vocals: Buffer | null; instrumental: Buffer | null; modelUsed: string } | null> {
   if (parsed.bitsPerSample !== 16) return null;
+  const cancel = opts.signal ?? null;
   const sr = parsed.sampleRate;
   const ch = parsed.numChannels;
   const frameBytes = 2 * ch;
@@ -216,7 +247,7 @@ async function separateWithDirectUpload(
   const fetchStem = async (key: string, frames: number): Promise<Buffer | null> => {
     const obj = await r2GetObjectBuffer(key);
     if (!obj?.buffer?.length) return null;
-    const stem = parseWav(await ensureWavBuffer(obj.buffer));
+    const stem = parseWav(await ensureWavBuffer(obj.buffer, { maxDurationSec: MAX_STEM_SEC }));
     if (stem.sampleRate !== sr || stem.numChannels !== ch || stem.bitsPerSample !== 16) return null;
     const want = frames * frameBytes;
     if (stem.pcmData.length === want) return stem.pcmData;
@@ -227,6 +258,7 @@ async function separateWithDirectUpload(
 
   try {
     for (let k = 0; k < count; k += 1) {
+      throwIfCancelled(cancel);
       opts.onProgress?.(k, count);
       const startFrame = k === 0 ? 0 : k * chunkFrames - overlapFrames;
       const endFrame = Math.min(totalFrames, (k + 1) * chunkFrames);
@@ -247,8 +279,9 @@ async function separateWithDirectUpload(
       if (iKey) keys.push(iKey);
 
       const res = await withGpuStudioLock(async () => {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 300_000);
+        // A stopped dub that waited for the GPU gives its turn up at once.
+        throwIfCancelled(cancel);
+        const { signal, done } = timeoutSignal(300_000, cancel);
         try {
           const form = new FormData();
           form.append("file", new Blob([new Uint8Array(upload.buffer)], { type: upload.mimeType }), `dub-part-${k}.mp3`);
@@ -265,12 +298,15 @@ async function separateWithDirectUpload(
             method: "POST",
             headers: authHeaders,
             body: form,
-            signal: controller.signal,
+            signal,
             cache: "no-store",
           });
           return { ok: r.ok, text: await r.text().catch(() => "") };
+        } catch (err) {
+          throwIfCancelled(cancel);
+          throw err;
         } finally {
-          clearTimeout(timer);
+          done();
         }
       });
       if (!res.ok || !res.text) return null;
@@ -299,7 +335,8 @@ async function separateWithDirectUpload(
       instrumental: instParts.length ? buildWav(crossfadeJoin(instParts, ch, overlapFrames), sr, ch, 16, 1) : null,
       modelUsed,
     };
-  } catch {
+  } catch (err) {
+    if (isDubCancelled(err)) throw err;
     return null;
   } finally {
     if (keys.length > 0) await r2DeleteObjects(keys).catch(() => undefined);
@@ -319,8 +356,12 @@ export async function separateAudioStemsWithGpu(
     returnInstrumental?: boolean;
     keepStereoInstrumental?: boolean;
     onProgress?: (done: number, total: number) => void;
+    /** Aborts when the owner stops the dub: it then throws DubCancelledError instead of falling back. */
+    signal?: AbortSignal | null;
   },
 ): Promise<SeparatedStemsResult> {
+  const cancel = options?.signal ?? null;
+  throwIfCancelled(cancel);
   const returnVocals = options?.returnVocals ?? true;
   const returnInstrumental = options?.returnInstrumental ?? true;
   const model = options?.model ?? "bs_roformer";
@@ -342,7 +383,7 @@ export async function separateAudioStemsWithGpu(
     };
   }
 
-  const ready = await ensureVocalSeparatorReady(120_000);
+  const ready = await ensureVocalSeparatorReady(120_000, cancel);
   if (!ready) {
     return {
       vocalsWav24k: null,
@@ -355,6 +396,8 @@ export async function separateAudioStemsWithGpu(
 
   const bytesPerSample = Math.max(1, (parsed.bitsPerSample / 8) * parsed.numChannels);
   const alignedBytesPerSec = parsed.sampleRate * bytesPerSample;
+  /** Longest a stem the studio sends back may decode to: this audio's length, with room to spare. */
+  const maxSourceSec = Math.ceil(parsed.pcmData.length / Math.max(1, alignedBytesPerSec)) + 60;
   const maxRawChunkBytes =
     returnVocals && returnInstrumental ? MAX_DUAL_STEM_CHUNK_BYTES : MAX_SINGLE_STEM_CHUNK_BYTES;
   const chunkSeconds = Math.max(10, Math.floor(maxRawChunkBytes / Math.max(1, alignedBytesPerSec)));
@@ -385,6 +428,7 @@ export async function separateAudioStemsWithGpu(
     returnVocals,
     returnInstrumental,
     onProgress: options?.onProgress,
+    signal: cancel,
   });
   if (direct) {
     const keepStereo = options?.keepStereoInstrumental ?? false;
@@ -403,8 +447,8 @@ export async function separateAudioStemsWithGpu(
     if (compressed.buffer.length <= 18 * 1024 * 1024) {
       options?.onProgress?.(0, 1);
       const fastRes = await withGpuStudioLock(async () => {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 240_000);
+        throwIfCancelled(cancel);
+        const { signal, done } = timeoutSignal(240_000, cancel);
         try {
           const form = new FormData();
           form.append(
@@ -424,13 +468,16 @@ export async function separateAudioStemsWithGpu(
             method: "POST",
             headers: authHeaders,
             body: form,
-            signal: controller.signal,
+            signal,
             cache: "no-store",
           });
           const text = await res.text().catch(() => "");
           return { ok: res.ok, status: res.status, text };
+        } catch (err) {
+          throwIfCancelled(cancel);
+          throw err;
         } finally {
-          clearTimeout(timer);
+          done();
         }
       });
 
@@ -445,10 +492,10 @@ export async function separateAudioStemsWithGpu(
           if (data.model) modelUsed = data.model;
           const [vocalsWav, instWav] = await Promise.all([
             returnVocals && data.vocals_base64
-              ? ensureWavBuffer(Buffer.from(data.vocals_base64, "base64"))
+              ? ensureWavBuffer(Buffer.from(data.vocals_base64, "base64"), { maxDurationSec: maxSourceSec })
               : Promise.resolve(null),
             returnInstrumental && data.instrumental_base64
-              ? ensureWavBuffer(Buffer.from(data.instrumental_base64, "base64"))
+              ? ensureWavBuffer(Buffer.from(data.instrumental_base64, "base64"), { maxDurationSec: maxSourceSec })
               : Promise.resolve(null),
           ]);
           const keepStereo = options?.keepStereoInstrumental ?? false;
@@ -480,7 +527,8 @@ export async function separateAudioStemsWithGpu(
         }
       }
     }
-  } catch {
+  } catch (err) {
+    if (isDubCancelled(err)) throw err;
     // Fall through to chunked WAV path below
   }
 
@@ -489,6 +537,7 @@ export async function separateAudioStemsWithGpu(
 
   try {
     for (let i = 0; i < pcmChunks.length; i += 1) {
+      throwIfCancelled(cancel);
       options?.onProgress?.(i, pcmChunks.length);
       const chunkWav = buildWav(
         pcmChunks[i],
@@ -507,23 +556,29 @@ export async function separateAudioStemsWithGpu(
         return_instrumental: returnInstrumental,
       });
 
-      let res = await withGpuStudioLock(() =>
-        fetchJsonWithTimeout<{
-          status?: string;
-          model?: string;
-          vocals_base64?: string | null;
-          instrumental_base64?: string | null;
-          detail?: string;
-        }>(`${baseUrl}/separate`, { method: "POST", headers, body: payload }, 180_000),
-      );
+      type SeparateReply = {
+        status?: string;
+        model?: string;
+        vocals_base64?: string | null;
+        instrumental_base64?: string | null;
+        detail?: string;
+      };
+      const separateChunk = () =>
+        withGpuStudioLock(async () => {
+          throwIfCancelled(cancel);
+          return fetchJsonWithTimeout<SeparateReply>(
+            `${baseUrl}/separate`,
+            { method: "POST", headers, body: payload },
+            180_000,
+            cancel,
+          );
+        });
+      let res = await separateChunk();
 
       if (!res.ok && (res.status === 502 || res.status === 503 || res.status === 504)) {
-        await ensureVocalSeparatorReady(90_000);
-        res = await fetchJsonWithTimeout(
-          `${baseUrl}/separate`,
-          { method: "POST", headers, body: payload },
-          180_000,
-        );
+        await ensureVocalSeparatorReady(90_000, cancel);
+        // Sent again under the GPU lock, like the first try, so it never runs beside another GPU job.
+        res = await separateChunk();
       }
 
       if (!res.ok || !res.data || res.data.status !== "success") {
@@ -560,6 +615,8 @@ export async function separateAudioStemsWithGpu(
       separated: true,
     };
   } catch (err) {
+    if (isDubCancelled(err)) throw err;
+    console.warn(`[dub-separator] separation failed: ${err instanceof Error ? err.message.slice(0, 300) : String(err)}`);
     return {
       vocalsWav24k: null,
       instrumentalWav24k: null,

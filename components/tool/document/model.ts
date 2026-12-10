@@ -49,11 +49,11 @@ export function pdfPageCount(buffer: ArrayBuffer): number {
     const text = new TextDecoder("latin1").decode(new Uint8Array(buffer));
     const counts = [...text.matchAll(/\/Count\s+(\d+)/g)]
       .map((match) => Number(match[1]))
-      .filter((value) => Number.isFinite(value) && value > 0 && value < 5000);
+      .filter((value) => Number.isFinite(value) && value > 0);
     if (counts.length > 0) return Math.max(...counts);
 
     const pageObjects = text.match(/\/Type\s*\/Page[^s]/g);
-    if (pageObjects && pageObjects.length > 0) return Math.min(pageObjects.length, 5000);
+    if (pageObjects && pageObjects.length > 0) return pageObjects.length;
   } catch {
     // Ignore unreadable metadata; the UI falls back to a single page.
   }
@@ -94,4 +94,18 @@ export function evenPages(pageCount: number, every: number, which: "each" | "odd
     groups.push(pagesOf(Math.min(safeEvery, pageCount - page + 1)).map((offset) => page + offset - 1));
   }
   return groups;
+}
+
+/**
+ * Progress for the screen at most every `ms` (the last step always gets through), so a long run of
+ * small steps does not redraw the whole studio for each one.
+ */
+export function everyFew<T extends unknown[]>(show: (...values: T) => void, ms = 120, done?: (...values: T) => boolean) {
+  let last = 0;
+  return (...values: T) => {
+    const now = typeof performance === "undefined" ? Date.now() : performance.now();
+    if (now - last < ms && !done?.(...values)) return;
+    last = now;
+    show(...values);
+  };
 }

@@ -1,0 +1,63 @@
+// frebies credit ledger: balances, holds and payments in D1, behind this one Worker.
+// Deploy from this folder (see README.md). Secrets are set with `wrangler secret put`, never here.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "frebies-ledger",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  // Only reachable on its own domain (uncomment the route below once the D1 database exists).
+  "workers_dev": false,
+  "preview_urls": false,
+  // "routes": [
+  //   { "pattern": "ledger.frebies.in", "custom_domain": true }
+  // ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "frebies-ledger",
+      // Placeholder: replace with the id printed by `wrangler d1 create frebies-ledger`.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Expires abandoned holds, reconciles unpaid orders, and once a day runs the consistency audit.
+  "triggers": {
+    "crons": ["*/2 * * * *"]
+  },
+  // Optional edge rate limiters (no D1 writes). The Worker also keeps its own per-isolate limits, so this
+  // block can stay commented out if the account's plan does not offer the Rate Limiting binding.
+  // "ratelimits": [
+  //   { "name": "RATE_LIMIT_IP", "namespace_id": "4101", "simple": { "limit": 120, "period": 60 } },
+  //   { "name": "RATE_LIMIT_USER", "namespace_id": "4102", "simple": { "limit": 60, "period": 60 } }
+  // ],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  },
+  "vars": {
+    // "off": catalog only, checkout answers 503 PAYMENTS_OFF.
+    // "test": only ADMIN_USER_IDS can check out, with rzp_test_ keys.  "live": everyone, rzp_live_ keys.
+    "PAYMENTS_MODE": "off",
+    // Browser origins allowed by CORS and accepted as the Clerk token's azp (comma separated, exact).
+    "ALLOWED_ORIGINS": "https://frebies.in,https://www.frebies.in",
+    // Clerk user ids (user_...) allowed on /v1/admin/* with a Clerk session and, in test mode, at checkout. Comma
+    // separated. The admin command line (scripts/admin.mjs) signs with the LEDGER_ADMIN_SECRET secret instead.
+    "ADMIN_USER_IDS": "",
+    // Optional: the Clerk Frontend API URL the session tokens must name as `iss`.
+    "CLERK_ISSUER": "",
+    // Daily credits: at most this many new eligible accounts per client IP (IPv4 address or IPv6 /64) per India
+    // day; networks get a multiple of it (IPv4 /24 and IPv6 /48: 4x, IPv6 /56: 2x). 0 to 1000.
+    "NEW_ELIGIBLE_PER_IP_PER_DAY": "5",
+    // ... per email domain other than big webmail (catch-all domains mint unlimited addresses). 0 to 1000.
+    "NEW_ELIGIBLE_PER_DOMAIN_PER_DAY": "3",
+    // ... for the whole site per India day (also bounds the eligibility check's D1 reads). 0 to 1000.
+    "NEW_ELIGIBLE_PER_DAY": "300",
+    // Checkouts (orders) per client IP per 24 h, and for the whole site per India day (then 503 CHECKOUT_BUSY).
+    "CHECKOUTS_PER_IP_PER_DAY": "60",
+    "CHECKOUTS_PER_DAY": "2000",
+    // Clerk admin sessions need a second factor verified within this many minutes (Clerk session token `fva`).
+    "ADMIN_MAX_2FA_AGE_MIN": "10",
+    // Credits one admin (the command line counts as one, "cli") may move with /v1/admin/adjust per 24 h (both ways).
+    "ADMIN_ADJUST_PER_DAY": "100000"
+  }
+}

@@ -31,7 +31,7 @@ import { EditorStore, OPENS, isImage, useEditor, type Format } from "./store";
 /** Leaving with the browser's back key. */
 const BACK = "back";
 
-export function EditPdfStudio({ maxSizeMB }: { maxSizeMB: number }) {
+export function EditPdfStudio() {
   const [store] = useState(() => new EditorStore());
   const queue = useMemo(() => createRenderQueue(), []);
   const thumbs = useMemo(() => createRenderQueue(), []);
@@ -107,15 +107,7 @@ export function EditPdfStudio({ maxSizeMB }: { maxSizeMB: number }) {
   }, [saved, store]);
 
   // ------------------------------------------------------------ files coming in
-
-  const allowed = useCallback(
-    (files: File[]) => {
-      const large = files.find((file) => file.size > maxSizeMB * 1024 * 1024);
-      if (large) store.setView({ error: `${large.name} is larger than ${maxSizeMB} MB.` });
-      return files.filter((file) => file.size <= maxSizeMB * 1024 * 1024);
-    },
-    [maxSizeMB, store],
-  );
+  // Any size: the editor works on whatever this device can hold, and says so plainly when it cannot.
 
   /** The middle of what is on screen, as a spot on a page. */
   const spot = useCallback(() => {
@@ -151,8 +143,7 @@ export function EditPdfStudio({ maxSizeMB }: { maxSizeMB: number }) {
   );
 
   const take = useCallback(
-    async (list: File[], place: Place | null) => {
-      const files = allowed(list);
+    async (files: File[], place: Place | null) => {
       if (files.length === 0) return;
       if (store.doc.pages.length === 0) {
         await store.open(files[0]);
@@ -171,7 +162,7 @@ export function EditPdfStudio({ maxSizeMB }: { maxSizeMB: number }) {
       }
       if (documents.length > 0) await store.insertFiles(documents, place ? place.index : undefined);
     },
-    [allowed, placeImages, spot, store],
+    [placeImages, spot, store],
   );
 
   useFileIntake((files) => void take([...files], null), setDragging);
@@ -350,7 +341,7 @@ export function EditPdfStudio({ maxSizeMB }: { maxSizeMB: number }) {
         className="hidden"
         aria-label="Add pages from files"
         onChange={(event) => {
-          const files = allowed([...(event.target.files ?? [])]);
+          const files = [...(event.target.files ?? [])];
           event.target.value = "";
           if (files.length > 0) void store.insertFiles(files, pageAt.current);
         }}
@@ -363,7 +354,7 @@ export function EditPdfStudio({ maxSizeMB }: { maxSizeMB: number }) {
         className="hidden"
         aria-label="Add a picture"
         onChange={(event) => {
-          const files = allowed([...(event.target.files ?? [])]);
+          const files = [...(event.target.files ?? [])];
           const id = replacing.current;
           replacing.current = null;
           event.target.value = "";
@@ -383,8 +374,7 @@ export function EditPdfStudio({ maxSizeMB }: { maxSizeMB: number }) {
     </>
   );
 
-  async function openAnother(list: File[]) {
-    const files = allowed(list);
+  async function openAnother(files: File[]) {
     if (files.length === 0) return;
     if (store.view.dirty) await keepDraft(store).catch(() => undefined);
     await store.open(files[0]);
@@ -413,7 +403,7 @@ export function EditPdfStudio({ maxSizeMB }: { maxSizeMB: number }) {
               title="Drop a file to edit it"
               description="PDF, Word, PowerPoint, Excel, pictures and more. Change any text, draw, sign, fill in, and save it as what you need."
               buttonLabel="Choose a file"
-              limits={`PDF, DOCX, DOC, ODT, RTF, PPTX, XLSX, TXT, HTML, pictures, up to ${maxSizeMB} MB`}
+              limits="PDF, DOCX, DOC, ODT, RTF, PPTX, XLSX, TXT, HTML, pictures · no file size limit"
               note="Edited in your browser. Nothing is uploaded."
               onChoose={() => openInput.current?.click()}
               dragging={dragging}

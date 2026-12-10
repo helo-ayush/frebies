@@ -1,4 +1,4 @@
-import type { Tool } from "@/lib/registry/tools";
+import { creditLabel, type Tool } from "@/lib/registry/tools";
 
 /**
  * The seam code from the landing page's blocks: coral is free, ink uses AI
@@ -9,10 +9,9 @@ export function seamColor(tool: Pick<Tool, "tier" | "status">): string {
   return tool.tier === "free" ? "var(--fb-coral)" : "var(--fb-ink)";
 }
 
-export function seamLabel(tool: Pick<Tool, "tier" | "status" | "creditCost">): string {
-  if (tool.status === "soon") return "Preview";
-  if (tool.tier === "free") return "Free";
-  return `${tool.creditCost ?? 1} ${tool.creditCost === 1 ? "credit" : "credits"}`;
+/** "Free", "Preview", or the tool's price in a few words ("2 credits / min"), from lib/billing/prices.ts. */
+export function seamLabel(tool: Pick<Tool, "tier" | "status" | "creditCost" | "creditPer">): string {
+  return creditLabel(tool, true);
 }
 
 export function Seam({ tool, className = "" }: { tool: Pick<Tool, "tier" | "status">; className?: string }) {
@@ -30,7 +29,7 @@ export function SeamTag({
   tool,
   className = "",
 }: {
-  tool: Pick<Tool, "tier" | "status" | "creditCost">;
+  tool: Pick<Tool, "tier" | "status" | "creditCost" | "creditPer">;
   className?: string;
 }) {
   return (

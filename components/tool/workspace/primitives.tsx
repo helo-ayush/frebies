@@ -12,7 +12,7 @@ import {
   SlidersHorizontal,
   UploadCloud,
 } from "lucide-react";
-import type { Tool } from "@/lib/registry/tools";
+import { creditLabel, type Tool } from "@/lib/registry/tools";
 import { buttonClasses } from "@/components/ui/Button";
 import { RailSlider } from "@/components/tool/studio/RailSlider";
 import { Switch } from "@/components/arc/switch/switch";
@@ -121,7 +121,7 @@ export function ActionBar({
         {tool.tier === "credits" ? <Lock size={11} aria-hidden /> : <ShieldCheck size={12} aria-hidden />}
         {note ??
           (tool.tier === "credits"
-            ? `${tool.creditCost} ${tool.creditCost === 1 ? "credit" : "credits"} per run · failed runs refunded`
+            ? `${creditLabel(tool)} · failed runs refunded`
             : "Free · no account · no watermark")}
       </p>
       <button

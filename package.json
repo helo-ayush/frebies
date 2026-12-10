@@ -31,7 +31,7 @@
     "lucide-react": "0.453.0",
     "mini-svg-data-uri": "^1.4.4",
     "motion": "^12.43.0",
-    "next": "^16.4.3",
+    "next": "~16.4.6",
     "onnxruntime-web": "^1.31.1",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^5.4.296",
@@ -46,7 +46,7 @@
     "@types/react": "18.3.11",
     "@types/react-dom": "18.3.1",
     "autoprefixer": "10.4.20",
-    "postcss": "8.4.47",
+    "postcss": "8.5.34",
     "tailwindcss": "3.4.14",
     "typescript": "5.6.3",
     "wrangler": "^4.172.1"

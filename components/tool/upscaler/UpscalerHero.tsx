@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Check, Cloud } from "lucide-react";
-import type { Category, Tool } from "@/lib/registry/tools";
+import { creditLabel, type Category, type Tool } from "@/lib/registry/tools";
 import { Badge } from "@/components/ui/Badge";
 import { buttonClasses } from "@/components/ui/Button";
 import { ArrowRightGlyph, ChevronGlyph, ToolGlyph } from "@/components/icons/NavGlyph";
@@ -37,7 +37,7 @@ export function UpscalerHero({ tool, category }: { tool: Tool; category: Categor
             <div className="flex flex-wrap items-center gap-1.5">
               <Badge tone="credits">
                 <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-                2 credits
+                {creditLabel(tool)}
               </Badge>
               <Badge tone="neutral">
                 <Cloud size={10} aria-hidden />
@@ -79,7 +79,7 @@ export function UpscalerHero({ tool, category }: { tool: Tool; category: Categor
             </Link>
             <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-[#786e61]">
               <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />
-              2 credits per image
+              {creditLabel(tool)} per image
             </span>
           </div>
         </div>
@@ -127,7 +127,7 @@ export function UpscalerHero({ tool, category }: { tool: Tool; category: Categor
               </span>
               <span className="inline-flex items-center gap-1 text-[8.5px] font-medium text-white/70">
                 <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />
-                2 credits
+                {creditLabel(tool)}
               </span>
             </div>
           </div>
@@ -142,7 +142,7 @@ export function UpscalerHero({ tool, category }: { tool: Tool; category: Categor
               Run cost
             </span>
             <p className="mt-0.5 font-display text-[19px] font-semibold leading-none tracking-[-0.02em] text-ink">
-              2 credits
+              {creditLabel(tool)}
             </p>
             <p className="mt-1 text-[8px] leading-relaxed text-faint">
               per image · refunded on failure

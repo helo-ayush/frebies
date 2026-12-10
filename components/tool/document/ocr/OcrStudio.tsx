@@ -104,7 +104,7 @@ function DownloadBar({ progress, label }: { progress: number; label: string }) {
 // Studio
 // ---------------------------------------------------------------------------
 
-export function OcrStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
+export function OcrStudio() {
   // ---- file queue ----
   const {
     activeItem,
@@ -117,7 +117,7 @@ export function OcrStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
     onDragLeave,
     onDrop,
     clear,
-  } = usePdfQueue({ maxFiles: 1, maxSizeMB, allowImages: true });
+  } = usePdfQueue({ maxFiles: 1, allowImages: true });
 
   // ---- settings ----
   const [settings, setSettings] = useState<OcrSettings>(DEFAULT_OCR_SETTINGS);
@@ -228,7 +228,7 @@ export function OcrStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
             title="Drop a scan to read"
             description="A scanned PDF, photo or screenshot becomes text you can copy and edit — processed right in your browser."
             buttonLabel="Choose a file"
-            limits={`PDF, JPG, PNG or WebP · up to ${maxSizeMB} MB`}
+            limits="PDF, JPG, PNG or WebP · no file size limit"
             note="Nothing is uploaded. Everything stays on your device."
             onChoose={() => openPicker()}
             dragging={dragging}
@@ -408,6 +408,18 @@ export function OcrStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                       )}
                     </ResultCard>
 
+                    {status.skipped && status.skipped.length > 0 ? (
+                      <Note tone="warn" className="m-3 mb-0 shrink-0">
+                        {status.skipped.length === 1
+                          ? `Page ${status.skipped[0].page} was skipped. `
+                          : `${status.skipped.length} pages were skipped (${status.skipped
+                              .slice(0, 8)
+                              .map((item) => item.page)
+                              .join(", ")}${status.skipped.length > 8 ? "…" : ""}). `}
+                        {status.skipped[0].message}
+                      </Note>
+                    ) : null}
+
                     {/* Editable text output */}
                     {formattedText || editedText ? (
                       <div className="relative flex min-h-0 flex-1 flex-col">
@@ -484,6 +496,11 @@ export function OcrStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
               />
               {activeItem && (
                 <ActionRow>
+                  {isRunning ? (
+                    <SecondaryAction onClick={reset} icon={<X size={13} aria-hidden />}>
+                      Cancel
+                    </SecondaryAction>
+                  ) : null}
                   <StartOverAction onClick={handleStartOver} />
                 </ActionRow>
               )}

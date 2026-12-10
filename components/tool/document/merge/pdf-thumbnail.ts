@@ -10,7 +10,7 @@ export type PdfThumbnail = {
 
 let pdfjsPromise: Promise<typeof import("pdfjs-dist")> | null = null;
 
-function loadPdfjs() {
+export function loadPdfjs() {
   if (!pdfjsPromise) {
     pdfjsPromise = import("pdfjs-dist").then((pdfjs) => {
       pdfjs.GlobalWorkerOptions.workerSrc = "/vendor/pdf.worker.min.mjs";
@@ -57,18 +57,5 @@ export async function renderPdfPage(
     };
   } finally {
     page.cleanup();
-  }
-}
-
-export async function renderPdfThumbnail(
-  bytes: ArrayBuffer,
-  maxWidth: number,
-  rotation = 0,
-): Promise<PdfThumbnail> {
-  const pdf = await openPdfDocument(bytes);
-  try {
-    return await renderPdfPage(pdf, 1, maxWidth, rotation);
-  } finally {
-    await pdf.destroy();
   }
 }

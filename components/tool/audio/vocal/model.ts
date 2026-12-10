@@ -1,3 +1,4 @@
+import { vocalCost } from "@/lib/billing/prices";
 import type { StorageProviderKind } from "@/lib/storage/generation-store";
 
 export type VocalEngineModel = "bs_roformer" | "kim_vocal_2" | "uvr_mdx_inst_hq3";
@@ -26,7 +27,8 @@ export type VocalSettings = {
   metadata: boolean;
 };
 
-export const VOCAL_COST = 2;
+/** Credits per started minute of a track (lib/billing/prices.ts). */
+export const VOCAL_COST = vocalCost({ durationSec: 60 });
 
 export const DEFAULT_VOCAL_SETTINGS: VocalSettings = {
   engineModel: "bs_roformer",

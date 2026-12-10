@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Download, Image as ImageIcon, ImagePlus, Minimize2 } from "lucide-react";
+import { Download, Image as ImageIcon, ImagePlus, Minimize2, Square } from "lucide-react";
 import {
   ActionRow,
   FileRow,
@@ -17,7 +17,7 @@ import {
 import { Filmstrip } from "@/components/tool/viewer/Filmstrip";
 import { ImageViewer, ViewTabs, type ViewMode } from "@/components/tool/viewer/ImageViewer";
 import { StudioDropzone, StudioChip } from "@/components/tool/studio/StudioDropzone";
-import { useImageQueue } from "@/components/tool/studio/useImageQueue";
+import { stripSource, useImageQueue } from "@/components/tool/studio/useImageQueue";
 import type { StudioImage } from "@/components/tool/studio/types";
 import {
   ImageCompressSettings,
@@ -27,11 +27,13 @@ import {
 import { compressFile, type CompressOutcome, type CompressRequest } from "@/lib/image/compress";
 import {
   FORMAT_LABEL,
-  downloadAllAsZip,
   downloadBlob,
   formatBytes,
   outputFilename,
 } from "@/lib/image/encode";
+import { LIVE_PREVIEW_MAX_PIXELS, breathe, readImageSize } from "@/lib/image/decode";
+import { failureSummary, imageErrorMessage } from "@/lib/image/errors";
+import { zipFiles } from "@/lib/image/zip";
 import {
   maxEdgeOf,
   reductionPercent,
@@ -40,7 +42,8 @@ import {
   targetLabel,
 } from "./model";
 
-const MAX_FILES = 20;
+/** An image that could not be compressed with the settings in `settingsKey`. */
+type CompressFailure = { message: string; settingsKey: string };
 
 function sourceFormat(file: File | undefined): string {
   if (!file) return "IMAGE";
@@ -61,7 +64,7 @@ function revokePreview(result: { previewUrl: string }) {
   if (result.previewUrl.startsWith("blob:")) URL.revokeObjectURL(result.previewUrl);
 }
 
-export function CompressorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
+export function CompressorStudio() {
   const {
     items,
     activeItem,
@@ -77,19 +80,31 @@ export function CompressorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
     removeItem,
     clearAll,
   } = useImageQueue({
-    maxFiles: MAX_FILES,
-    maxSizeMB,
+    // No limit on file size or count: everything runs on this device.
     formatHint: "JPG, PNG, WebP, AVIF, HEIC or BMP",
+    thumbnails: true,
   });
 
   const [settings, setSettings] = useState<CompressSettings>(DEFAULT_COMPRESS_SETTINGS);
   const [viewMode, setViewMode] = useState<ViewMode>("after");
   const [notice, setNotice] = useState<string | null>(null);
-  const [noticeTone, setNoticeTone] = useState<"success" | "error">("success");
+  const [noticeTone, setNoticeTone] = useState<"success" | "error" | "info">("success");
   const [busy, setBusy] = useState(false);
   const [previewBusy, setPreviewBusy] = useState(false);
   const [progress, setProgress] = useState<{ current: number; total: number; name?: string } | null>(null);
   const [results, setResults] = useState<Record<string, CompressorStudioResult>>({});
+  const [failures, setFailures] = useState<Record<string, CompressFailure>>({});
+  const [stopping, setStopping] = useState(false);
+  const stopRef = useRef(false);
+  /** A very large image that waits for the Compress key instead of compressing live. */
+  const [heldForKey, setHeldForKey] = useState<string | null>(null);
+  /** One compression at a time, previews and batch alike, so two big images never share memory. */
+  const workRef = useRef<Promise<unknown>>(Promise.resolve());
+  function exclusive<T>(job: () => Promise<T>): Promise<T> {
+    const run = workRef.current.then(job, job);
+    workRef.current = run.catch(() => undefined);
+    return run;
+  }
 
   const resultsRef = useRef<Record<string, CompressorStudioResult>>({});
   resultsRef.current = results;
@@ -136,10 +151,11 @@ export function CompressorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
     grayscale: settings.grayscale,
   };
 
-  function compressOptions(file: File): CompressRequest {
-    const format = resolveOutputFormat(settings, file);
+  function compressOptions(file: File, size?: { width?: number; height?: number }): CompressRequest {
+    const format = resolveOutputFormat(settings, file, size);
     return {
       ...sharedOptions,
+      sourceSize: size ? { width: size.width, height: size.height } : undefined,
       format,
       backgroundColor:
         !settings.preserveAlpha || format === "jpeg" ? settings.backgroundColor : null,
@@ -164,8 +180,24 @@ export function CompressorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
     return res && res.settingsKey === settingsKey ? res : null;
   }
 
+  function currentFailure(id: string): CompressFailure | null {
+    const failure = failures[id];
+    return failure && failure.settingsKey === settingsKey ? failure : null;
+  }
+
+  function setFailure(id: string, failure: CompressFailure | null) {
+    setFailures((prev) => {
+      if (!failure && !prev[id]) return prev;
+      const next = { ...prev };
+      if (failure) next[id] = failure;
+      else delete next[id];
+      return next;
+    });
+  }
+
   /** Made with the current settings: safe to download. */
   const activeResult = activeItem ? currentResult(activeItem.id) : null;
+  const activeFailure = activeItem && !activeResult ? currentFailure(activeItem.id) : null;
   /** What the preview draws: this image's last render, kept on screen while a new one is made. */
   const shownResult = activeItem ? (results[activeItem.id] ?? null) : null;
 
@@ -217,7 +249,7 @@ export function CompressorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
 
   /** Compresses one image with the current settings. Every result is made here. */
   async function compressItem(item: StudioImage): Promise<CompressorStudioResult> {
-    const outcome = await compressFile(item.file, compressOptions(item.file));
+    const outcome = await compressFile(item.file, compressOptions(item.file, item));
     return {
       ...outcome,
       previewUrl: URL.createObjectURL(outcome.blob),
@@ -233,38 +265,59 @@ export function CompressorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
   /**
    * A result for every queued image, made with the settings in force when this
    * is called. Stored results are reused only if they match those settings;
-   * anything missing or outdated is compressed again.
+   * anything missing or outdated is compressed again. An image that cannot be
+   * done on this device is reported in `failed` and the rest carry on.
    */
   async function gatherResults(
     onStep?: (index: number, item: StudioImage) => void,
-  ): Promise<CompressorStudioResult[]> {
+  ): Promise<{
+    outputs: CompressorStudioResult[];
+    failed: { id: string; name: string; message: string }[];
+    stopped: boolean;
+  }> {
     const runKey = settingsKey;
+    const queue = items;
     const fresh: Record<string, CompressorStudioResult> = {};
     const outputs: CompressorStudioResult[] = [];
+    const failed: { id: string; name: string; message: string }[] = [];
+    let stopped = false;
 
     try {
-      for (let i = 0; i < items.length; i += 1) {
-        const item = items[i];
-        onStep?.(i, item);
+      await exclusive(async () => {
+        for (let i = 0; i < queue.length; i += 1) {
+          if (stopRef.current) {
+            stopped = true;
+            break;
+          }
+          const item = queue[i];
+          onStep?.(i, item);
 
-        const existing: CompressorStudioResult | undefined = resultsRef.current[item.id];
-        let entry = existing && existing.settingsKey === runKey ? existing : null;
-        if (!entry) {
-          entry = await compressItem(item);
-          fresh[item.id] = entry;
+          const existing: CompressorStudioResult | undefined = resultsRef.current[item.id];
+          let entry = existing && existing.settingsKey === runKey ? existing : null;
+          if (!entry) {
+            try {
+              entry = await compressItem(item);
+              fresh[item.id] = entry;
+            } catch (thrown) {
+              console.error("Compression failed:", thrown);
+              failed.push({ id: item.id, name: item.file.name, message: imageErrorMessage(thrown) });
+              continue;
+            }
+            await breathe();
+          }
+          outputs.push(entry);
         }
-        outputs.push(entry);
-      }
+      });
     } catch (thrown) {
       Object.values(fresh).forEach(revokePreview);
       throw thrown;
     }
 
-    if (Object.keys(fresh).length > 0) {
-      if (settingsKeyRef.current !== runKey) {
-        // The settings moved on mid-run: hand the files back, but do not keep them.
-        Object.values(fresh).forEach(revokePreview);
-      } else {
+    if (settingsKeyRef.current !== runKey) {
+      // The settings moved on mid-run: hand the files back, but do not keep them.
+      Object.values(fresh).forEach(revokePreview);
+    } else {
+      if (Object.keys(fresh).length > 0) {
         setResults((prev) => {
           for (const [id, entry] of Object.entries(fresh)) {
             const old = prev[id];
@@ -273,9 +326,15 @@ export function CompressorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
           return { ...prev, ...fresh };
         });
       }
+      setFailures((prev) => {
+        const next = { ...prev };
+        for (const id of Object.keys(fresh)) delete next[id];
+        for (const entry of failed) next[entry.id] = { message: entry.message, settingsKey: runKey };
+        return next;
+      });
     }
 
-    return outputs;
+    return { outputs, failed, stopped };
   }
 
   // Real-time live compression for active item
@@ -295,35 +354,56 @@ export function CompressorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
     let cancelled = false;
     setPreviewBusy(true);
 
-    previewTimerRef.current = window.setTimeout(async () => {
-      try {
-        const entry = await compressItem(activeItem);
-        // Superseded by newer settings or another image while it was encoding.
-        if (cancelled) {
-          revokePreview(entry);
+    previewTimerRef.current = window.setTimeout(() => {
+      void exclusive(async () => {
+        // Superseded while it waited, or a batch run already made it.
+        if (cancelled || resultsRef.current[activeItem.id]?.settingsKey === settingsKey) {
+          if (!cancelled) setPreviewBusy(false);
           return;
         }
-        setResults((prev) => {
-          const old = prev[activeItem.id];
-          if (old && old !== entry) revokePreview(old);
-          return { ...prev, [activeItem.id]: entry };
-        });
-      } catch (err) {
-        console.error("Live compression preview failed:", err);
-        // No result could be made for these settings: stop showing the outdated one.
-        if (!cancelled) {
+        // Very large pictures wait for the Compress key instead of compressing live.
+        const size =
+          activeItem.width && activeItem.height
+            ? { width: activeItem.width, height: activeItem.height }
+            : await readImageSize(activeItem.file);
+        if (size && size.width * size.height > LIVE_PREVIEW_MAX_PIXELS) {
+          if (!cancelled) {
+            setPreviewBusy(false);
+            setHeldForKey(activeItem.id);
+          }
+          return;
+        }
+        try {
+          const entry = await compressItem(activeItem);
+          // Superseded by newer settings or another image while it was encoding.
+          if (cancelled) {
+            revokePreview(entry);
+            return;
+          }
+          setFailure(activeItem.id, null);
           setResults((prev) => {
             const old = prev[activeItem.id];
-            if (!old || old.settingsKey === settingsKey) return prev;
-            revokePreview(old);
-            const next = { ...prev };
-            delete next[activeItem.id];
-            return next;
+            if (old && old !== entry) revokePreview(old);
+            return { ...prev, [activeItem.id]: entry };
           });
+        } catch (err) {
+          console.error("Live compression preview failed:", err);
+          // No result could be made for these settings: stop showing the outdated one.
+          if (!cancelled) {
+            setFailure(activeItem.id, { message: imageErrorMessage(err), settingsKey });
+            setResults((prev) => {
+              const old = prev[activeItem.id];
+              if (!old || old.settingsKey === settingsKey) return prev;
+              revokePreview(old);
+              const next = { ...prev };
+              delete next[activeItem.id];
+              return next;
+            });
+          }
+        } finally {
+          if (!cancelled) setPreviewBusy(false);
         }
-      } finally {
-        if (!cancelled) setPreviewBusy(false);
-      }
+      });
     }, 140);
 
     return () => {
@@ -335,48 +415,80 @@ export function CompressorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
     // `settingsKey` covers every setting the compress call reads.
   }, [activeItem?.id, activeItem?.file, settingsKey]);
 
-  async function saveZip(outputs: CompressorStudioResult[]) {
-    await downloadAllAsZip(
-      outputs.map((res) => ({ blob: res.blob, name: res.name })),
+  async function saveZip(outputs: CompressorStudioResult[], failedNote = "") {
+    downloadBlob(
+      await zipFiles(outputs.map((res) => ({ blob: res.blob, name: res.name }))),
       "frebies-compressed.zip",
     );
-    setNoticeTone("success");
-    setNotice(`Saved ZIP with ${outputs.length} compressed files.`);
+    setNoticeTone(failedNote ? "error" : "success");
+    setNotice(`Saved ZIP with ${outputs.length} compressed files.${failedNote ? ` ${failedNote}` : ""}`);
   }
 
   // Handle batch compression / download
   async function handleCompressAll() {
     if (items.length === 0 || busy) return;
+    // One image, already compressed with these settings: just save it. Skipping the
+    // busy state spares the page a redraw, which is slow next to a huge picture.
+    const ready = items.length === 1 ? resultsRef.current[items[0].id] : undefined;
+    if (ready && ready.settingsKey === settingsKey) {
+      downloadBlob(ready.blob, ready.name);
+      setNoticeTone("success");
+      setNotice(`Saved ${ready.name} (${formatBytes(ready.bytes)}).`);
+      return;
+    }
     setBusy(true);
     setNotice(null);
     setProgress({ current: 0, total: items.length });
+    stopRef.current = false;
+    setStopping(false);
 
     try {
-      const outputs = await gatherResults((index, item) =>
+      const { outputs, failed, stopped } = await gatherResults((index, item) =>
         setProgress({ current: index + 1, total: items.length, name: item.file.name }),
       );
+      const failedNote = failureSummary(failed, "compressed");
 
-      if (outputs.length === 1) {
+      if (stopped) {
+        setNoticeTone("info");
+        setNotice(
+          `Stopped. ${outputs.length} of ${items.length} images are compressed; press Compress to do the rest.`,
+        );
+      } else if (outputs.length === 1) {
         downloadBlob(outputs[0].blob, outputs[0].name);
-        setNoticeTone("success");
-        setNotice(`Saved ${outputs[0].name} (${formatBytes(outputs[0].bytes)}).`);
+        setNoticeTone(failed.length ? "error" : "success");
+        setNotice(
+          failed.length
+            ? `Saved ${outputs[0].name}. ${failedNote}`
+            : `Saved ${outputs[0].name} (${formatBytes(outputs[0].bytes)}).`,
+        );
       } else if (outputs.length > 1) {
-        await saveZip(outputs);
+        await saveZip(outputs, failedNote);
+      } else if (failed.length) {
+        setNoticeTone("error");
+        setNotice(failedNote);
       }
     } catch (thrown) {
       setNoticeTone("error");
-      setNotice(thrown instanceof Error ? thrown.message : "An error occurred during compression.");
+      setNotice(imageErrorMessage(thrown, "An error occurred during compression."));
     } finally {
       setBusy(false);
       setProgress(null);
+      setStopping(false);
     }
+  }
+
+  function stopRun() {
+    stopRef.current = true;
+    setStopping(true);
   }
 
   async function handleDownloadZip() {
     if (items.length === 0) return;
     setBusy(true);
+    stopRef.current = false;
     try {
-      await saveZip(await gatherResults());
+      const { outputs, failed } = await gatherResults();
+      if (outputs.length > 0) await saveZip(outputs, failureSummary(failed, "compressed"));
     } catch (err) {
       setNoticeTone("error");
       setNotice("Could not generate ZIP archive. Please download files individually.");
@@ -393,9 +505,13 @@ export function CompressorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
 
   const count = items.length;
   const isBatch = count > 1;
-  /** Every image in the queue has a compressed file waiting. */
+  const doneCount = items.filter((item) => currentResult(item.id)).length;
+  const failedCount = items.filter((item) => !currentResult(item.id) && currentFailure(item.id)).length;
+  /** Every image is compressed (or known not to fit on this device), with something to save. */
   const ready =
-    count > 0 && items.every((item) => currentResult(item.id)) && Boolean(activeResult);
+    count > 0 &&
+    doneCount + failedCount === count &&
+    (isBatch ? doneCount > 0 : Boolean(activeResult));
   /** A batch run is in flight (as opposed to a ZIP being packed for download). */
   const compressing = busy && progress !== null;
   const activeSavings = shownResult
@@ -418,6 +534,7 @@ export function CompressorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
 
   function startOver() {
     clearAll();
+    setFailures({});
     setNotice(null);
   }
 
@@ -433,7 +550,16 @@ export function CompressorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
     </>
   );
   // On phones the dock keeps only the big button; these two sit under the file instead.
-  const fileActions = count > 0 ? <ActionRow className="max-lg:hidden">{fileButtons}</ActionRow> : null;
+  // While a batch runs, the one key under it stops the run.
+  const fileActions = compressing ? (
+    <ActionRow>
+      <SecondaryAction onClick={stopRun} disabled={stopping} icon={<Square size={12} aria-hidden />}>
+        {stopping ? "Stopping…" : "Stop"}
+      </SecondaryAction>
+    </ActionRow>
+  ) : count > 0 ? (
+    <ActionRow className="max-lg:hidden">{fileButtons}</ActionRow>
+  ) : null;
 
   const quick = (
     <QuickPick
@@ -448,14 +574,14 @@ export function CompressorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
   );
 
   const action =
-    ready && activeResult && !compressing ? (
+    ready && (isBatch || activeResult) && !compressing ? (
       <>
         {quick}
         <PrimaryAction
           tone="success"
           label={
-            isBatch
-              ? `Download ${count} images (ZIP)`
+            isBatch || !activeResult
+              ? `Download ${doneCount} images (ZIP)`
               : `Download ${FORMAT_LABEL[activeResult.format]} · ${formatBytes(activeResult.bytes)}`
           }
           busyLabel="Preparing ZIP…"
@@ -463,8 +589,8 @@ export function CompressorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
           busy={busy}
           onClick={isBatch ? handleDownloadZip : handleCompressAll}
           hint={
-            isBatch
-              ? `${totalSavings > 0 ? `${totalSavings}% smaller · ` : ""}${formatBytes(totalInputBytes)} → ${formatBytes(totalOutputBytes)}`
+            isBatch || !activeResult
+              ? `${failedCount ? `${failedCount} could not be done · ` : ""}${totalSavings > 0 ? `${totalSavings}% smaller · ` : ""}${formatBytes(totalInputBytes)} → ${formatBytes(totalOutputBytes)}`
               : activeResult.keptOriginal
                 ? "Already as small as it gets, so this is the original"
                 : `${activeSavings > 0 ? `${activeSavings}% smaller · ` : ""}was ${formatBytes(activeResult.originalBytes)}`
@@ -498,7 +624,9 @@ export function CompressorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
               ? "Add images to get started"
               : isBatch
                 ? "Saves everything as one ZIP"
-                : undefined
+                : heldForKey === activeItem?.id
+                  ? "A very large image, so it compresses when you press the button"
+                  : undefined
           }
         />
         {fileActions}
@@ -511,9 +639,9 @@ export function CompressorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
         {count === 0 || !activeItem ? (
           <StudioDropzone
             title="Drop images to compress"
-            description={`Hit an exact file size, pick a quality, or cut a percentage. One image or a batch of ${MAX_FILES}.`}
+            description="Hit an exact file size, pick a quality, or cut a percentage. One image or a whole batch."
             buttonLabel="Choose images"
-            limits={`JPG, PNG, WebP, AVIF, HEIC, BMP · up to ${maxSizeMB} MB each`}
+            limits="JPG, PNG, WebP, AVIF, HEIC, BMP · No file size limit"
             onChoose={() => openPicker()}
             dragging={dragging}
             onDragOver={onDragOver}
@@ -604,15 +732,19 @@ export function CompressorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                 onAdd={() => openPicker()}
                 items={items.map((item) => {
                   const made = currentResult(item.id);
+                  const failure = made ? null : currentFailure(item.id);
                   return {
                     id: item.id,
                     name: item.file.name,
-                    src: made ? made.previewUrl : item.preview,
+                    // At strip size the compressed copy looks the same: show the small one.
+                    src: stripSource(item),
                     done: Boolean(made),
                     badge: made
                       ? `−${Math.max(0, reductionPercent(made.originalBytes, made.bytes))}%`
-                      : sourceFormat(item.file),
-                    title: `${item.file.name} · ${formatBytes(item.file.size)}${made ? ` → ${formatBytes(made.bytes)}` : ""}`,
+                      : failure
+                        ? "Not done"
+                        : sourceFormat(item.file),
+                    title: `${item.file.name} · ${formatBytes(item.file.size)}${made ? ` → ${formatBytes(made.bytes)}` : failure ? ` · ${failure.message}` : ""}`,
                   };
                 })}
               />
@@ -641,8 +773,13 @@ export function CompressorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
         />
 
         {error ? <Note tone="error" className="m-3 shrink-0">{error}</Note> : null}
-        {notice && noticeTone === "error" ? (
+        {activeFailure && !(notice && noticeTone === "error") ? (
           <Note tone="error" className="m-3 shrink-0">
+            {activeItem?.file.name} could not be compressed. {activeFailure.message}
+          </Note>
+        ) : null}
+        {notice && noticeTone !== "success" ? (
+          <Note tone={noticeTone === "error" ? "error" : "info"} className="m-3 shrink-0">
             {notice}
           </Note>
         ) : null}

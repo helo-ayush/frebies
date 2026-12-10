@@ -2,6 +2,7 @@
 
 import { buttonClasses } from "@/components/ui/Button";
 import { ArrowRightGlyph, LockGlyph } from "@/components/icons/NavGlyph";
+import { FREE_OFFER } from "@/lib/site/offer";
 
 /** Run button for the paid audio tools: what it costs, then one loud action. */
 export function AudioRunCard({
@@ -58,7 +59,7 @@ export function AudioRunCard({
         {note ?? "No credits are used until the run starts. Failed runs are refunded."}
       </p>
       <p className="mt-1.5 text-[12px] leading-relaxed text-faint">
-        New accounts get 25 free credits. Uploaded files are deleted within 1 hour.
+        {FREE_OFFER.sentence} Uploaded files are deleted within 1 hour.
       </p>
     </div>
   );

@@ -4,6 +4,8 @@ import { ClerkRoot } from "@/components/auth/ClerkRoot";
 import { SoundEffects } from "@/components/ui/sound";
 import { ArcLinkProvider } from "@/components/ArcLinkProvider";
 import { AuthSessionProvider } from "@/components/auth/AuthContext";
+import { CreditsProvider } from "@/components/billing/CreditsProvider";
+import { CspRouteGuard } from "@/components/security/CspRouteGuard";
 import {
   getClerkPublishableKey,
 } from "@/lib/auth/clerk-config";
@@ -48,11 +50,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   // Only the publishable key is needed: sign-ins are checked by the media worker, not by this site.
   const clerkEnabled = Boolean(publishableKey);
 
+  // Credits sit under the sign-in state (inside ClerkRoot when Clerk is on); signed out they call nothing.
   const appTree = (
     <AuthSessionProvider clerkEnabled={clerkEnabled}>
-      <ArcLinkProvider>
-        <SoundEffects>{children}</SoundEffects>
-      </ArcLinkProvider>
+      <CreditsProvider>
+        <ArcLinkProvider>
+          <SoundEffects>{children}</SoundEffects>
+        </ArcLinkProvider>
+      </CreditsProvider>
     </AuthSessionProvider>
   );
 
@@ -64,6 +69,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       className={`${wide.variable} ${host.variable}`}
     >
       <body className="font-sans">
+        <CspRouteGuard />
         {clerkEnabled ? (
           <ClerkRoot publishableKey={publishableKey!}>{appTree}</ClerkRoot>
         ) : (

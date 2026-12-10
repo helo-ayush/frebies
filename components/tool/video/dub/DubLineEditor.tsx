@@ -2,11 +2,24 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Loader2, Mic, RotateCcw, X } from "lucide-react";
+import {
+  CreditShortNotice,
+  RunCost,
+  ceilingFor,
+  creditWord,
+  priceAskFor,
+  priceAskText,
+  useRunCredits,
+} from "@/components/billing/RunCredits";
+import { CREDITS_LIVE } from "@/lib/site/business";
 import { formatTime } from "@/components/tool/audio/format";
 import { Note, ToolIcon } from "@/components/tool/kit";
 import { buttonClasses } from "@/components/ui/Button";
+import { DUB_REVOICE_FREE_CHARS, dubRevoiceCost } from "@/lib/billing/prices";
 import { getDubLanguageLabel, type DubJobSnapshot } from "@/lib/video/dub-types";
-import { apiFetch } from "@/lib/worker/client";
+import { apiFetch, newIdempotencyKey } from "@/lib/worker/client";
+import { creditShortfall, errorText, isAuthRequired, readWorkerJson, type CreditShortfall } from "@/lib/worker/errors";
+import { dubRevoiceRequest } from "@/lib/worker/paid-requests";
 
 const MAX_EDITS = 60;
 
@@ -18,10 +31,16 @@ export function DubLineEditor({
   job,
   onClose,
   onStarted,
+  onAuthRequired,
+  onShortfall,
 }: {
   job: DubJobSnapshot;
   onClose: () => void;
   onStarted: (job: DubJobSnapshot) => void;
+  /** The sign-in ran out: open the sign-in gate. */
+  onAuthRequired?: () => void;
+  /** The worker said 402: show both numbers (the studio's gate). Nothing is sent again by itself. */
+  onShortfall?: (short: CreditShortfall) => void;
 }) {
   const lines = useMemo(
     () => [...job.segments].sort((a, b) => a.alignedStartSec - b.alignedStartSec),
@@ -30,6 +49,11 @@ export function DubLineEditor({
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /**
+   * The server priced these changes above what this editor showed (409): its price, for exactly these edits.
+   * Nothing is voiced until "Voice … · N credits" is pressed; any change to the lines drops it.
+   */
+  const [priceAsk, setPriceAsk] = useState<{ required: number; shown: number; reason?: string; key: string } | null>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -44,25 +68,55 @@ export function DubLineEditor({
     return draft !== undefined && draft.replace(/\s+/g, " ").trim() !== seg.translatedText.trim() && draft.trim() !== "";
   });
   const tooMany = changed.length > MAX_EDITS;
+  /**
+   * This re-voice is revision number `job.revision` of the dub, priced by the new text it voices, as the worker
+   * counts it (every changed line, spaces folded, at most 600 characters a line): the first few are free up to
+   * DUB_REVOICE_FREE_CHARS characters, then the Text to Speech rate (lib/billing/prices.ts).
+   */
+  const revisionIndex = Math.max(0, Math.floor(job.revision ?? 0));
+  const characters = changed.reduce(
+    (n, seg) => n + drafts[seg.id].replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 600).length,
+    0,
+  );
+  const voiceCost = dubRevoiceCost({ revisionIndex, characters });
+  let freeLeft = 0;
+  while (freeLeft < 50 && dubRevoiceCost({ revisionIndex: revisionIndex + freeLeft }) === 0) freeLeft += 1;
+  const edits = changed.map((seg) => ({ id: seg.id, translatedText: drafts[seg.id].replace(/\s+/g, " ").trim() }));
+  const editsKey = JSON.stringify([revisionIndex, edits]);
+  const ask = priceAsk && priceAsk.key === editsKey ? priceAsk : null;
+  /** The price on the button: the server's, once it asked for more and the lines are the same. */
+  const shownCost = ask ? ask.required : voiceCost;
+  const voiceCredits = useRunCredits(shownCost > 0 ? shownCost : null);
 
-  async function handleVoice() {
+  /**
+   * Voices the changed lines. The ceiling is the price shown ("free" sends 0), or `confirmed`, the server's
+   * price the person said yes to.
+   */
+  async function handleVoice(confirmed?: number) {
     if (changed.length === 0 || tooMany) return;
     setSending(true);
     setError(null);
+    const ceiling = confirmed ?? ceilingFor(voiceCost);
     try {
-      const res = await apiFetch(`/api/video/dub/jobs/${encodeURIComponent(job.id)}/lines`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          edits: changed.map((seg) => ({ id: seg.id, translatedText: drafts[seg.id].replace(/\s+/g, " ").trim() })),
-        }),
-      });
-      const data = (await res.json().catch(() => null)) as { job?: DubJobSnapshot; error?: string } | null;
-      if (!res.ok || !data?.job) throw new Error(data?.error || "Could not voice the changed lines.");
+      const request = dubRevoiceRequest(job.id, edits, { maxCredits: ceiling, idempotencyKey: newIdempotencyKey() });
+      const res = await apiFetch(request.path, request.init);
+      const data = await readWorkerJson<{ job?: DubJobSnapshot }>(res);
+      if (!data.job) throw new Error("Could not voice the changed lines.");
       onStarted(data.job);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not voice the changed lines.");
+      const asked = priceAskFor(err, ceiling, () => {}, "The server counted your changes");
+      if (asked) {
+        // Kept open with the lines as they are; they are voiced only from the button, at this price.
+        setPriceAsk({ required: asked.required, shown: asked.shown, reason: asked.reason, key: editsKey });
+        return;
+      }
+      const short = creditShortfall(err);
+      if (short && onShortfall) {
+        onShortfall(short);
+        onClose();
+      } else if (isAuthRequired(err) && onAuthRequired) onAuthRequired();
+      else setError(errorText(err, "Could not voice the changed lines."));
     } finally {
       setSending(false);
     }
@@ -155,13 +209,30 @@ export function DubLineEditor({
           <div className="min-w-0 flex-1">
             {error ? (
               <Note tone="error">{error}</Note>
+            ) : ask && !tooMany ? (
+              <Note tone="warn">
+                {priceAskText(ask)} Nothing was charged. Voice {changed.length > 1 ? "them" : "it"}?
+              </Note>
             ) : tooMany ? (
               <Note tone="warn">Change up to {MAX_EDITS} lines at a time.</Note>
+            ) : voiceCredits.notice ? (
+              <CreditShortNotice cost={voiceCost} />
             ) : (
               <p className="text-[13.5px] text-muted">
                 {changed.length === 0
                   ? "Change the words of any line, then voice it."
                   : `${changed.length} line${changed.length > 1 ? "s" : ""} changed. The rest of the dub stays as it is.`}
+                <span className="mt-0.5 block text-[12.5px] text-faint">
+                  {!CREDITS_LIVE ? (
+                    "Voicing changes is free for now."
+                  ) : voiceCost === 0 ? (
+                    `Voicing changes is free for this dub (${freeLeft} free ${freeLeft === 1 ? "time" : "times"} left, up to ${DUB_REVOICE_FREE_CHARS.toLocaleString("en-IN")} characters each).`
+                  ) : (
+                    <>
+                      Voicing these changes costs <RunCost cost={voiceCost} />
+                    </>
+                  )}
+                </span>
               </p>
             )}
           </div>
@@ -171,13 +242,16 @@ export function DubLineEditor({
             </button>
             <button
               type="button"
-              onClick={() => void handleVoice()}
-              disabled={changed.length === 0 || tooMany || sending}
+              onClick={() => void handleVoice(ask ? ask.required : undefined)}
+              disabled={changed.length === 0 || tooMany || sending || voiceCredits.blocked}
               aria-busy={sending || undefined}
               className={buttonClasses("accent", "lg")}
             >
               {sending ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Mic size={15} aria-hidden />}
-              {changed.length > 1 ? `Voice ${changed.length} lines` : "Voice the line"}
+              {voiceCredits.blockLabel ??
+                `${changed.length > 1 ? `Voice ${changed.length} lines` : "Voice the line"}${
+                  ask ? ` · ${creditWord(ask.required)}` : ""
+                }`}
             </button>
           </div>
         </div>

@@ -51,11 +51,30 @@ import {
   HistoryThumb,
 } from "@/components/tool/kit/History";
 import { CreditGate } from "@/components/tool/paid/CreditGate";
+import { AiLabel } from "@/components/tool/paid/AiLabel";
+import { VoiceConsent, consentFor } from "@/components/tool/paid/VoiceConsent";
+import { useCredits } from "@/components/billing/CreditsProvider";
+import {
+  CreditShortNotice,
+  FREE_FOR_NOW,
+  PaidText,
+  RunCost,
+  ceilingFor,
+  creditWord,
+  priceAskFor,
+  useCreditsBack,
+  useRefreshWhenJobsEnd,
+  useRunCredits,
+  type PriceAsk,
+} from "@/components/billing/RunCredits";
+import { durationText } from "@/components/billing/format";
+import { minutesDetail } from "@/components/billing/rules";
+import { dubCost, dubScriptCost } from "@/lib/billing/prices";
+import { CREDITS_LIVE } from "@/lib/site/business";
 import { useFileIntake } from "@/components/tool/studio/useFileIntake";
 import { useHeldFile } from "@/components/tool/paid/useHeldFile";
 import { DropOver } from "@/components/tool/viewer/DropOver";
 import { VideoDeck } from "@/components/tool/viewer/VideoDeck";
-import type { PoolStatusSnapshot } from "@/lib/audio/tts-manager";
 import type { GenerationStorageStats } from "@/lib/storage/generation-store";
 import {
   DEFAULT_DUB_SETTINGS,
@@ -64,7 +83,6 @@ import {
   MAX_DUB_DURATION_SEC,
   buildDualSrtFromSegments,
   buildSrtFromSegments,
-  dubCredits,
   getDubLanguageLabel,
   parseSubtitleText,
   stripDramaTagsForSubtitles,
@@ -77,7 +95,15 @@ import { BindVideoModal } from "./BindVideoModal";
 import { DubLineEditor } from "./DubLineEditor";
 import { DubControls } from "./DubControls";
 import { DubLanguageGroupRow, LineEditState, downloadDubsZip, isDubRunning, sortGroup } from "./DubLanguageGroup";
-import { castToSpeakerVoices, newCastEntry, type CastEntry, type ScriptSpeaker } from "./DubCast";
+import { translateCost as scriptTranslateCost, withCoveredLines, type CoveredLines } from "./script-cover";
+import {
+  castCopiesVoice,
+  castToSpeakerVoices,
+  castVoiceKey,
+  newCastEntry,
+  type CastEntry,
+  type ScriptSpeaker,
+} from "./DubCast";
 import {
   buildVad20sReferenceFromBuffer,
   detectMediaKind,
@@ -88,7 +114,31 @@ import {
   type ExtractedSpeakerRef,
   type NormalizedBrowserAudio,
 } from "./video-audio-utils";
-import { apiFetch } from "@/lib/worker/client";
+import { apiFetch, newIdempotencyKey } from "@/lib/worker/client";
+import {
+  VOICE_CONSENT_MESSAGE,
+  creditShortfall,
+  errorText,
+  isAbort,
+  isAuthRequired,
+  readWorkerJson,
+  type CreditShortfall,
+} from "@/lib/worker/errors";
+import { dubJobRequest, dubTranscribeRequest, dubTranslateRequest } from "@/lib/worker/paid-requests";
+
+/**
+ * Where a script step stopped because the server priced a part above what the page showed (409): the parts
+ * already done (paid and kept), and the part to send again once the person says yes to its price.
+ */
+type TranscribeResume = {
+  clickKey: string;
+  fromTrip: number;
+  /** The ceiling for the part at `fromTrip`. */
+  ceiling: number;
+  merged: DubSegment[];
+  detectedLang?: string;
+  speakerRef: ExtractedSpeakerRef | null;
+};
 
 const ACTIVE_DUB_STATUSES = new Set([
   "queued",
@@ -112,6 +162,7 @@ type LoadedMedia = {
 };
 
 type OverlayCaptionMode = "translated" | "original" | "dual" | "off";
+
 
 /** Plain-language job state. The server's own stage text stays in the tooltip. */
 function dubStatusLabel(job: DubJobSnapshot): string {
@@ -193,15 +244,46 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
   const [submitting, setSubmitting] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
 
-  const [pool, setPool] = useState<PoolStatusSnapshot | null>(null);
   const [jobs, setJobs] = useState<DubJobSnapshot[]>([]);
   const [storage, setStorage] = useState<GenerationStorageStats | null>(null);
   const [lineEditJobId, setLineEditJobId] = useState<string | null>(null);
   const lineEditJob = lineEditJobId ? jobs.find((j) => j.id === lineEditJobId && j.editable) ?? null : null;
-  const [workerAuth, setWorkerAuth] = useState<{ url: string; token: string; expiresAt: number } | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [gateOpen, setGateOpen] = useState(false);
   const [gateAction, setGateAction] = useState("run AI dubbing");
+  /**
+   * The script lines this tab paid the script step for, and when: translating them again is free for a day
+   * (components/tool/video/dub/script-cover.ts follows the worker's rule), so "Translate again" can say so.
+   */
+  const [coveredLines, setCoveredLines] = useState<CoveredLines>(() => new Map());
+  const noteCovered = useCallback((texts: string[]) => {
+    setCoveredLines((prev) => withCoveredLines(prev, texts));
+  }, []);
+  /** The worker said 402: shown in the gate with both numbers. Nothing is sent again by itself. */
+  const [shortfall, setShortfall] = useState<CreditShortfall | null>(null);
+  /** The worker said 409: the step costs more than shown. It goes again only from the gate's "Run it". */
+  const [priceAsk, setPriceAsk] = useState<PriceAsk | null>(null);
+  /** The voices the consent box was ticked for: changing any voice takes the tick back. */
+  const [consentGivenFor, setConsentGivenFor] = useState<string | null>(null);
+  const credits = useCredits();
+  /** Opens the gate's "new price" question for a 409, with the action it is about; true when it was one. */
+  const showPriceAsk = (ask: PriceAsk | null, action: string): boolean => {
+    if (!ask) return false;
+    setGateAction(action);
+    setPriceAsk(ask);
+    setGateOpen(true);
+    return true;
+  };
+  /** Opens the gate in its "not enough credits" mode when `err` is a 402; true when it was one. */
+  const showShortfall = (err: unknown, action: string): boolean => {
+    const short = creditShortfall(err);
+    if (!short) return false;
+    setGateAction(action);
+    setShortfall(short);
+    setGateOpen(true);
+    void credits.refresh();
+    return true;
+  };
 
   // Preview A/B & caption mode
   const [previewTrack, setPreviewTrack] = useState<"original" | "dubbed">("original");
@@ -228,18 +310,15 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
       const qs = opts?.wake ? "?wake=1" : "";
       const res = await apiFetch(`/api/video/dub/status${qs}`, { cache: "no-store" });
       if (!res.ok) return;
+      // Any field may be missing: the worker can answer with a coarse status only.
       const data = (await res.json()) as {
-        pool: PoolStatusSnapshot;
-        jobs: DubJobSnapshot[];
-        storage: GenerationStorageStats | null;
-        workerAuth?: { url: string; token: string; expiresAt: number } | null;
+        jobs?: DubJobSnapshot[];
+        storage?: GenerationStorageStats | null;
       };
-      setPool(data.pool);
-      setJobs(data.jobs);
-      setStorage(data.storage);
-      if (data.workerAuth !== undefined) {
-        setWorkerAuth(data.workerAuth);
-      }
+      if (Array.isArray(data.jobs)) setJobs(data.jobs);
+      if (data.storage !== undefined) setStorage(data.storage);
+    } catch {
+      // Keep what is shown until the next check.
     } finally {
       setJobsLoading(false);
     }
@@ -251,13 +330,14 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
       prevOwnerRef.current = ownerUserId;
       setJobs([]);
       setStorage(null);
-      setWorkerAuth(null);
       setActiveDubJobId(null);
       setActiveCloneId(null);
       setSavedClones(loadSavedClonedVoices(ownerUserId));
       setJobsLoading(Boolean(isSignedIn));
     }
-    void fetchStatus({ wake: Boolean(isSignedIn) });
+    // Signed out, the worker is not asked at all.
+    if (isSignedIn) void fetchStatus({ wake: true });
+    else setJobsLoading(false);
   }, [isLoaded, isSignedIn, ownerUserId, fetchStatus]);
 
   const hasActiveJobs = useMemo(
@@ -480,7 +560,15 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
     }
   }
 
-  async function runServerDeepgramTranscription(targetMedia = media): Promise<DubSegment[] | null> {
+  /**
+   * The script step (transcribe and translate). Each part ("trip") of a long file is its own paid request, with
+   * its own price as the ceiling: the price on screen for a file sent in one part, else that part's length.
+   * `resume` carries on from a part the server priced higher, once the person said yes to that price.
+   */
+  async function runServerDeepgramTranscription(
+    targetMedia = media,
+    resume?: TranscribeResume,
+  ): Promise<DubSegment[] | null> {
     if (!targetMedia) return null;
     if (!isSignedIn) {
       setGateAction("transcribe this file");
@@ -489,6 +577,8 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
     }
 
     setStatusError(null);
+    /** The part being sent, for a 409 to carry on from. */
+    let progress: TranscribeResume | null = null;
     try {
       const normalized = await ensureNormalizedBrowserAudio(targetMedia);
       const tripsToRun =
@@ -511,12 +601,20 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
       setTranscribing(true);
       const abort = new AbortController();
       transcribeAbort.current = abort;
-      const mergedSegments: DubSegment[] = [];
-      let detectedLang: string | undefined;
+      // One key per click; each trip is its own request, so each gets its own key under it.
+      const clickKey = resume?.clickKey ?? newIdempotencyKey();
+      const mergedSegments: DubSegment[] = resume ? [...resume.merged] : [];
+      let detectedLang: string | undefined = resume?.detectedLang;
       let totalDurationMeasured = targetMedia.duration || normalized.durationSeconds || 0;
-      let capturedSpeakerRef: ExtractedSpeakerRef | null = null;
+      let capturedSpeakerRef: ExtractedSpeakerRef | null = resume?.speakerRef ?? null;
+      const knownSec = targetMedia.duration > 0 ? targetMedia.duration : normalized.durationSeconds;
+      const tripCeiling = (t: number): number => {
+        if (resume && t === resume.fromTrip) return resume.ceiling;
+        const sec = tripsToRun.length === 1 ? knownSec : tripsToRun[t].durationSec;
+        return ceilingFor(dubScriptCost({ durationSec: Number.isFinite(sec) && sec > 0 ? sec : 0 }));
+      };
 
-      for (let t = 0; t < tripsToRun.length; t += 1) {
+      for (let t = resume?.fromTrip ?? 0; t < tripsToRun.length; t += 1) {
         const trip = tripsToRun[t];
         const basePct = 18 + Math.round((t / tripsToRun.length) * 76);
         setBrowserStage({
@@ -524,52 +622,41 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
           percent: basePct,
         });
 
-        const form = new FormData();
-        form.append("audio", trip.blob, trip.fileName);
-        form.append("sourceLanguage", settings.sourceLanguage);
-        form.append("targetLanguage", settings.targetLanguage);
-        form.append("tone", settings.tone);
-        form.append("autoTranslate", "true");
-        form.append("tripOffsetSec", String(trip.startSec));
-        form.append("skipVad", capturedSpeakerRef ? "true" : "false");
-
-        let res: Response | null = null;
-        if (workerAuth && workerAuth.expiresAt > Date.now() + 60_000) {
-          try {
-            const direct = await fetch(`${workerAuth.url}/api/video/dub/transcribe`, {
-              method: "POST",
-              headers: { "x-worker-token": workerAuth.token },
-              body: form,
-              signal: abort.signal,
-            });
-            if (direct.status < 500) {
-              res = direct;
-            }
-          } catch {
-            if (abort.signal.aborted) throw new DOMException("Stopped", "AbortError");
-            // Fall back to Next.js proxy
-          }
-        }
-        if (!res) {
-          res = await apiFetch("/api/video/dub/transcribe", {
-            method: "POST",
-            body: form,
-            signal: abort.signal,
-          });
-        }
-
-        const data = (await res.json()) as {
+        const ceiling = tripCeiling(t);
+        progress = {
+          clickKey,
+          fromTrip: t,
+          ceiling,
+          merged: [...mergedSegments],
+          detectedLang,
+          speakerRef: capturedSpeakerRef,
+        };
+        const request = dubTranscribeRequest(
+          {
+            audio: trip.blob,
+            fileName: trip.fileName,
+            sourceLanguage: settings.sourceLanguage,
+            targetLanguage: settings.targetLanguage,
+            tone: settings.tone,
+            tripOffsetSec: trip.startSec,
+            skipVad: Boolean(capturedSpeakerRef),
+          },
+          { maxCredits: ceiling, idempotencyKey: `${clickKey}_${t}`, signal: abort.signal },
+        );
+        const res = await apiFetch(request.path, request.init);
+        const data = await readWorkerJson<{
           ok?: boolean;
           detectedLanguage?: string;
           durationSeconds?: number;
           segments?: DubSegment[];
           speakerRef?: (VadReferenceInfo & { audioBase64: string }) | null;
-          error?: string;
-        };
+        }>(res);
 
-        if (!res.ok || !data.segments) {
-          throw new Error(data.error || `Transcription failed on ${trip.label}.`);
+        if (!data.segments) {
+          throw new Error(`Transcription failed on ${trip.label}.`);
         }
+        // This part's script step is paid: its lines can be translated again free for a day.
+        noteCovered(data.segments.map((seg) => seg.sourceText));
 
         if (data.detectedLanguage && !detectedLang) {
           detectedLang = data.detectedLanguage;
@@ -614,10 +701,29 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
           "No clear speech was detected. You can add dialogue lines manually or import an SRT/VTT file.",
         );
       }
+      void credits.refresh();
       return mergedSegments;
     } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return null;
-      setStatusError(err instanceof Error ? err.message : "Audio transcription failed.");
+      void credits.refresh();
+      if (isAbort(err)) return null;
+      const at = progress;
+      if (at) {
+        const several = (normalizedAudioRef.current?.trips.length ?? 1) > 1;
+        const ask = priceAskFor(
+          err,
+          at.ceiling,
+          (next) => void handlersRef.current.transcribe(targetMedia, { ...at, ceiling: next }),
+          several ? `The server measured part ${at.fromTrip + 1} of your file` : "The server measured your file",
+        );
+        if (showPriceAsk(ask, "transcribe this file")) return null;
+      }
+      if (showShortfall(err, "transcribe this file")) return null;
+      if (isAuthRequired(err)) {
+        setGateAction("transcribe this file");
+        setGateOpen(true);
+        return null;
+      }
+      setStatusError(errorText(err, "Audio transcription failed."));
       return null;
     } finally {
       transcribeAbort.current = null;
@@ -626,7 +732,11 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
     }
   }
 
-  async function handleTranslateOnly(segsInput?: DubSegment[]): Promise<DubSegment[] | null> {
+  /**
+   * Translates the script again. Its ceiling is the price on its key ("free" sends 0), or `confirmed`, the price
+   * the person said yes to after the server asked for more (409).
+   */
+  async function handleTranslateOnly(segsInput?: DubSegment[], confirmed?: number): Promise<DubSegment[] | null> {
     if (!isSignedIn) {
       setGateAction("translate the script");
       setGateOpen(true);
@@ -641,46 +751,74 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
 
     setStatusError(null);
     setTranslating(true);
+    const ceiling = confirmed ?? ceilingFor(scriptTranslateCost(list, coveredLines, Date.now()));
     try {
-      const res = await apiFetch("/api/video/dub/translate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const request = dubTranslateRequest(
+        {
           segments: list,
           sourceLanguage: settings.sourceLanguage,
           targetLanguage: settings.targetLanguage,
           tone: settings.tone,
-        }),
-      });
-      const data = (await res.json()) as {
+        },
+        { maxCredits: ceiling, idempotencyKey: newIdempotencyKey() },
+      );
+      const res = await apiFetch(request.path, request.init);
+      const data = await readWorkerJson<{
         segments?: DubSegment[];
         detectedLanguage?: string;
-        error?: string;
-      };
-      if (!res.ok || !data.segments) {
-        throw new Error(data.error || "Translation failed.");
-      }
+        credits?: { amount?: number; state?: string };
+      }>(res);
+      if (!data.segments) throw new Error("Translation failed.");
+      // Paid as the script step this time: these lines can be translated again free for a day.
+      if (data.credits && data.credits.state !== "free" && (data.credits.amount ?? 0) > 0) noteCovered(list.map((seg) => seg.sourceText));
       setSegments(data.segments);
       if (data.detectedLanguage) setDetectedLangLabel(data.detectedLanguage);
+      void credits.refresh();
       return data.segments;
     } catch (err) {
-      setStatusError(err instanceof Error ? err.message : "Could not translate segments.");
+      const ask = priceAskFor(
+        err,
+        ceiling,
+        (next) => void handlersRef.current.translate(list, next),
+        "The server checked which lines are new",
+      );
+      if (showPriceAsk(ask, "translate the script")) return null;
+      if (showShortfall(err, "translate the script")) return null;
+      if (isAuthRequired(err)) {
+        setGateAction("translate the script");
+        setGateOpen(true);
+        return null;
+      }
+      setStatusError(errorText(err, "Could not translate segments."));
       return null;
     } finally {
       setTranslating(false);
     }
   }
 
-  async function handleStartDubbing() {
+  /**
+   * Dubs the file into the picked languages. The ceiling is the price on screen (every language together), or
+   * `confirmed`, the price the person said yes to after the server asked for more (409). A cast that copies a
+   * voice goes only with the consent tick.
+   */
+  async function handleStartDubbing(confirmed?: number) {
     if (!media) return;
     if (!isSignedIn) {
       setGateAction("dub this file");
       setGateOpen(true);
       return;
     }
+    if (dubCopiesVoice && !dubConsented) {
+      setStatusError(VOICE_CONSENT_MESSAGE);
+      return;
+    }
 
     setStatusError(null);
     setSubmitting(true);
+    // One key per click: a resent request still starts one dub.
+    const idempotencyKey = newIdempotencyKey();
+    /** The ceiling the run went with, for a 409 to compare against. */
+    let ceilingSent: number | null = null;
 
     try {
       // 1. Always extract & normalize ONLY audio in browser (never send video file to server)
@@ -751,52 +889,49 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
       void refToSend;
       void vadInfoToSend;
 
+      // Every language together, as on the button; for a file whose length only the extraction found, its price.
+      const ceiling =
+        confirmed ??
+        ceilingFor(dubRunCost ?? dubCost({ durationSec: effectiveDuration, languages: pickedLanguages.length }));
+      ceilingSent = ceiling;
       if (needServerSourceAudio) {
         setBrowserStage({ label: "Uploading compact audio to dubbing pipeline...", percent: 88 });
-        const form = new FormData();
-        form.append("payload", JSON.stringify(payload));
-        form.append("sourceAudio", normalized.uploadBlob, normalized.uploadFileName);
-        let directRes: Response | null = null;
-        if (workerAuth && workerAuth.expiresAt > Date.now() + 60_000) {
-          try {
-            const direct = await fetch(`${workerAuth.url}/api/video/dub/jobs`, {
-              method: "POST",
-              headers: { "x-worker-token": workerAuth.token },
-              body: form,
-            });
-            if (direct.status < 500) {
-              directRes = direct;
-            }
-          } catch {
-            // Fall back to Next.js proxy
-          }
-        }
-        res =
-          directRes ??
-          (await apiFetch("/api/video/dub/jobs", {
-            method: "POST",
-            body: form,
-          }));
-      } else {
-        res = await apiFetch("/api/video/dub/jobs", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
       }
+      const request = dubJobRequest(
+        {
+          payload,
+          audio: needServerSourceAudio ? { blob: normalized.uploadBlob, fileName: normalized.uploadFileName } : null,
+        },
+        { voiceConsent: dubCopiesVoice && dubConsented },
+        { maxCredits: ceiling, idempotencyKey },
+      );
+      res = await apiFetch(request.path, request.init);
 
-      const data = (await res.json()) as { job?: DubJobSnapshot; jobs?: DubJobSnapshot[]; error?: string };
-      if (!res.ok || !data.job) {
-        throw new Error(data.error || "Could not start dubbing job.");
-      }
+      const data = await readWorkerJson<{ job?: DubJobSnapshot; jobs?: DubJobSnapshot[] }>(res);
+      if (!data.job) throw new Error("Could not start dubbing job.");
 
       const started = data.jobs && data.jobs.length > 0 ? data.jobs : [data.job];
       const startedIds = new Set(started.map((j) => j.id));
       setJobs((cur) => [...started, ...cur.filter((x) => !startedIds.has(x.id))]);
       setActiveDubJobId(started[0].id);
       setPreviewTrack("dubbed");
+      // The dub's credits are held now.
+      void credits.refresh();
     } catch (err) {
-      setStatusError(err instanceof Error ? err.message : "Failed to start AI dubbing.");
+      const ask =
+        ceilingSent === null
+          ? null
+          : priceAskFor(err, ceilingSent, (next) => void handlersRef.current.dub(next), "The server measured your file");
+      if (showPriceAsk(ask, "dub this file")) {
+        // Nothing started; the gate shows the new price.
+      } else if (showShortfall(err, "dub this file")) {
+        // Nothing started; the gate says why.
+      } else if (isAuthRequired(err)) {
+        setGateAction("dub this file");
+        setGateOpen(true);
+      } else {
+        setStatusError(errorText(err, "Failed to start AI dubbing."));
+      }
     } finally {
       setBrowserStage(null);
       setSubmitting(false);
@@ -863,11 +998,20 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
   }
 
   async function handleDeleteJob(jobId: string) {
-    const res = await apiFetch(`/api/video/dub/jobs/${jobId}`, { method: "DELETE" });
-    if (res.ok) {
-      setJobs((cur) => cur.filter((j) => j.id !== jobId));
-      if (activeDubJobId === jobId) setActiveDubJobId(null);
+    try {
+      const res = await apiFetch(`/api/video/dub/jobs/${encodeURIComponent(jobId)}`, { method: "DELETE" });
+      await readWorkerJson<Record<string, unknown>>(res);
+    } catch (err) {
+      if (isAuthRequired(err)) {
+        setGateAction("manage your dubs");
+        setGateOpen(true);
+      } else {
+        setStatusError(errorText(err, "Could not delete this dub. Try again."));
+      }
+      return;
     }
+    setJobs((cur) => cur.filter((j) => j.id !== jobId));
+    if (activeDubJobId === jobId) setActiveDubJobId(null);
   }
 
   /** Several languages of one run; the ones still waiting go first so none of them starts. */
@@ -898,14 +1042,63 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
     settings.targetLanguage,
     ...(settings.extraTargetLanguages ?? []).filter((c) => c !== settings.targetLanguage),
   ];
-  const creditsPerLanguage = media ? dubCredits(media.duration || 60) : 5;
-  const estimatedCredits = creditsPerLanguage * pickedLanguages.length;
+  /** What the dub costs: per started minute and language, from the decoded length (the worker measures it again). */
+  const mediaSec = media?.duration ?? 0;
+  const dubPerMinute = dubCost({ durationSec: 60, languages: 1 });
+  const dubRunCost = mediaSec > 0 ? dubCost({ durationSec: mediaSec, languages: pickedLanguages.length }) : null;
+  /** Credits failed dubs are giving back that the balance on screen doesn't show yet. */
+  const creditsBackFor = useCreditsBack(jobs, (job) => job.status === "failed");
+  const dubBack = Math.min(
+    credits.balance?.held ?? 0,
+    jobs.reduce((sum, job) => sum + creditsBackFor(job), 0),
+  );
+  const dubRunCredits = useRunCredits(
+    dubRunCost,
+    mediaSec > 0 ? dubCost({ durationSec: Math.max(0, mediaSec - 1.5), languages: pickedLanguages.length }) : null,
+    dubBack,
+  );
+  /** "Show the script" (transcribe and translate) is its own step, priced by length. */
+  const scriptCost = mediaSec > 0 ? dubScriptCost({ durationSec: mediaSec }) : null;
+  const scriptCostText = !CREDITS_LIVE
+    ? FREE_FOR_NOW.toLowerCase()
+    : scriptCost !== null
+      ? `≈ ${creditWord(scriptCost)}`
+      : `${creditWord(dubScriptCost({ durationSec: 60 }))} per minute`;
+  /** "Translate again": free for lines this tab paid the script step for today (and small edits), else those lines' price. */
+  const translateCost = segments.length === 0 ? null : scriptTranslateCost(segments, coveredLines, nowMs);
+  /** "2 min × 6 × 2 languages", shown with the dub's price. */
+  const dubDetail = mediaSec > 0 ? minutesDetail(mediaSec, dubPerMinute, pickedLanguages.length) : null;
+  // A dub (or a line re-voice) that ends settles its credits: read the balance again.
+  useRefreshWhenJobsEnd(jobs, (job) => ACTIVE_DUB_STATUSES.has(job.status) || job.editing);
+  /** The newest handlers, for a step said yes to from the gate (409): they see the page as it is then. */
+  const handlersRef = useRef({
+    transcribe: runServerDeepgramTranscription,
+    translate: handleTranslateOnly,
+    dub: handleStartDubbing,
+  });
+  handlersRef.current = {
+    transcribe: runServerDeepgramTranscription,
+    translate: handleTranslateOnly,
+    dub: handleStartDubbing,
+  };
 
   const targetLabel =
     pickedLanguages.length > 1
       ? `${pickedLanguages.length} languages`
       : getDubLanguageLabel(settings.targetLanguage);
   const needsSignIn = isLoaded && !isSignedIn;
+  const blockLabel = media && !needsSignIn ? dubRunCredits.blockLabel : null;
+  /** Short of credits for several languages: one language may fit. */
+  const cheaperDub = (() => {
+    const total = dubRunCredits.total;
+    if (!dubRunCredits.short || pickedLanguages.length < 2 || mediaSec <= 0 || total === null) return null;
+    const one = dubCost({ durationSec: mediaSec, languages: 1 });
+    if (one > total) return null;
+    return {
+      label: `${getDubLanguageLabel(settings.targetLanguage)} only costs ${creditWord(one)}`,
+      onSwitch: () => patchSettings({ extraTargetLanguages: [] }),
+    };
+  })();
 
   /** The dub started (or opened) from the file on the stage. */
   const stageJob = activeDubJobId ? (jobs.find((j) => j.id === activeDubJobId) ?? null) : null;
@@ -930,6 +1123,11 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
     }
     return Array.from(by.values()).sort((a, b) => a.speaker - b.speaker);
   })();
+  /** A cast that copies anyone's voice needs the consent box, ticked for exactly these voices. */
+  const dubCopiesVoice = castCopiesVoice(cast, scriptSpeakers);
+  const dubVoiceKey = castVoiceKey(cast);
+  const dubConsented = consentFor(consentGivenFor, dubVoiceKey);
+  const dubNeedsConsent = Boolean(isSignedIn) && dubCopiesVoice && !dubConsented;
   const resultJob =
     stageJob && stageJob.status === "completed" && stageJob.audioUrl ? stageJob : null;
 
@@ -1076,27 +1274,39 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
     ) : (
       <>
       <PrimaryAction
-        label={media && needsSignIn ? "Sign in to dub" : `Dub into ${targetLabel}`}
+        label={media && needsSignIn ? "Sign in to dub" : (blockLabel ?? `Dub into ${targetLabel}`)}
         busyLabel={`${stepLabel || "Working"}…`}
         icon={
           media && needsSignIn ? <Lock size={18} aria-hidden /> : <Languages size={19} aria-hidden />
         }
         busy={pipelineBusy || Boolean(actionJob)}
         progress={stepPercent === null ? undefined : stepPercent / 100}
-        disabled={!media || customUploadLoading}
+        disabled={!media || customUploadLoading || Boolean(blockLabel) || dubNeedsConsent}
         onClick={() => void handleStartDubbing()}
         hint={
-          !media
-            ? "Add a video or audio file to get started"
-            : needsSignIn
-              ? `${estimatedCredits} credits to dub into ${targetLabel}`
-              : media.duration
-                ? pickedLanguages.length > 1
-                  ? `${estimatedCredits} credits · ${pickedLanguages.length} languages × ${creditsPerLanguage}`
-                  : `${estimatedCredits} credits · ${formatTime(media.duration, false)} at 5 per minute`
-                : "5 credits per minute"
+          !media ? (
+            "Add a video or audio file to get started"
+          ) : dubRunCost === null ? (
+            CREDITS_LIVE ? `${creditWord(dubPerMinute)} per minute per language` : FREE_FOR_NOW
+          ) : (
+            // "≈ 12 credits (2 min × 6)": per started minute, so a file a little over a minute pays for two.
+            <RunCost cost={dubRunCost} estimate detail={dubDetail} />
+          )
         }
       />
+      {media && isSignedIn && dubCopiesVoice && !actionJob ? (
+        <VoiceConsent
+          checked={dubConsented}
+          onChange={(on) => {
+            setConsentGivenFor(on ? dubVoiceKey : null);
+            if (on) setStatusError((current) => (current === VOICE_CONSENT_MESSAGE ? null : current));
+          }}
+          className="mt-2.5"
+        />
+      ) : null}
+      {dubRunCredits.notice && dubRunCost !== null && !actionJob && !pipelineBusy ? (
+        <CreditShortNotice cost={dubRunCost} estimate cheaper={cheaperDub} className="mt-2.5" />
+      ) : null}
       {actionJob || transcribing ? (
         <ActionRow>
           <SecondaryAction
@@ -1207,7 +1417,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                 icon={media.kind === "video" ? <Film size={17} aria-hidden /> : <FileAudio size={17} aria-hidden />}
                 name={media.name}
                 meta={[
-                  media.duration ? formatTime(media.duration, false) : null,
+                  media.duration ? durationText(media.duration) : null,
                   media.kind === "video" && media.width > 0 ? `${media.width} × ${media.height}` : null,
                   formatBytes(media.size),
                   detectedLangLabel ? `${detectedLangLabel} detected` : null,
@@ -1246,6 +1456,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                     ))}
                   </select>
                 ) : null}
+                {activeDubAudioUrl && previewTrack === "dubbed" ? <AiLabel /> : null}
                 {activeDubAudioUrl ? (
                   <ToolTabs
                     label="Preview audio"
@@ -1380,7 +1591,8 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                       <>The script isn&rsquo;t ready yet. The dub that is running is still making it.</>
                     ) : (
                       <>
-                        Want to read and edit the words before dubbing? <span className="text-faint">Optional.</span>
+                        Want to read and edit the words before dubbing?{" "}
+                        <span className="text-faint">Optional, {scriptCostText}.</span>
                       </>
                     )}
                   </p>
@@ -1388,6 +1600,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                     <ToolText
                       onClick={showScript}
                       disabled={Boolean(browserStage) || transcribing || submitting}
+                      title={runningJob ? undefined : `Transcribe and translate: ${scriptCostText}`}
                       icon={
                         transcribing ? (
                           <Loader2 size={14} className="animate-spin" aria-hidden />
@@ -1409,8 +1622,12 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                   className="!bg-panel"
                   end={
                     <>
-                      <ToolText
-                        onClick={showScript}
+                      {/* Both start a paid step: the price is on the key (transcribing pays again; translating is free for a day after). */}
+                      <PaidText
+                        label={segments.length > 0 ? "Transcribe again" : "Transcribe"}
+                        cost={scriptCost}
+                        estimate
+                        onRun={showScript}
                         disabled={Boolean(browserStage) || transcribing || submitting || Boolean(runningJob)}
                         title={runningJob ? "The dub that is running makes its own script" : undefined}
                         icon={
@@ -1420,12 +1637,13 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                             <Wand2 size={14} aria-hidden />
                           )
                         }
-                      >
-                        {segments.length > 0 ? "Transcribe again" : "Transcribe"}
-                      </ToolText>
+                      />
                       {segments.length > 0 ? (
-                        <ToolText
-                          onClick={() => void handleTranslateOnly()}
+                        <PaidText
+                          label="Translate again"
+                          cost={translateCost}
+                          estimate
+                          onRun={() => void handleTranslateOnly()}
                           disabled={translating}
                           icon={
                             translating ? (
@@ -1434,9 +1652,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                               <Languages size={14} aria-hidden />
                             )
                           }
-                        >
-                          Translate again
-                        </ToolText>
+                        />
                       ) : null}
                       <ToolText
                         onClick={() => captionInputRef.current?.click()}
@@ -1623,7 +1839,11 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
           settings={settings}
           onChange={patchSettings}
           cast={cast}
-          onCast={setCast}
+          onCast={(next) => {
+            setCast(next);
+            // A change to the voices takes the consent tick back.
+            if (castVoiceKey(next) !== castVoiceKey(cast)) setConsentGivenFor(null);
+          }}
           savedCustomVoices={savedClones}
           scriptSpeakers={scriptSpeakers}
           onSeek={(sec) => {
@@ -1632,7 +1852,6 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
             el.currentTime = sec;
             void el.play().catch(() => {});
           }}
-          pool={pool}
         />
 
         {/* 3 · Everything dubbed in the last 24 hours */}
@@ -1737,7 +1956,10 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                       title={`${job.sourceVideoName} → ${getDubLanguageLabel(job.targetLanguage)}`}
                       badge={
                         job.status === "completed" ? (
-                          <GenerationExpiryBadge expiresAt={job.expiresAt} nowMs={nowMs} />
+                          <>
+                            <GenerationExpiryBadge expiresAt={job.expiresAt} nowMs={nowMs} />
+                            <AiLabel />
+                          </>
                         ) : null
                       }
                       metaTitle={job.stageLabel}
@@ -1869,7 +2091,20 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
         <DubLineEditor
           job={lineEditJob}
           onClose={() => setLineEditJobId(null)}
-          onStarted={(updated) => setJobs((cur) => cur.map((j) => (j.id === updated.id ? updated : j)))}
+          onStarted={(updated) => {
+            setJobs((cur) => cur.map((j) => (j.id === updated.id ? updated : j)));
+            void credits.refresh();
+          }}
+          onAuthRequired={() => {
+            setGateAction("voice the changed lines");
+            setGateOpen(true);
+          }}
+          onShortfall={(short) => {
+            setGateAction("voice the changed lines");
+            setShortfall(short);
+            setGateOpen(true);
+            void credits.refresh();
+          }}
         />
       )}
 
@@ -1877,7 +2112,10 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
         job={bindModalJob}
         groupJobs={bindModalGroup}
         loadedVideoFile={media?.kind === "video" ? media.file : null}
-        workerAuth={workerAuth}
+        onAuthRequired={() => {
+          setGateAction("save the video");
+          setGateOpen(true);
+        }}
         onClose={() => {
           setBindModalJob(null);
           setBindModalGroup(null);
@@ -1890,9 +2128,30 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
 
       <CreditGate
         open={gateOpen}
-        onClose={() => setGateOpen(false)}
+        onClose={() => {
+          setGateOpen(false);
+          setShortfall(null);
+          setPriceAsk(null);
+        }}
+        shortfall={shortfall}
+        priceChange={priceAsk}
+        onConfirmPrice={() => {
+          const ask = priceAsk;
+          setPriceAsk(null);
+          setGateOpen(false);
+          ask?.run(ask.required);
+        }}
         action={gateAction}
-        cost={estimatedCredits}
+        cost={
+          /translate/.test(gateAction)
+            ? translateCost
+            : /transcribe/.test(gateAction)
+              ? scriptCost
+              : /voice the changed|save the video|manage/.test(gateAction)
+                ? null
+                : dubRunCost
+        }
+        estimate
         file={media?.file}
         settings={settings}
       />

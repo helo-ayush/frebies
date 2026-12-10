@@ -1,3 +1,5 @@
+import { studioAuthHeaders } from "@/lib/gpu/studio-auth";
+
 export type GpuStudioHardware = {
   device: string;
   total_gb: number;
@@ -16,6 +18,10 @@ export type GpuStudioStatusSnapshot = {
   bootElapsedMs: number;
   checkedAt: number;
   lastError: string | null;
+  /** Jobs waiting or running for this tool (filled in by the job managers). */
+  queueLength?: number;
+  /** Rough wait before a new job would start, in seconds (filled in by the job managers). */
+  estimatedWaitSec?: number;
 };
 
 type RemoteHealthPayload = {
@@ -49,6 +55,8 @@ type RemoteStudioPlatformPayload = {
 const DEFAULT_STUDIO_SLUG = "helo-ayush/Upscaler_VocalSeperator";
 const DEFAULT_STUDIO_URL = "https://studio-helo-ayush-upscaler-vocalseperator.api-inference.modelscope.ai";
 const CACHE_TTL_MS = 6_000;
+/** Even a forced status check reuses a snapshot this fresh, so status polling cannot flood the studio. */
+const FORCE_MIN_INTERVAL_MS = 2_000;
 const WAKE_DEBOUNCE_MS = 120_000;
 
 export function getGpuStudioBaseUrl(): string {
@@ -75,9 +83,42 @@ export function getGpuStudioSlug(): string {
   ).trim();
 }
 
+/**
+ * Headers for every request to the GPU studio app itself (health, upscale, separate, uploads, Qwen):
+ * the ModelScope token plus our shared studio key.
+ */
 export function buildGpuStudioAuthHeaders(): Record<string, string> {
+  return { ...buildModelScopeOpenApiHeaders(), ...studioAuthHeaders() };
+}
+
+/**
+ * Headers for ModelScope's own control-plane API (studio status and /deploy on www.modelscope.ai).
+ * That API never reaches the studio app, so it gets the ModelScope token only, not the studio key.
+ */
+function buildModelScopeOpenApiHeaders(): Record<string, string> {
   const token = getModelScopeApiToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+/**
+ * The status view for non-admins: ready/booting/sleeping and timing only. Hardware, loaded models,
+ * the studio's step text and any error text (which can name hosts) need the detailed view.
+ */
+export function toPublicGpuStudioStatus(snap: GpuStudioStatusSnapshot): GpuStudioStatusSnapshot {
+  return {
+    state: snap.state,
+    warmupState: snap.warmupState,
+    proUpscalerReady: snap.proUpscalerReady,
+    proUpscalerStep: snap.proUpscalerReady ? "ready" : snap.state === "sleeping" ? "sleeping" : "loading",
+    modelsLoaded: [],
+    vocalModelsLoaded: [],
+    hardware: null,
+    bootElapsedMs: snap.bootElapsedMs,
+    checkedAt: snap.checkedAt,
+    lastError: null,
+    ...(snap.queueLength !== undefined ? { queueLength: snap.queueLength } : {}),
+    ...(snap.estimatedWaitSec !== undefined ? { estimatedWaitSec: snap.estimatedWaitSec } : {}),
+  };
 }
 
 let cachedSnapshot: GpuStudioStatusSnapshot | null = null;
@@ -85,6 +126,7 @@ let lastCheckedAt = 0;
 let lastWakeAt = 0;
 let bootStartedAt: number | null = null;
 let statusInFlight: Promise<GpuStudioStatusSnapshot> | null = null;
+let statusInFlightWakes = false;
 
 async function fetchJsonSafe<T>(
   url: string,
@@ -123,7 +165,7 @@ async function triggerStudioDeploy(): Promise<void> {
   if (!bootStartedAt) bootStartedAt = now;
   await fetchJsonSafe(
     `${getModelScopeOpenApiEndpoint()}/openapi/v1/studios/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/deploy`,
-    { method: "POST", headers: buildGpuStudioAuthHeaders() },
+    { method: "POST", headers: buildModelScopeOpenApiHeaders() },
     15_000,
   );
 }
@@ -189,6 +231,7 @@ async function pollOnce(wakeIfDown: boolean): Promise<GpuStudioStatusSnapshot> {
   }
 
   // Say why the studio's /health check failed (HTTP code or timeout), so a stuck "Starting the server" can be traced.
+  // This text names the host: it goes to the logs and the admin-only detailed status, never to users.
   const healthFailure = `GPU studio health check (${new URL(baseUrl).host}): ${health.status ? `HTTP ${health.status}` : "no response"} ${health.text.slice(0, 160).replace(/\s+/g, " ")}`.trim();
   console.warn(`[gpu-studio] ${healthFailure}`);
 
@@ -199,7 +242,7 @@ async function pollOnce(wakeIfDown: boolean): Promise<GpuStudioStatusSnapshot> {
   if (token && owner && repo) {
     const meta = await fetchJsonSafe<RemoteStudioPlatformPayload>(
       `${getModelScopeOpenApiEndpoint()}/openapi/v1/studios/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
-      { method: "GET", headers },
+      { method: "GET", headers: buildModelScopeOpenApiHeaders() },
       8_000,
     );
     platformStatus = (
@@ -248,12 +291,17 @@ async function pollOnce(wakeIfDown: boolean): Promise<GpuStudioStatusSnapshot> {
   return snap;
 }
 
+/**
+ * Full studio status (internal; includes hardware and error text). Callers that answer users should pass
+ * the result through toPublicGpuStudioStatus unless the caller is an admin.
+ */
 export async function getGpuStudioStatus(opts?: {
   wakeIfDown?: boolean;
   force?: boolean;
 }): Promise<GpuStudioStatusSnapshot> {
   const now = Date.now();
-  if (!opts?.force && cachedSnapshot && now - lastCheckedAt < CACHE_TTL_MS) {
+  const freshFor = opts?.force ? FORCE_MIN_INTERVAL_MS : CACHE_TTL_MS;
+  if (cachedSnapshot && now - lastCheckedAt < freshFor) {
     if (opts?.wakeIfDown && cachedSnapshot.state === "sleeping") {
       // Fall through to wake the sleeping studio
     } else {
@@ -264,14 +312,22 @@ export async function getGpuStudioStatus(opts?: {
     }
   }
 
-  if (statusInFlight && !opts?.force) {
+  // Join a check that is already running, even when forced. Only a wake request starts its own
+  // check, and only if the running one would not wake the studio.
+  const wake = Boolean(opts?.wakeIfDown);
+  if (statusInFlight && (statusInFlightWakes || !wake)) {
     return statusInFlight;
   }
 
-  statusInFlight = pollOnce(Boolean(opts?.wakeIfDown)).finally(() => {
-    statusInFlight = null;
+  const poll = pollOnce(wake).finally(() => {
+    if (statusInFlight === poll) {
+      statusInFlight = null;
+      statusInFlightWakes = false;
+    }
   });
-  return statusInFlight;
+  statusInFlight = poll;
+  statusInFlightWakes = wake;
+  return poll;
 }
 
 export async function ensureGpuStudioReady(

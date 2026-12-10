@@ -63,33 +63,33 @@ function studioFor(tool: Tool) {
   const size = tool.limits.maxSizeMB;
   switch (tool.path) {
     case "/image/convert":
-      return <ImageConvertStudio path={tool.path} maxSizeMB={size ?? 25} />;
+      return <ImageConvertStudio path={tool.path} />;
     case "/image/compress":
-      return <CompressorStudio maxSizeMB={size ?? 25} />;
+      return <CompressorStudio />;
     case "/image/resize":
-      return <ResizeCropStudio maxSizeMB={size ?? 25} />;
+      return <ResizeCropStudio />;
     case "/image/to-pdf":
-      return <ImageToPdfStudio maxSizeMB={size ?? 25} />;
+      return <ImageToPdfStudio />;
     case "/image/upscaler":
       return <UpscalerStudio maxSizeMB={size ?? 25} />;
     case "/image/remove-background":
       return <RemoveBackgroundStudio maxSizeMB={size ?? 25} />;
     case "/document/edit-pdf":
-      return <EditPdfStudio maxSizeMB={size ?? 50} />;
+      return <EditPdfStudio />;
     case "/document/merge-pdf":
-      return <MergePdfStudio maxSizeMB={size ?? 25} />;
+      return <MergePdfStudio />;
     case "/document/split-pdf":
-      return <SplitPdfStudio maxSizeMB={size ?? 25} />;
+      return <SplitPdfStudio />;
     case "/document/pdf-to-jpg":
-      return <PdfToJpgStudio maxSizeMB={size ?? 25} />;
+      return <PdfToJpgStudio />;
     case "/document/ocr":
-      return <OcrStudio maxSizeMB={size ?? 25} />;
+      return <OcrStudio />;
     case "/document/ai-editor":
       return <AiEditorStudio maxSizeMB={size ?? 25} />;
     case "/audio/convert":
-      return <AudioConverterStudio maxSizeMB={size ?? 50} />;
+      return <AudioConverterStudio />;
     case "/audio/trim":
-      return <AudioTrimmerStudio maxSizeMB={size ?? 50} />;
+      return <AudioTrimmerStudio />;
     case "/audio/text-to-speech":
       return <TextToSpeechStudio />;
     case "/audio/speech-to-text":

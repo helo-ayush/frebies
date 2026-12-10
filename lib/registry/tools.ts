@@ -17,6 +17,19 @@ import {
   Video,
   type LucideIcon,
 } from "lucide-react";
+import {
+  DUB_REVOICE_FREE_CHARS,
+  PRICE_TABLE,
+  dubCost,
+  dubRevoiceCost,
+  dubScriptCost,
+  sttCost,
+  ttsCost,
+  upscaleCost,
+  vocalCost,
+  type PricedTool,
+} from "@/lib/billing/prices";
+import { FREE_OFFER } from "@/lib/site/offer";
 
 export type CategorySlug = "image" | "document" | "audio" | "video";
 export type ToolTier = "free" | "credits";
@@ -37,7 +50,10 @@ export type Tool = {
   keywords: string[];
   icon: LucideIcon;
   tier: ToolTier;
+  /** The least one run costs, from lib/billing/prices.ts. Shown with creditLabel(). */
   creditCost?: number;
+  /** What the price is counted in ("minute", "500 characters"); absent when it only starts at creditCost. */
+  creditPer?: "minute" | "minute per language" | "500 characters";
   engine: ToolEngine;
   status: ToolStatus;
   featured?: boolean;
@@ -72,6 +88,54 @@ export type Category = {
   faq: Faq[];
 };
 
+/** Prices the registry quotes, worked out with the same functions the media worker charges with. */
+const PRICE = {
+  upscaleFrom: upscaleCost({ mode: "fast", outWidth: 1, outHeight: 1 }),
+  upscaleTop: upscaleCost({ mode: "best", outWidth: 4096, outHeight: 4096 }),
+  upscaleExample: upscaleCost({ mode: "fast", outWidth: 2000, outHeight: 1500 }),
+  ttsPerBlock: ttsCost({ characters: 1, customVoice: false }),
+  ttsExample: ttsCost({ characters: 1200, customVoice: false }),
+  sttPerMinute: sttCost({ durationSec: 60 }),
+  sttExample: sttCost({ durationSec: 90 }),
+  vocalPerMinute: vocalCost({ durationSec: 60 }),
+  vocalExample: vocalCost({ durationSec: 210 }),
+  dubPerMinute: dubCost({ durationSec: 60, languages: 1 }),
+  dubScriptPerMinute: dubScriptCost({ durationSec: 60 }),
+};
+
+/** How many line re-voices of a dub are free (up to DUB_REVOICE_FREE_CHARS characters each), read from the price function. */
+export const DUB_FREE_REVOICES = (() => {
+  let n = 0;
+  while (n < 50 && dubRevoiceCost({ revisionIndex: n, characters: DUB_REVOICE_FREE_CHARS }) === 0) n += 1;
+  return n;
+})();
+
+/** What changing lines of a finished dub costs, in words that follow dubRevoiceCost() in lib/billing/prices.ts. */
+export const DUB_REVOICE_PRICE = `the first ${DUB_FREE_REVOICES} times are free for up to ${DUB_REVOICE_FREE_CHARS.toLocaleString("en-IN")} characters each; past that, every started 500 characters costs 1 credit`;
+
+/** The price table's own words for a tool ("2 credits per minute (minimum 2 credits)"). */
+function priceSummary(tool: PricedTool): string {
+  return PRICE_TABLE.find((line) => line.tool === tool)?.summary ?? "";
+}
+
+function credits(n: number): string {
+  return `${n} ${n === 1 ? "credit" : "credits"}`;
+}
+
+/**
+ * What a tool costs, in a few words: "Free", "Preview", "From 2 credits", "2 credits per minute",
+ * "6 credits per minute per language" (`short`, for badges: "2 credits / min", "1 credit / 500 chars").
+ */
+export function creditLabel(tool: Pick<Tool, "tier" | "status" | "creditCost" | "creditPer">, short = false): string {
+  if (tool.status === "soon") return "Preview";
+  if (tool.tier === "free") return "Free";
+  if (tool.creditCost === undefined) return "Credits";
+  const amount = credits(tool.creditCost);
+  if (!tool.creditPer) return `From ${amount}`;
+  if (!short) return `${amount} per ${tool.creditPer}`;
+  return `${amount} / ${tool.creditPer === "500 characters" ? "500 chars" : "min"}`;
+}
+
 export const categories: Category[] = [
   {
     slug: "image",
@@ -98,7 +162,7 @@ export const categories: Category[] = [
       },
       {
         q: "Which image formats are supported?",
-        a: "JPG, PNG, WebP, HEIC, AVIF, SVG, TIFF, BMP, GIF and ICO, up to 25 MB per image.",
+        a: "JPG, PNG, WebP, HEIC, AVIF, SVG, TIFF, BMP, GIF and ICO. The free tools have no file size limit; very large images depend on your device's memory. The AI upscaler takes images up to 25 MB.",
       },
       {
         q: "Do I need an account?",
@@ -114,24 +178,24 @@ export const categories: Category[] = [
     description: "Edit, merge, split and convert PDFs, with AI for the hard parts.",
     metaTitle: "Free PDF Tools — Edit, Merge, Split & Convert Online",
     metaDescription:
-      "Free online PDF tools to edit, merge, split and convert documents. Browser tools keep files on your device; OCR and AI editing use credits.",
+      "Free online PDF tools to edit, merge, split, convert and OCR documents. Browser tools keep files on your device; only AI editing uses credits.",
     intro: [
       "Everyday PDF jobs without the bloat. Edit, merge, split and convert documents in your browser, with no account and no watermark.",
-      "OCR and the AI PDF editor use credits because they need server processing. You always see the cost before a run.",
+      "OCR is free and runs in your browser too. Only the AI PDF editor uses credits, because it needs server processing, and you always see the cost before a run.",
     ],
     icon: FileText,
     faq: [
       {
         q: "Are the PDF tools free?",
-        a: "Editing, merging, splitting and converting are free. OCR and the AI PDF editor use credits because they run on our servers.",
+        a: "Editing, merging, splitting, converting and OCR are free. Only the AI PDF editor uses credits, because it runs on our servers.",
       },
       {
         q: "Are my documents uploaded?",
-        a: "No. Editing, merging, splitting and converting run on your device. OCR and the AI editor are previews for now and upload nothing.",
+        a: "No. Editing, merging, splitting, converting and OCR run on your device. The AI editor is a preview for now and uploads nothing.",
       },
       {
         q: "Is there a file size limit?",
-        a: "25 MB per PDF, and 50 MB in the PDF editor. Individual tools may have lower page limits.",
+        a: "No. The free PDF tools have no limit on file size, pages or number of files. Very large files depend on your device's memory, because the work happens in your browser.",
       },
     ],
   },
@@ -156,7 +220,7 @@ export const categories: Category[] = [
       },
       {
         q: "What audio formats are supported?",
-        a: "MP3, WAV, M4A and OGG at launch, up to 50 MB per file.",
+        a: "MP3, WAV, M4A and OGG. Converting and trimming have no limit on file size or length; very long files depend on your device's memory. Speech to text and vocal removal take files up to 50 MB and 30 minutes.",
       },
       {
         q: "Can I use the tools on my phone?",
@@ -181,7 +245,7 @@ export const categories: Category[] = [
     faq: [
       {
         q: "Which video formats are supported?",
-        a: "MP4, MOV, WebM and MKV files up to 150 MB and 10 minutes are supported in the dubbing workspace.",
+        a: "MP4, MOV, WebM and MKV videos, and common audio files, up to 2 GB and 2 hours long. Your browser takes the audio out, so the video itself is never uploaded.",
       },
       {
         q: "Can AI dubbing keep the original speaker's voice?",
@@ -223,14 +287,14 @@ export const tools: Tool[] = [
     engine: "browser",
     status: "live",
     featured: true,
-    limits: { maxSizeMB: 25, formats: ["JPG", "PNG", "WebP", "AVIF", "HEIC", "SVG", "TIFF", "BMP", "ICO", "TGA", "GIF", "EPS"] },
+    limits: { formats: ["JPG", "PNG", "WebP", "AVIF", "HEIC", "SVG", "TIFF", "BMP", "ICO", "TGA", "GIF", "EPS"] },
     resumeBehavior: "auto",
     seo: {
       title: "Image Converter — JPG, PNG, WebP, HEIC & AVIF Free",
       metaDescription:
-        "Convert JPG, PNG, WebP, AVIF, HEIC, SVG, BMP and ICO in your browser, one image or a batch of 20. Free, private, no sign-up.",
+        "Convert JPG, PNG, WebP, AVIF, HEIC, SVG, BMP and ICO in your browser, one image or a whole batch. No file size limit. Free, private, no sign-up.",
       howItWorks: [
-        "Choose one image or drop a batch of up to 20 files (JPG, PNG, WebP, AVIF, HEIC, SVG, BMP, ICO).",
+        "Choose one image or drop a whole batch (JPG, PNG, WebP, AVIF, HEIC, SVG, BMP, ICO).",
         "Pick your target format, adjust quality, customize background color or resize as needed.",
         "Download individual converted files or click 'Download all as ZIP'. Nothing ever leaves your device.",
       ],
@@ -246,7 +310,11 @@ export const tools: Tool[] = [
         },
         {
           q: "Which image formats can I convert between?",
-          a: "You can convert between JPG, PNG, WebP, AVIF, HEIC, SVG, GIF, BMP and ICO, up to 25 MB per image.",
+          a: "You can convert between JPG, PNG, WebP, AVIF, HEIC, SVG, GIF, BMP and ICO.",
+        },
+        {
+          q: "Is there a file size limit?",
+          a: "No. There is no limit on file size or on how many images you add. Everything runs on your device, so very large images depend on how much memory it has.",
         },
         {
           q: "Can I convert HEIC photos from my iPhone or iPad?",
@@ -258,7 +326,7 @@ export const tools: Tool[] = [
         },
         {
           q: "Can I batch convert multiple images and download as ZIP?",
-          a: "Yes. You can add up to 20 images at once. Once converted, click 'Download all as ZIP' to download them all in a single compressed file, or download each file separately.",
+          a: "Yes. Add as many images as you like. Once converted, click 'Download all as ZIP' to download them all in a single compressed file, or download each file separately.",
         },
         {
           q: "How do quality controls work?",
@@ -300,12 +368,12 @@ export const tools: Tool[] = [
     engine: "browser",
     status: "live",
     featured: true,
-    limits: { maxSizeMB: 25, formats: ["JPG", "PNG", "WebP"] },
+    limits: { formats: ["JPG", "PNG", "WebP"] },
     resumeBehavior: "auto",
     seo: {
       title: "Compress Image Online Free — JPG, PNG & WebP",
       metaDescription:
-        "Compress JPG, PNG and WebP images in your browser. Set a quality level, an exact final size or a percentage cut. Free, private and up to 25 MB per image.",
+        "Compress JPG, PNG and WebP images in your browser. Set a quality level, an exact final size or a percentage cut. Free, private and no file size limit.",
       howItWorks: [
         "Add one image or a batch. Every file is previewed locally and never uploaded.",
         "Pick a quality level, a percentage cut, or type the exact final size you need.",
@@ -313,7 +381,7 @@ export const tools: Tool[] = [
       ],
       benefits: [
         "Target-size mode tunes quality until each image fits an exact limit such as 100 KB.",
-        "Batch up to 10 images with one set of controls and a per-file estimate.",
+        "Batch as many images as you like with one set of controls and a per-file estimate.",
         "Runs on your device, with no account, no watermark and no upload.",
       ],
       faq: [
@@ -331,7 +399,11 @@ export const tools: Tool[] = [
         },
         {
           q: "Can I compress several images at once?",
-          a: "Yes. Add up to 10 JPG, PNG or WebP files, set one goal, and compare the estimated size for each image before compressing.",
+          a: "Yes. Add as many JPG, PNG or WebP files as you like, set one goal, and compare the estimated size for each image before compressing.",
+        },
+        {
+          q: "Is there a file size limit?",
+          a: "No. There is no limit on file size or on how many images you add. Everything runs on your device, so very large images depend on how much memory it has.",
         },
         {
           q: "Does the compressor change image dimensions?",
@@ -375,7 +447,7 @@ export const tools: Tool[] = [
     tier: "free",
     engine: "browser",
     status: "live",
-    limits: { maxSizeMB: 25, formats: ["JPG", "PNG", "WebP"] },
+    limits: { formats: ["JPG", "PNG", "WebP"] },
     resumeBehavior: "auto",
     seo: {
       title: "Resize & Crop Images Online — Exact Dimensions",
@@ -421,6 +493,10 @@ export const tools: Tool[] = [
           a: "Yes. Rotate in 90° steps and flip horizontally or vertically from the resize studio. Transforms are previewed live and reset with one click.",
         },
         {
+          q: "Is there a file size limit?",
+          a: "No. Add images of any size, as many as you like. Everything runs on your device, so very large images depend on how much memory it has.",
+        },
+        {
           q: "Are my images uploaded?",
           a: "No. Resizing and cropping are designed to run in your browser, so images stay on your device.",
         },
@@ -450,12 +526,12 @@ export const tools: Tool[] = [
     tier: "free",
     engine: "browser",
     status: "live",
-    limits: { maxSizeMB: 25, formats: ["JPG", "PNG", "WebP"] },
+    limits: { formats: ["JPG", "PNG", "WebP"] },
     resumeBehavior: "auto",
     seo: {
       title: "Image to PDF — Convert JPG & PNG to PDF Free",
       metaDescription:
-        "Turn JPG, PNG and WebP images into one PDF in your browser. Set page size, orientation, margins and order. Free, private, up to 20 images and no watermark.",
+        "Turn JPG, PNG and WebP images into one PDF in your browser. Set page size, orientation, margins and order. Free, private, any number of pages and no watermark.",
       howItWorks: [
         "Add one or more JPG, PNG or WebP images. They stay on your device.",
         "Choose the paper size, orientation, margins and how each image fits the page.",
@@ -473,7 +549,11 @@ export const tools: Tool[] = [
         },
         {
           q: "Can I put several images in one PDF?",
-          a: "Yes. Add up to 20 images to one document, reorder them, and export the set as a single PDF with one page per image.",
+          a: "Yes. Add as many images as you like, reorder them, and export the set as a single PDF with one page per image.",
+        },
+        {
+          q: "Is there a size or page limit?",
+          a: "No. There is no limit on file size or on the number of pages. Everything runs on your device, so very large images depend on how much memory it has.",
         },
         {
           q: "Which page sizes are supported?",
@@ -516,7 +596,7 @@ export const tools: Tool[] = [
     keywords: ["image upscaler", "upscale image", "ai image upscaler", "4x image"],
     icon: Sparkles,
     tier: "credits",
-    creditCost: 2,
+    creditCost: PRICE.upscaleFrom,
     engine: "api",
     status: "live",
     featured: true,
@@ -525,7 +605,7 @@ export const tools: Tool[] = [
     seo: {
       title: "Free Image Upscaler — Upscale Images 2× or 4× Online",
       metaDescription:
-        "Upscale images 2× or 4× with AI, with face restore and denoise. From 1 credit per image, clear pricing and no watermark. Up to 25 MB per image.",
+        `Upscale images 2× or 4× with AI, with face restore and denoise. From ${PRICE.upscaleFrom} credits per image, clear pricing and no watermark. Up to 25 MB per image.`,
       howItWorks: [
         "Add a JPG, PNG or WebP image. It stays in this browser until you run it.",
         "Pick 2× or 4×, a detail model and enhancements such as face restore.",
@@ -533,17 +613,17 @@ export const tools: Tool[] = [
       ],
       benefits: [
         "2× or 4× detail recovery with separate controls for faces, noise and sharpness.",
-        "The exact cost is shown before sign-in: 1 to 4 credits per image, no watermark.",
+        `The exact cost is shown before sign-in: ${PRICE.upscaleFrom} to ${PRICE.upscaleTop} credits per image, no watermark.`,
         "Private cloud processing. Results stay in your account for 24 hours, then they are deleted.",
       ],
       faq: [
         {
           q: "How much does the image upscaler cost?",
-          a: "Fast costs 1 credit at 2× and 2 at 4×. Best detail costs 3 at 2× and 4 at 4×. New accounts get 25 free credits, and the cost is shown under the run button before any upload.",
+          a: `It depends on the size of the result. ${priceSummary("upscale")} A 1000 × 750 photo upscaled 2× with Fast costs ${credits(PRICE.upscaleExample)}. ${FREE_OFFER.sentence} The cost is shown under the run button before any upload.`,
         },
         {
           q: "How large can I upscale an image?",
-          a: "Choose 2× or 4× on JPG, PNG or WebP files up to 25 MB. A 4× run turns a 1600 × 1200 image into 6400 × 4800.",
+          a: "Choose 2× or 4× on JPG, PNG, WebP, AVIF or HEIC files up to 25 MB. Results go up to about 4K (4,400 px on the longest side): a 4× run turns a 1000 × 750 image into 4000 × 3000.",
         },
         {
           q: "Which detail model should I use?",
@@ -581,7 +661,6 @@ export const tools: Tool[] = [
     keywords: ["background remover", "remove background from image", "transparent png"],
     icon: Eraser,
     tier: "credits",
-    creditCost: 1,
     engine: "api",
     status: "soon",
     limits: { maxSizeMB: 25, formats: ["JPG", "PNG", "WebP"] },
@@ -589,7 +668,7 @@ export const tools: Tool[] = [
     seo: {
       title: "Remove Image Background Online — Transparent PNG",
       metaDescription:
-        "Remove the background from product shots, portraits and screenshots. Transparent PNG with edge refinement for 1 credit. Clear pricing, no watermark.",
+        "Remove the background from product shots, portraits and screenshots. Transparent PNG with edge refinement, clear pricing and no watermark.",
       howItWorks: [
         "Add an image; it stays in this browser until you run the cutout.",
         "Choose the subject type, edge feather and the background you want.",
@@ -603,7 +682,7 @@ export const tools: Tool[] = [
       faq: [
         {
           q: "How much does background removal cost?",
-          a: "1 credit per image. New accounts get 25 free credits, and failed runs are refunded. The cost is shown before you sign in.",
+          a: `Nothing for now: it is a preview, so nothing is uploaded or charged. When it opens, its price shows on the run button before anything starts, and failed runs are refunded. ${FREE_OFFER.sentence}`,
         },
         {
           q: "Which images work best?",
@@ -648,7 +727,7 @@ export const tools: Tool[] = [
     engine: "browser",
     status: "live",
     featured: true,
-    limits: { maxSizeMB: 50, formats: ["PDF", "DOCX", "DOC", "ODT", "RTF", "PPTX", "XLSX", "TXT", "HTML", "JPG", "PNG"] },
+    limits: { formats: ["PDF", "DOCX", "DOC", "ODT", "RTF", "PPTX", "XLSX", "TXT", "HTML", "JPG", "PNG"] },
     resumeBehavior: "auto",
     seo: {
       title: "Edit PDF Online Free — Change Text, Images & Pages",
@@ -691,7 +770,7 @@ export const tools: Tool[] = [
         },
         {
           q: "Is there a size limit?",
-          a: "Up to 50 MB per file. Long documents work too: pages are drawn only when you reach them.",
+          a: "No. Open files of any size and length: pages are drawn only when you reach them. Very large files depend on your device's memory, because the editing happens in your browser. A very long spreadsheet opens as many rows as this device can lay out and says how many more there are.",
         },
       ],
       related: ["merge-pdf", "split-pdf", "pdf-to-jpg"],
@@ -712,7 +791,7 @@ export const tools: Tool[] = [
     engine: "browser",
     status: "live",
     featured: true,
-    limits: { maxSizeMB: 25, formats: ["PDF"] },
+    limits: { formats: ["PDF"] },
     resumeBehavior: "auto",
     seo: {
       title: "Merge PDF Files Online Free — Combine PDFs in Seconds",
@@ -751,7 +830,7 @@ export const tools: Tool[] = [
         },
         {
           q: "Is there a size limit?",
-          a: "Up to 25 MB per file, 12 files and 1,200 pages in total. These limits keep an on-device merge fast and reliable.",
+          a: "No. Merge as many PDFs and pages as you like, of any size. Very large merges depend on your device's memory, because the work happens in your browser.",
         },
       ],
       related: ["split-pdf", "pdf-to-jpg", "ocr"],
@@ -772,7 +851,7 @@ export const tools: Tool[] = [
     engine: "browser",
     status: "live",
     featured: true,
-    limits: { maxSizeMB: 25, formats: ["PDF"] },
+    limits: { formats: ["PDF"] },
     resumeBehavior: "auto",
     seo: {
       title: "Split PDF Online Free — Extract Pages from a PDF",
@@ -813,6 +892,10 @@ export const tools: Tool[] = [
           q: "Can I split a password-protected PDF?",
           a: "Not directly. Remove the password first, then add the file again.",
         },
+        {
+          q: "Is there a size limit?",
+          a: "No. Split PDFs of any size and length, into as many files as you need. Very large files depend on your device's memory, because the work happens in your browser.",
+        },
       ],
       related: ["merge-pdf", "pdf-to-jpg", "ocr"],
     },
@@ -831,7 +914,7 @@ export const tools: Tool[] = [
     tier: "free",
     engine: "browser",
     status: "live",
-    limits: { maxSizeMB: 25, formats: ["PDF"] },
+    limits: { formats: ["PDF"] },
     resumeBehavior: "auto",
     seo: {
       title: "PDF to JPG — Convert PDF Pages to Images Free",
@@ -872,6 +955,10 @@ export const tools: Tool[] = [
           q: "How do I download every page at once?",
           a: "When more than one page is converted, the download button saves all images in a single ZIP. Each image can also be saved on its own.",
         },
+        {
+          q: "Is there a size limit?",
+          a: "No. Convert PDFs of any size, and as many pages as you like. Very large files depend on your device's memory, because the pages are drawn in your browser.",
+        },
       ],
       related: ["merge-pdf", "split-pdf", "ocr"],
     },
@@ -887,11 +974,10 @@ export const tools: Tool[] = [
     description: "Extract text from images and scanned PDFs.",
     keywords: ["ocr online", "image to text", "scan to text", "pdf ocr"],
     icon: ScanText,
-    tier: "credits",
-    creditCost: 1,
+    tier: "free",
     engine: "browser",
     status: "live",
-    limits: { maxSizeMB: 25, formats: ["JPG", "PNG", "PDF"], maxPages: 10 },
+    limits: { formats: ["JPG", "PNG", "PDF"] },
     resumeBehavior: "auto",
     seo: {
       title: "OCR Online — Extract Text from Images & PDFs",
@@ -914,7 +1000,7 @@ export const tools: Tool[] = [
         },
         {
           q: "What files can I use?",
-          a: "Scanned or photographed PDFs, plus JPG, PNG and WebP images, up to 25 MB.",
+          a: "Scanned or photographed PDFs of any length, plus JPG, PNG and WebP images, with no file size limit. Very large files depend on your device's memory, because the text is read in your browser.",
         },
         {
           q: "How do I get the most accurate text?",
@@ -940,7 +1026,6 @@ export const tools: Tool[] = [
     keywords: ["ai pdf editor", "edit pdf with ai", "change pdf text"],
     icon: FilePenLine,
     tier: "credits",
-    creditCost: 3,
     engine: "api",
     status: "soon",
     limits: { maxSizeMB: 25, formats: ["PDF"], maxPages: 50 },
@@ -970,12 +1055,12 @@ export const tools: Tool[] = [
     tier: "free",
     engine: "browser",
     status: "live",
-    limits: { maxSizeMB: 50, formats: ["MP3", "WAV", "M4A", "OGG"], maxDurationMin: 30 },
+    limits: { formats: ["MP3", "WAV", "M4A", "OGG"] },
     resumeBehavior: "auto",
     seo: {
       title: "Audio Converter — Convert MP3, WAV, M4A & OGG Free",
       metaDescription:
-        "Convert MP3, WAV, M4A and OGG in your browser. Preview the waveform and choose bitrate, sample rate and channels. Free, private, up to 50 MB.",
+        "Convert MP3, WAV, M4A and OGG in your browser. Preview the waveform and choose bitrate, sample rate and channels. Free, private, no file size limit.",
       howItWorks: [
         "Drop an MP3, WAV, M4A or OGG file. The waveform and player load locally.",
         "Pick the output format, bitrate, sample rate and channel mode.",
@@ -993,7 +1078,7 @@ export const tools: Tool[] = [
         },
         {
           q: "Which audio formats are supported?",
-          a: "MP3, WAV, M4A and OGG, up to 50 MB and 30 minutes per file. WAV is lossless; the other formats use the bitrate you choose.",
+          a: "MP3, WAV, M4A and OGG, with no limit on file size or length. Very long files take longer and depend on your device's memory, because the work happens in your browser. WAV is lossless; the other formats use the bitrate you choose.",
         },
         {
           q: "Will converting reduce audio quality?",
@@ -1005,7 +1090,7 @@ export const tools: Tool[] = [
         },
         {
           q: "Are my audio files uploaded?",
-          a: "No. Playback, waveform analysis and conversion all run in your browser. The encoding engine downloads once on first use, and your audio never leaves your device.",
+          a: "No. Playback, waveform analysis and conversion all run in your browser. The audio engine downloads once on first use, and your audio never leaves your device.",
         },
         {
           q: "Does it work on my phone?",
@@ -1029,12 +1114,12 @@ export const tools: Tool[] = [
     tier: "free",
     engine: "browser",
     status: "live",
-    limits: { maxSizeMB: 50, formats: ["MP3", "WAV", "M4A", "OGG"], maxDurationMin: 30 },
+    limits: { formats: ["MP3", "WAV", "M4A", "OGG"] },
     resumeBehavior: "auto",
     seo: {
       title: "Audio Trimmer — Cut MP3 & WAV Clips Online Free",
       metaDescription:
-        "Trim MP3, WAV, M4A and OGG audio in your browser. Drag the waveform selection, preview the loop and add fades. Free, private, up to 30 minutes.",
+        "Trim MP3, WAV, M4A and OGG audio in your browser. Drag the waveform selection, preview the loop and add fades. Free, private, any length.",
       howItWorks: [
         "Drop an audio file and let the real waveform load.",
         "Drag the two selection handles, or type exact start and end times.",
@@ -1052,7 +1137,7 @@ export const tools: Tool[] = [
         },
         {
           q: "Does trimming re-encode the audio?",
-          a: "The selection is cut sample-accurately and re-encoded to the format and bitrate you choose. WAV output stays lossless PCM.",
+          a: "The cut lands on the exact sample either way. A WAV trimmed to WAV keeps the original sound exactly, apart from any fades you add. MP3, M4A and OGG results are encoded once, at the bitrate you choose.",
         },
         {
           q: "Can I add fade in and fade out?",
@@ -1060,11 +1145,11 @@ export const tools: Tool[] = [
         },
         {
           q: "Which formats can I trim?",
-          a: "MP3, WAV, M4A and OGG, up to 50 MB and 30 minutes. Choose MP3, WAV, M4A or OGG for the trimmed output.",
+          a: "MP3, WAV, M4A and OGG of any size or length. Very long recordings depend on your device's memory, because the work happens in your browser. Choose MP3, WAV, M4A or OGG for the trimmed output.",
         },
         {
           q: "Is my audio uploaded?",
-          a: "No. Everything runs on your device. The encoding engine downloads once on first use for MP3, M4A and OGG, and your audio never leaves your device.",
+          a: "No. Everything runs on your device. The audio engine downloads once on first use, and your audio never leaves your device.",
         },
         {
           q: "Can I trim on my phone?",
@@ -1086,7 +1171,8 @@ export const tools: Tool[] = [
     keywords: ["text to speech", "tts online", "ai voice generator", "voiceover", "ai voice"],
     icon: Type,
     tier: "credits",
-    creditCost: 1,
+    creditCost: PRICE.ttsPerBlock,
+    creditPer: "500 characters",
     engine: "api",
     status: "live",
     featured: true,
@@ -1095,7 +1181,7 @@ export const tools: Tool[] = [
     seo: {
       title: "Free Text to Speech — Natural AI Voices Online",
       metaDescription:
-        "Turn text into natural speech with AI voices. Tune pace and pitch, preview in the browser and download MP3 or WAV. 1 credit per 1,000 characters.",
+        `Turn text into natural speech with AI voices. Tune pace and pitch, preview in the browser and download MP3 or WAV. ${credits(PRICE.ttsPerBlock)} per 500 characters.`,
       howItWorks: [
         "Paste your script, or load the sample to hear the flow.",
         "Choose a voice, language and style, then tune speed and pitch.",
@@ -1109,7 +1195,7 @@ export const tools: Tool[] = [
       faq: [
         {
           q: "How much does text to speech cost?",
-          a: "1 credit per 1,000 characters, with a minimum of 1 credit per run. The current script's cost is shown before sign-in; failed runs are refunded.",
+          a: `${priceSummary("tts")}. A 1,200-character script costs ${credits(PRICE.ttsExample)}. The current script's cost is shown before sign-in; failed runs are refunded.`,
         },
         {
           q: "Can I preview the voice before paying?",
@@ -1151,7 +1237,8 @@ export const tools: Tool[] = [
     keywords: ["speech to text", "audio transcription", "transcribe mp3", "whisper online", "srt generator"],
     icon: Mic,
     tier: "credits",
-    creditCost: 2,
+    creditCost: PRICE.sttPerMinute,
+    creditPer: "minute",
     engine: "api",
     status: "live",
     featured: true,
@@ -1160,7 +1247,7 @@ export const tools: Tool[] = [
     seo: {
       title: "Speech to Text — Transcribe Audio Online",
       metaDescription:
-        "Transcribe audio with AI. Add timestamps and speaker labels, then export TXT, SRT or VTT. 2 credits per started minute, no subscription.",
+        `Transcribe audio with AI. Add timestamps and speaker labels, then export TXT, SRT or VTT. ${credits(PRICE.sttPerMinute)} per started minute, no subscription.`,
       howItWorks: [
         "Add an audio file. The waveform and duration load locally.",
         "Choose the language, model, timestamps and speaker labels.",
@@ -1169,12 +1256,12 @@ export const tools: Tool[] = [
       benefits: [
         "Word-level timestamps and speaker labels for interviews and meetings.",
         "Editable transcript output in TXT, SRT or VTT format.",
-        "Clear pricing at 2 credits per started minute, with failed runs refunded.",
+        `Clear pricing at ${credits(PRICE.sttPerMinute)} per started minute, with failed runs refunded.`,
       ],
       faq: [
         {
           q: "How much does transcription cost?",
-          a: "2 credits per started minute, with a minimum of 2 credits per run. A 90-second clip costs 4 credits. The exact cost appears before sign-in.",
+          a: `${credits(PRICE.sttPerMinute)} per started minute, with a minimum of ${credits(PRICE.sttPerMinute)} per run. A 90-second clip costs ${credits(PRICE.sttExample)}. An estimate (≈) appears before sign-in; the server measures the file again when it runs.`,
         },
         {
           q: "Which formats and limits are supported?",
@@ -1194,7 +1281,7 @@ export const tools: Tool[] = [
         },
         {
           q: "Is my audio uploaded?",
-          a: "No. The tool is a preview for now, so the file never leaves your browser.",
+          a: "Yes, when you run it. The audio goes to our server, which sends it to Deepgram to make the transcript. Our server does not keep the file.",
         },
         {
           q: "How accurate is the transcript?",
@@ -1217,7 +1304,8 @@ export const tools: Tool[] = [
     keywords: ["vocal remover", "remove vocals from song", "instrumental maker", "stem separation", "karaoke maker"],
     icon: Music,
     tier: "credits",
-    creditCost: 2,
+    creditCost: PRICE.vocalPerMinute,
+    creditPer: "minute",
     engine: "worker",
     status: "live",
     featured: true,
@@ -1226,7 +1314,7 @@ export const tools: Tool[] = [
     seo: {
       title: "Vocal Remover — Instrumental & Acapella Online",
       metaDescription:
-        "Separate vocals and instrumentals with AI, rebalance them in a mixer, then download WAV or MP3 files. 2 credits per track, no subscription.",
+        `Separate vocals and instrumentals with AI, rebalance them in a mixer, then download WAV or MP3 files. ${credits(PRICE.vocalPerMinute)} per started minute, no subscription.`,
       howItWorks: [
         "Add a song or recording. The waveform and duration load locally.",
         "Ask for both stems, or only the vocals or the instrumental.",
@@ -1235,12 +1323,12 @@ export const tools: Tool[] = [
       benefits: [
         "Vocals and instrumental stems for karaoke, covers and practice.",
         "A mixer with mute, solo and volume for each stem, and a WAV of your own mix.",
-        "WAV or MP3 output, and 2 credits per track.",
+        `WAV or MP3 output, at ${credits(PRICE.vocalPerMinute)} per started minute of the track.`,
       ],
       faq: [
         {
           q: "How much does vocal removal cost?",
-          a: "2 credits per track, up to 30 minutes long. The cost is shown before sign-in.",
+          a: `${credits(PRICE.vocalPerMinute)} per started minute, with a minimum of ${credits(PRICE.vocalPerMinute)}, for tracks up to 30 minutes long. A 3½-minute song costs ${credits(PRICE.vocalExample)}. An estimate (≈) is shown before sign-in; the server measures the track again when it runs.`,
         },
         {
           q: "What do I get back?",
@@ -1289,7 +1377,8 @@ export const tools: Tool[] = [
     ],
     icon: Video,
     tier: "credits",
-    creditCost: 5,
+    creditCost: PRICE.dubPerMinute,
+    creditPer: "minute per language",
     engine: "worker",
     status: "live",
     featured: true,
@@ -1316,7 +1405,7 @@ export const tools: Tool[] = [
       faq: [
         {
           q: "How much does dubbing cost and what is the maximum duration?",
-          a: "Dubbing costs 5 credits per started minute, for video or audio files up to 2 hours long. Taking the audio out of your video happens in the browser and is free.",
+          a: `Dubbing costs ${credits(PRICE.dubPerMinute)} per started minute for each language, for video or audio files up to 2 hours long. Each language is charged on its own, so a language that fails gives its credits back. Reading and editing the script first costs ${credits(PRICE.dubScriptPerMinute)} per started minute. Changing lines afterwards: ${DUB_REVOICE_PRICE}. Taking the audio out of your video happens in the browser and is free.`,
         },
         {
           q: "Are my large video files uploaded to the server?",

@@ -7,6 +7,7 @@ import { formatBytes, formatTime } from "@/components/tool/audio/format";
 import { GenerationExpiryBadge } from "@/components/tool/GenerationRetentionBadge";
 import { JobBar, HistoryButton, HistoryRow, HistoryThumb } from "@/components/tool/kit/History";
 import { Note, ToolIcon, ToolText } from "@/components/tool/kit";
+import { AiLabel } from "@/components/tool/paid/AiLabel";
 import { getDubLanguageLabel, type DubJobSnapshot } from "@/lib/video/dub-types";
 
 const RUNNING = new Set(["queued", "separating", "waiting_for_server", "transcribing", "translating", "synthesizing", "mixing"]);
@@ -146,7 +147,12 @@ export function DubLanguageGroupRow({
         </HistoryThumb>
       }
       title={`${first.sourceVideoName} → ${ordered.length} languages`}
-      badge={latestExpiry && running.length === 0 ? <GenerationExpiryBadge expiresAt={latestExpiry} nowMs={nowMs} /> : null}
+      badge={
+        <>
+          {latestExpiry && running.length === 0 ? <GenerationExpiryBadge expiresAt={latestExpiry} nowMs={nowMs} /> : null}
+          {done.length > 0 ? <AiLabel /> : null}
+        </>
+      }
       meta={summary}
       progress={running.length > 0 ? overall : undefined}
       progressLabel={

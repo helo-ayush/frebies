@@ -14,6 +14,19 @@ import {
   Zap,
 } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthContext";
+import { useCredits } from "@/components/billing/CreditsProvider";
+import {
+  CreditShortNotice,
+  PaidAgainIcon,
+  RunCost,
+  ceilingFor,
+  creditWord,
+  priceAskFor,
+  useCreditsBack,
+  useRefreshWhenJobsEnd,
+  useRunCredits,
+  type PriceAsk,
+} from "@/components/billing/RunCredits";
 import { GenerationExpiryBadge } from "@/components/tool/GenerationRetentionBadge";
 import {
   ActionRow,
@@ -47,18 +60,17 @@ import { asFileList } from "@/lib/held-file";
 import { EngineRow } from "@/components/tool/paid/EngineRow";
 import { StudioDropzone } from "@/components/tool/studio/StudioDropzone";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
-import {
-  submitWorkerMultipartForm,
-  type BrowserWorkerAuth,
-} from "@/lib/worker/browser-upload";
+import { upscaleJobRequest, upscaleRetryRequest } from "@/lib/worker/paid-requests";
 import type { StudioImage } from "@/components/tool/studio/types";
 import { useImageQueue } from "@/components/tool/studio/useImageQueue";
 import {
   DEFAULT_UPSCALE_SETTINGS,
   SAMPLE_UPSCALE_IMAGES,
+  fitUpscaleSettings,
   formatBytes,
   formatElapsedClock,
   upscaleCredits,
+  upscaleJobCredits,
   upscaleTarget,
   validateUpscaleRequest,
   type SampleUpscalePreset,
@@ -67,23 +79,18 @@ import {
   type UpscaleSettings,
 } from "./model";
 import { UpscalerControls } from "./UpscalerControls";
-import { apiFetch } from "@/lib/worker/client";
+import { apiFetch, newIdempotencyKey } from "@/lib/worker/client";
+import { creditShortfall, errorText, isAuthRequired, readWorkerJson, type CreditShortfall } from "@/lib/worker/errors";
 
+/** How the server prices an upscale, for the "new price" question. */
+const PRICE_REASON = "The server measured your image";
+
+/** The server's status. Only `state` is certain; the worker may leave the details out. */
 type GpuStatusPayload = {
   state: "ready" | "booting" | "sleeping" | "error";
-  warmupState: "ready" | "loading" | "error";
-  proUpscalerReady: boolean;
-  proUpscalerStep: string;
-  modelsLoaded: string[];
-  vocalModelsLoaded: string[];
-  hardware: {
-    device: string;
-    total_gb: number;
-    used_gb: number;
-    free_gb: number;
-  } | null;
-  bootElapsedMs: number;
-  lastError: string | null;
+  warmupState?: "ready" | "loading" | "error";
+  proUpscalerReady?: boolean;
+  bootElapsedMs?: number;
 };
 
 const ACTIVE_STATUSES = new Set([
@@ -225,7 +232,6 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
   const samplePreviewRef = useRef<string | null>(null);
 
   const [gpuStatus, setGpuStatus] = useState<GpuStatusPayload | null>(null);
-  const [workerAuth, setWorkerAuth] = useState<BrowserWorkerAuth | null>(null);
   const [jobs, setJobs] = useState<UpscaleJobSnapshot[]>([]);
   const [loadingJobs, setLoadingJobs] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -233,7 +239,14 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
   /** The job started from the image on the stage, so its progress and result show there. */
   const [featuredJobId, setFeaturedJobId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  /** Why the last run didn't start: shown under the run button, where it was pressed. */
+  const [runError, setRunError] = useState<string | null>(null);
   const [showCreditGate, setShowCreditGate] = useState(false);
+  /** The worker said 402: shown in the gate with both numbers. Nothing is sent again by itself. */
+  const [shortfall, setShortfall] = useState<CreditShortfall | null>(null);
+  /** The worker said 409: the run costs more than shown. It goes again only from the gate's "Run it". */
+  const [priceAsk, setPriceAsk] = useState<PriceAsk | null>(null);
+  const credits = useCredits();
 
   const [compareJobId, setCompareJobId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>("compare");
@@ -249,24 +262,13 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
   });
 
   // A different image on the stage means the previous run no longer belongs there.
-  // Also auto-adjust scale/cap on large images so users don't accidentally exceed ~4K.
+  // Also fit scale and size limit to the image: a limit that wouldn't make it larger is turned off, and a
+  // result over ~4K drops to 2× or the 4K limit, so nobody pays for a result no bigger than what they have.
   useEffect(() => {
     setFeaturedJobId(null);
     if (!stagedSource?.width || !stagedSource?.height) return;
-    setSettings((cur) => {
-      const check = validateUpscaleRequest({
-        width: stagedSource.width,
-        height: stagedSource.height,
-        factor: cur.factor,
-        targetPreset: cur.targetPreset,
-        byteLength: stagedSource.file.size,
-      });
-      if (check.ok || !check.exceeds4kCap) return cur;
-      if (check.canSwitchTo2x) return { ...cur, factor: 2 };
-      if (check.canCapTo4k) return { ...cur, targetPreset: "4k" };
-      return cur;
-    });
-  }, [stagedSourceId, stagedSource?.width, stagedSource?.height, stagedSource?.file.size]);
+    setSettings((cur) => fitUpscaleSettings(stagedSource.width ?? 0, stagedSource.height ?? 0, cur));
+  }, [stagedSourceId, stagedSource?.width, stagedSource?.height]);
 
   useEffect(() => {
     return () => {
@@ -293,23 +295,23 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
     () => jobs.some((job) => ACTIVE_STATUSES.has(job.status)),
     [jobs],
   );
+  // A finished or failed upscale settles its credits: read the balance again.
+  useRefreshWhenJobsEnd(jobs, (job) => ACTIVE_STATUSES.has(job.status));
 
   const fetchStatus = useCallback(async (force = false) => {
+    // The server is only asked about by someone who can use it.
+    if (!isSignedIn) return;
     try {
       const res = await apiFetch(`/api/image/upscale/status${force ? "?force=1" : ""}`, {
         cache: "no-store",
       });
       if (!res.ok) return;
-      const data = (await res.json()) as {
-        status?: GpuStatusPayload;
-        workerAuth?: BrowserWorkerAuth | null;
-      };
-      if (data.status) setGpuStatus(data.status);
-      if (data.workerAuth !== undefined) setWorkerAuth(data.workerAuth);
+      const data = (await res.json()) as { status?: GpuStatusPayload };
+      if (data.status?.state) setGpuStatus(data.status);
     } catch {
       // Ignore transient status polling error
     }
-  }, []);
+  }, [isSignedIn]);
 
   const fetchJobs = useCallback(async () => {
     if (!isSignedIn) {
@@ -327,38 +329,34 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
       if (Array.isArray(data.jobs)) {
         setJobs(data.jobs);
       }
-      if (data.status) setGpuStatus(data.status);
+      if (data.status?.state) setGpuStatus(data.status);
     } catch {
       // Ignore transient polling error
     }
   }, [isSignedIn]);
 
   useEffect(() => {
-    void fetchStatus(false);
     if (!isLoaded) return;
     if (isSignedIn) {
+      void fetchStatus(false);
       setLoadingJobs(true);
       void fetchJobs().finally(() => setLoadingJobs(false));
     } else {
       setJobs([]);
+      setGpuStatus(null);
       setLoadingJobs(false);
     }
   }, [fetchStatus, fetchJobs, isLoaded, isSignedIn]);
 
   useEffect(() => {
-    const shouldFastPoll =
-      hasActiveJobs || gpuStatus?.state === "booting" || Boolean(jobs.length && !gpuStatus);
+    // Signed out, nothing is polled: the server is not theirs to watch.
+    if (!isSignedIn) return;
     const intervalMs = hasActiveJobs ? 1000 : gpuStatus?.state === "booting" ? 4000 : 25000;
-    if (!shouldFastPoll && !isSignedIn) return;
     const timer = window.setInterval(() => {
-      if (isSignedIn) {
-        void fetchJobs();
-      } else {
-        void fetchStatus(false);
-      }
+      void fetchJobs();
     }, intervalMs);
     return () => window.clearInterval(timer);
-  }, [fetchJobs, fetchStatus, gpuStatus, hasActiveJobs, isSignedIn, jobs.length]);
+  }, [fetchJobs, gpuStatus?.state, hasActiveJobs, isSignedIn]);
 
   const compareJob = useMemo(() => {
     if (!compareJobId) return null;
@@ -409,18 +407,21 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
     setWakingGpu(true);
     try {
       const res = await apiFetch("/api/image/upscale/status", { method: "POST" });
-      if (res.status === 401) {
-        setShowCreditGate(true);
-        return;
-      }
-      const data = (await res.json().catch(() => null)) as { status?: GpuStatusPayload } | null;
-      if (data?.status) setGpuStatus(data.status);
+      const data = await readWorkerJson<{ status?: GpuStatusPayload }>(res);
+      if (data.status?.state) setGpuStatus(data.status);
+    } catch (err) {
+      if (isAuthRequired(err)) setShowCreditGate(true);
+      else setErrorMsg(errorText(err, "Could not wake the server. Try again."));
     } finally {
       setWakingGpu(false);
     }
   }
 
-  async function handleSubmitJob() {
+  /**
+   * Starts an upscale of the image on the stage. `confirmed` is the price the person said yes to after the
+   * server asked for more (409); otherwise the ceiling is the price on screen.
+   */
+  async function handleSubmitJob(confirmed?: number) {
     if (!stagedSource) return;
     if (!isSignedIn) {
       setShowCreditGate(true);
@@ -435,83 +436,90 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
       byteLength: stagedSource.file.size,
     });
     if (!check.ok) {
-      setErrorMsg(check.reason || "Image exceeds upscaler limits.");
+      setRunError(check.reason || "Image exceeds upscaler limits.");
       return;
     }
 
     setErrorMsg(null);
+    setRunError(null);
     setSubmitting(true);
+    // One key per click: a resent request still starts one job.
+    const idempotencyKey = newIdempotencyKey();
+    const ceiling = confirmed ?? ceilingFor(creditCost);
 
     try {
-      const form = new FormData();
-      form.append("file", stagedSource.file);
-      form.append("originalWidth", String(stagedSource.width ?? 0));
-      form.append("originalHeight", String(stagedSource.height ?? 0));
-      form.append("settings", JSON.stringify(settings));
+      const request = upscaleJobRequest(
+        { file: stagedSource.file, width: stagedSource.width ?? 0, height: stagedSource.height ?? 0, settings },
+        { maxCredits: ceiling, idempotencyKey },
+      );
+      const res = await apiFetch(request.path, request.init);
+      const data = await readWorkerJson<{ job?: UpscaleJobSnapshot }>(res);
+      const job = data.job;
+      if (!job) throw new Error("Could not submit upscale job.");
 
-      const res = await submitWorkerMultipartForm({
-        workerAuth,
-        refreshStatusUrl: "/api/image/upscale/status",
-        onWorkerAuth: setWorkerAuth,
-        workerPath: "/api/image/upscale/jobs",
-        proxyPath: "/api/image/upscale/jobs",
-        form,
-        fileSizeBytes: stagedSource.file.size,
-      });
-
-      if (res.status === 401) {
-        setShowCreditGate(true);
-        return;
-      }
-
-      const data = (await res.json().catch(() => null)) as {
-        job?: UpscaleJobSnapshot;
-        error?: string;
-      } | null;
-
-      if (!res.ok || !data?.job) {
-        throw new Error(data?.error || `Upscale submission failed (HTTP ${res.status}).`);
-      }
-
-      setJobs((prev) => [data.job!, ...prev.filter((item) => item.id !== data.job!.id)]);
+      setJobs((prev) => [job, ...prev.filter((item) => item.id !== job.id)]);
       setPage(1);
-      setFeaturedJobId(data.job.id);
+      setFeaturedJobId(job.id);
       void fetchJobs();
+      // The run's credits are held now.
+      void credits.refresh();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Could not submit upscale job.");
+      const ask = priceAskFor(err, ceiling, (next) => void handleSubmitJob(next), PRICE_REASON);
+      const short = creditShortfall(err);
+      if (ask) {
+        setPriceAsk(ask);
+        setShowCreditGate(true);
+      } else if (short) {
+        setShortfall(short);
+        setShowCreditGate(true);
+        void credits.refresh();
+      } else if (isAuthRequired(err)) setShowCreditGate(true);
+      else setRunError(errorText(err, "Could not submit upscale job."));
     } finally {
       setSubmitting(false);
     }
   }
 
-  async function handleRetryJob(id: string) {
+  /** Runs a job again as a new one, for `ceiling` at most: the price its panel showed, or one said yes to. */
+  async function handleRetryJob(id: string, ceiling: number) {
     if (!isSignedIn) {
       setShowCreditGate(true);
       return;
     }
     setErrorMsg(null);
-    const res = await apiFetch(`/api/image/upscale/jobs/${encodeURIComponent(id)}`, {
-      method: "POST",
-    });
-    const data = (await res.json().catch(() => null)) as {
-      job?: UpscaleJobSnapshot;
-      error?: string;
-    } | null;
-    if (!res.ok || !data?.job) {
-      setErrorMsg(data?.error || "Could not retry this upscale job.");
-      return;
+    try {
+      const request = upscaleRetryRequest(id, { maxCredits: ceiling, idempotencyKey: newIdempotencyKey() });
+      const res = await apiFetch(request.path, request.init);
+      const data = await readWorkerJson<{ job?: UpscaleJobSnapshot }>(res);
+      const job = data.job;
+      if (!job) throw new Error("Could not retry this upscale job.");
+      setJobs((prev) => [job, ...prev.filter((item) => item.id !== job.id)]);
+      setPage(1);
+      void credits.refresh();
+    } catch (err) {
+      const ask = priceAskFor(err, ceiling, (next) => void handleRetryJob(id, next), PRICE_REASON);
+      const short = creditShortfall(err);
+      if (ask) {
+        setPriceAsk(ask);
+        setShowCreditGate(true);
+      } else if (short) {
+        setShortfall(short);
+        setShowCreditGate(true);
+        void credits.refresh();
+      } else if (isAuthRequired(err)) setShowCreditGate(true);
+      else setErrorMsg(errorText(err, "Could not retry this upscale job."));
     }
-    setJobs((prev) => [data.job!, ...prev]);
-    setPage(1);
   }
 
   async function handleDeleteJob(id: string) {
-    const res = await apiFetch(`/api/image/upscale/jobs/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    });
-    if (!res.ok) {
-      const data = (await res.json().catch(() => null)) as { error?: string } | null;
-      setErrorMsg(data?.error || "Cannot delete job right now.");
+    try {
+      const res = await apiFetch(`/api/image/upscale/jobs/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      await readWorkerJson<Record<string, unknown>>(res);
+    } catch (err) {
+      if (isAuthRequired(err)) setShowCreditGate(true);
+      else setErrorMsg(errorText(err, "Cannot delete job right now."));
       return;
     }
     if (compareJobId === id) setCompareJobId(null);
@@ -563,18 +571,51 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
         : hasTarget
           ? `Upscale to ${targetText}`
           : "Upscale image";
-  const costText = `${creditCost} ${creditCost === 1 ? "credit" : "credits"}`;
+  /** Credits a failed upscale is giving back that the balance on screen doesn't show yet. */
+  const creditsBackFor = useCreditsBack(jobs, (job) => job.status === "failed");
+  /** The cost against the balance; a run the balance can't cover (or an account on hold) keeps its button off. */
+  const runCredits = useRunCredits(
+    stagedSource && hasTarget ? creditCost : null,
+    stagedSource && hasTarget ? creditCost : null,
+    creditsBackFor(failedJob),
+  );
+  const blockLabel = stagedSource && !needsSignIn ? runCredits.blockLabel : null;
+  /** Short of credits: a cheaper setting for the same image that the balance covers (Fast, then 2×). */
+  const cheaper = (() => {
+    const total = runCredits.total;
+    if (!runCredits.short || !stagedSource?.width || !stagedSource.height || total === null) return null;
+    if (settings.tier === "pro") {
+      const fast = upscaleCredits("free", settings.factor, targetDims.width, targetDims.height);
+      if (fast < creditCost && fast <= total) {
+        return {
+          label: `Fast costs ${creditWord(fast)}`,
+          onSwitch: () =>
+            handlePatch({ tier: "free", engineModel: settings.engineModel === "seedvr2_3b" ? "ultrasharp_v2_lite" : settings.engineModel }),
+        };
+      }
+    }
+    if (settings.factor === 4 && settings.targetPreset === "exact") {
+      const twoX = upscaleTarget(stagedSource.width, stagedSource.height, 2, "exact");
+      const cost = upscaleCredits(settings.tier, 2, twoX.width, twoX.height);
+      if (cost < creditCost && cost <= total) return { label: `2× costs ${creditWord(cost)}`, onSwitch: () => handlePatch({ factor: 2 }) };
+    }
+    return null;
+  })();
 
   const serverState = gpuStatus?.state ?? null;
-  const serverText = !gpuStatus
-    ? "Checking the server…"
-    : serverState === "ready"
-      ? "Server ready"
-      : serverState === "booting"
-        ? `Server starting · ${formatElapsedClock(gpuStatus.bootElapsedMs)}`
-        : serverState === "error"
-          ? "Server hit an error. Try waking it."
-          : "Server asleep. It wakes when you upscale.";
+  const serverText = needsSignIn
+    ? "Sign in to start the server."
+    : !gpuStatus
+      ? "Checking the server…"
+      : serverState === "ready"
+        ? "Server ready"
+        : serverState === "booting"
+          ? gpuStatus.bootElapsedMs
+            ? `Server starting · ${formatElapsedClock(gpuStatus.bootElapsedMs)}`
+            : "Server starting…"
+          : serverState === "error"
+            ? "Server hit an error. Try waking it."
+            : "Server asleep. It wakes when you upscale.";
   function dismissResult() {
     setCompareJobId(null);
     setFeaturedJobId(null);
@@ -583,6 +624,7 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
   function clearSource() {
     queue.clearAll();
     setSampleItem(null);
+    setRunError(null);
   }
 
   function startOver() {
@@ -725,7 +767,7 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
           />
 
           {/* Drives the finished / problem sounds */}
-          <span aria-hidden className="hidden" data-success={finishedFeatured?.id} data-error={errorMsg ?? queue.error ?? undefined} />
+          <span aria-hidden className="hidden" data-success={finishedFeatured?.id} data-error={errorMsg ?? runError ?? queue.error ?? undefined} />
           {queue.error ? <Note tone="error" className="m-3 shrink-0">{queue.error}</Note> : null}
           {errorMsg ? <Note tone="error" className="m-3 shrink-0">{errorMsg}</Note> : null}
         </StudioStage>
@@ -747,17 +789,19 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
                   }`}
                 />
                 <ActionRow>
+                  {/* Free: it only goes back to the image and its settings (running again is the run button's job). */}
                   {stagedSource ? (
                     <SecondaryAction onClick={dismissResult} icon={<Sparkles size={13} aria-hidden />}>
-                      {compareJob ? "Back to image" : "Upscale again"}
+                      {compareJob ? "Back to image" : "Change settings"}
                     </SecondaryAction>
                   ) : null}
                   <StartOverAction onClick={startOver} label="New image" />
                 </ActionRow>
               </>
             ) : (
+              <>
               <PrimaryAction
-                label={runLabel}
+                label={blockLabel ?? runLabel}
                 busyLabel={runningJob ? `${STATUS_LABELS[runningJob.status]}…` : "Uploading…"}
                 icon={
                   stagedSource && needsSignIn ? (
@@ -768,16 +812,27 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
                 }
                 busy={submitting || Boolean(runningJob)}
                 progress={runningJob ? runningJob.progress / 100 : undefined}
-                disabled={!stagedSource || Boolean(upscaleValidation && !upscaleValidation.ok)}
+                disabled={!stagedSource || Boolean(upscaleValidation && !upscaleValidation.ok) || Boolean(blockLabel)}
                 onClick={() => void handleSubmitJob()}
                 hint={
                   !stagedSource
                     ? "Add an image to get started"
                     : upscaleValidation && !upscaleValidation.ok
-                      ? "Adjust scale or limit to 4K to continue"
-                      : `${costText} · saved for 24 hours`
+                      ? upscaleValidation.notLarger
+                        ? "Turn the size limit off, or pick a larger one"
+                        : "Adjust scale or limit to 4K to continue"
+                      : <RunCost cost={creditCost} tail="saved for 24 hours" />
                 }
               />
+              {runCredits.notice && stagedSource && !runningJob && !submitting ? (
+                <CreditShortNotice cost={creditCost} cheaper={cheaper} className="mt-2.5" />
+              ) : null}
+              {runError && !submitting ? (
+                <Note tone="error" className="mt-2.5">
+                  {runError}
+                </Note>
+              ) : null}
+              </>
             )
           }
         >
@@ -792,16 +847,26 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
             disabled={submitting}
           />
 
-          <EngineRow
-            state={serverState === "ready" ? "ready" : serverState === "booting" ? "booting" : serverState === "error" ? "error" : "asleep"}
-            label={serverText}
-            actionLabel={gpuStatus && gpuStatus.state !== "ready" ? "Wake now" : "Refresh"}
-            onAction={gpuStatus && gpuStatus.state !== "ready" ? () => void handleWakeGpu() : () => void fetchStatus(true)}
-            busy={wakingGpu}
-            icon={
-              gpuStatus && gpuStatus.state !== "ready" ? <Zap size={14} aria-hidden /> : <RefreshCw size={14} aria-hidden />
-            }
-          />
+          {needsSignIn ? (
+            <EngineRow
+              state="asleep"
+              label={serverText}
+              actionLabel="Sign in"
+              onAction={() => setShowCreditGate(true)}
+              icon={<Lock size={14} aria-hidden />}
+            />
+          ) : (
+            <EngineRow
+              state={serverState === "ready" ? "ready" : serverState === "booting" ? "booting" : serverState === "error" ? "error" : "asleep"}
+              label={serverText}
+              actionLabel={gpuStatus && gpuStatus.state !== "ready" ? "Wake now" : "Refresh"}
+              onAction={gpuStatus && gpuStatus.state !== "ready" ? () => void handleWakeGpu() : () => void fetchStatus(true)}
+              busy={wakingGpu}
+              icon={
+                gpuStatus && gpuStatus.state !== "ready" ? <Zap size={14} aria-hidden /> : <RefreshCw size={14} aria-hidden />
+              }
+            />
+          )}
         </StudioRail>
 
         {/* 3 · Everything upscaled in the last 24 hours */}
@@ -894,12 +959,16 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
                           ) : null}
                           {!isRunning ? (
                             <>
-                              <ToolIcon
+                              {/* A new paid run: it asks first, with its price. */}
+                              <PaidAgainIcon
                                 label={`Upscale ${job.sourceFileName} again`}
-                                onClick={() => void handleRetryJob(job.id)}
+                                title={`Upscale ${job.sourceFileName} again?`}
+                                cost={upscaleJobCredits(job)}
+                                back={creditsBackFor(job)}
+                                onRun={() => void handleRetryJob(job.id, ceilingFor(upscaleJobCredits(job)))}
                               >
                                 <RotateCcw size={15} aria-hidden />
-                              </ToolIcon>
+                              </PaidAgainIcon>
                               <ToolIcon
                                 label={`Delete ${job.sourceFileName}`}
                                 slot="history-remove"
@@ -922,7 +991,19 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
 
       <CreditGate
         open={showCreditGate}
-        onClose={() => setShowCreditGate(false)}
+        onClose={() => {
+          setShowCreditGate(false);
+          setShortfall(null);
+          setPriceAsk(null);
+        }}
+        shortfall={shortfall}
+        priceChange={priceAsk}
+        onConfirmPrice={() => {
+          const ask = priceAsk;
+          setPriceAsk(null);
+          setShowCreditGate(false);
+          ask?.run(ask.required);
+        }}
         action="upscale this image"
         cost={creditCost}
         file={stagedSource?.file}

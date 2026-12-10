@@ -1,4 +1,60 @@
 # Cloudflare static asset headers (was the headers() block in next.config, which a static export can't use).
+# Served by Cloudflare with the static files (Workers static assets). Rules apply in file order and
+# every matching rule adds its headers; "! Name" removes a header an EARLIER rule added, so the
+# narrower rules that replace the policy come after "/*".
+#
+# The Content-Security-Policy lists every origin the browser talks to: the media worker (Hugging Face
+# Space), Clerk sign-in (its Frontend API, images, telemetry, bot protection and Cloudflare Turnstile),
+# Hugging Face for the OCR models, and unpkg / jsDelivr for the ffmpeg core (fetched, checked against
+# pinned hashes, then run from blob: URLs). 'wasm-unsafe-eval' is for ffmpeg, onnxruntime and pdf.js.
+# The credit ledger (https://ledger.frebies.in, NEXT_PUBLIC_LEDGER_URL) is called by signed-in pages for
+# balances, history and checkout, so every policy lists it.
+# Razorpay is allowed only on the two pages that sell credits, /pricing and /account (the last rules
+# below): Checkout loads checkout.js from https://checkout.razorpay.com and opens its payment window as a
+# frame from https://api.razorpay.com (which the script also calls). Their Permissions-Policy lets that
+# frame use the Payment Request API (UPI and wallet hand-offs) and write to the clipboard (its copy keys);
+# the camera stays off. Razorpay's analytics (lumberjack*.razorpay.com) and its sampled risk script
+# (cdn.razorpay.com) are left out on purpose: checkout works without them.
+# components/security/CspRouteGuard.tsx makes moves into the pages with their own policy (the image tools,
+# the PDF editor, /pricing and /account) full loads, so each of them starts with its own headers. A move out
+# of one keeps its policy, which is the base one plus what that page needs.
+#
+# Local tests against a ledger on 127.0.0.1 never widen this file: after `npm run build`, copy out/ to a
+# scratch folder, add the local ledger origin to connect-src in that copy's _headers, and serve the copy
+# with `npx wrangler dev --local` (see components/billing/README.md).
+
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://allowed-piranha-50.clerk.accounts.dev https://challenges.cloudflare.com https://*.protect.clerk.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://img.clerk.com https://helo-ayush-compiler3.hf.space; media-src 'self' data: blob: https://helo-ayush-compiler3.hf.space; font-src 'self' data:; connect-src 'self' data: blob: https://helo-ayush-compiler3.hf.space https://allowed-piranha-50.clerk.accounts.dev https://clerk-telemetry.com https://*.clerk-telemetry.com https://*.protect.clerk.com:* https://huggingface.co https://*.huggingface.co https://*.hf.co https://unpkg.com https://cdn.jsdelivr.net https://ledger.frebies.in; worker-src 'self' blob:; child-src 'self' blob:; frame-src 'self' blob: https://challenges.cloudflare.com https://*.protect.clerk.com; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: accelerometer=(), bluetooth=(), browsing-topics=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), midi=(), payment=(), serial=(), usb=(), microphone=(self), fullscreen=(self), clipboard-write=(self)
+  Cross-Origin-Opener-Policy: same-origin-allow-popups
+
+# Image tools decode HEIC photos with heic2any, whose worker runs code through new Function().
+/image/*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://allowed-piranha-50.clerk.accounts.dev https://challenges.cloudflare.com https://*.protect.clerk.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://img.clerk.com https://helo-ayush-compiler3.hf.space; media-src 'self' data: blob: https://helo-ayush-compiler3.hf.space; font-src 'self' data:; connect-src 'self' data: blob: https://helo-ayush-compiler3.hf.space https://allowed-piranha-50.clerk.accounts.dev https://clerk-telemetry.com https://*.clerk-telemetry.com https://*.protect.clerk.com:* https://huggingface.co https://*.huggingface.co https://*.hf.co https://unpkg.com https://cdn.jsdelivr.net https://ledger.frebies.in; worker-src 'self' blob:; child-src 'self' blob:; frame-src 'self' blob: https://challenges.cloudflare.com https://*.protect.clerk.com; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+
+# The PDF editor decodes HEIC pictures too, and prints from a blob: frame holding the PDF.
+/document/edit-pdf*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: https://allowed-piranha-50.clerk.accounts.dev https://challenges.cloudflare.com https://*.protect.clerk.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://img.clerk.com https://helo-ayush-compiler3.hf.space; media-src 'self' data: blob: https://helo-ayush-compiler3.hf.space; font-src 'self' data:; connect-src 'self' data: blob: https://helo-ayush-compiler3.hf.space https://allowed-piranha-50.clerk.accounts.dev https://clerk-telemetry.com https://*.clerk-telemetry.com https://*.protect.clerk.com:* https://huggingface.co https://*.huggingface.co https://*.hf.co https://unpkg.com https://cdn.jsdelivr.net https://ledger.frebies.in; worker-src 'self' blob:; child-src 'self' blob:; frame-src 'self' blob: https://challenges.cloudflare.com https://*.protect.clerk.com; manifest-src 'self'; object-src 'self' blob:; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+
+# The pages that sell credits: the base policy plus Razorpay Checkout (script, API and payment window).
+/pricing*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://allowed-piranha-50.clerk.accounts.dev https://challenges.cloudflare.com https://*.protect.clerk.com https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://img.clerk.com https://helo-ayush-compiler3.hf.space; media-src 'self' data: blob: https://helo-ayush-compiler3.hf.space; font-src 'self' data:; connect-src 'self' data: blob: https://helo-ayush-compiler3.hf.space https://allowed-piranha-50.clerk.accounts.dev https://clerk-telemetry.com https://*.clerk-telemetry.com https://*.protect.clerk.com:* https://huggingface.co https://*.huggingface.co https://*.hf.co https://unpkg.com https://cdn.jsdelivr.net https://ledger.frebies.in https://api.razorpay.com; worker-src 'self' blob:; child-src 'self' blob:; frame-src 'self' blob: https://challenges.cloudflare.com https://*.protect.clerk.com https://api.razorpay.com; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  ! Permissions-Policy
+  Permissions-Policy: accelerometer=(), bluetooth=(), browsing-topics=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), midi=(), payment=(self "https://api.razorpay.com"), serial=(), usb=(), microphone=(self), fullscreen=(self), clipboard-write=(self "https://api.razorpay.com")
+
+/account*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://allowed-piranha-50.clerk.accounts.dev https://challenges.cloudflare.com https://*.protect.clerk.com https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://img.clerk.com https://helo-ayush-compiler3.hf.space; media-src 'self' data: blob: https://helo-ayush-compiler3.hf.space; font-src 'self' data:; connect-src 'self' data: blob: https://helo-ayush-compiler3.hf.space https://allowed-piranha-50.clerk.accounts.dev https://clerk-telemetry.com https://*.clerk-telemetry.com https://*.protect.clerk.com:* https://huggingface.co https://*.huggingface.co https://*.hf.co https://unpkg.com https://cdn.jsdelivr.net https://ledger.frebies.in https://api.razorpay.com; worker-src 'self' blob:; child-src 'self' blob:; frame-src 'self' blob: https://challenges.cloudflare.com https://*.protect.clerk.com https://api.razorpay.com; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  ! Permissions-Policy
+  Permissions-Policy: accelerometer=(), bluetooth=(), browsing-topics=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), midi=(), payment=(self "https://api.razorpay.com"), serial=(), usb=(), microphone=(self), fullscreen=(self), clipboard-write=(self "https://api.razorpay.com")
+
 /ort-wasm/*
   Cross-Origin-Resource-Policy: cross-origin
   Cache-Control: public, max-age=31536000, immutable
@@ -6,7 +62,9 @@
 # Link-preview images are written without a file extension; say they are PNGs.
 /opengraph-image*
   Content-Type: image/png
+
 /:category/opengraph-image*
   Content-Type: image/png
+
 /:category/:tool/opengraph-image*
   Content-Type: image/png

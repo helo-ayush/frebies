@@ -27,17 +27,31 @@ export function formatPoints(value: number): string {
   return (Math.round(value * 100) / 100).toString();
 }
 
+type PdfPart = Uint8Array | Blob;
+
+type PdfPage = {
+  image: PdfPart;
+  pixelWidth: number;
+  pixelHeight: number;
+  widthPt: number;
+  heightPt: number;
+};
+
+function partLength(part: PdfPart): number {
+  return part instanceof Uint8Array ? part.length : part.size;
+}
+
 /**
- * Assemble a PDF 1.4 document. Pure: no DOM, no Blob, so it can be tested in
- * Node and reused outside the browser.
+ * Writes the document as a list of parts: the text as bytes, each page image as
+ * given. Both builders below use it, so they always write the same file.
  */
-export function buildPdfBytes(
-  pages: PdfImagePage[],
-  options: { title?: string; creator?: string } = {},
-): Uint8Array {
+function writePdf(
+  pages: PdfPage[],
+  options: { title?: string; creator?: string },
+): { chunks: PdfPart[]; length: number } {
   if (pages.length === 0) throw new Error("A PDF needs at least one page.");
 
-  const chunks: Uint8Array[] = [];
+  const chunks: PdfPart[] = [];
   let length = 0;
 
   const push = (value: string) => {
@@ -45,9 +59,9 @@ export function buildPdfBytes(
     chunks.push(bytes);
     length += bytes.length;
   };
-  const pushBytes = (bytes: Uint8Array) => {
-    chunks.push(bytes);
-    length += bytes.length;
+  const pushPart = (part: PdfPart) => {
+    chunks.push(part);
+    length += partLength(part);
   };
 
   const offsets: number[] = [];
@@ -117,9 +131,9 @@ export function buildPdfBytes(
         Math.round(page.pixelWidth),
       )} /Height ${Math.max(1, Math.round(page.pixelHeight))} ` +
         "/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode " +
-        `/Length ${page.jpeg.length} >>\nstream\n`,
+        `/Length ${partLength(page.image)} >>\nstream\n`,
     );
-    pushBytes(page.jpeg);
+    pushPart(page.image);
     push("\nendstream\n");
     endObject();
   });
@@ -136,11 +150,27 @@ export function buildPdfBytes(
       `startxref\n${xrefOffset}\n%%EOF\n`,
   );
 
+  return { chunks, length };
+}
+
+/**
+ * Assemble a PDF 1.4 document. Pure: no DOM, no Blob, so it can be tested in
+ * Node and reused outside the browser.
+ */
+export function buildPdfBytes(
+  pages: PdfImagePage[],
+  options: { title?: string; creator?: string } = {},
+): Uint8Array {
+  const { chunks, length } = writePdf(
+    pages.map(({ jpeg, ...page }) => ({ ...page, image: jpeg })),
+    options,
+  );
   const output = new Uint8Array(length);
   let cursor = 0;
   chunks.forEach((chunk) => {
-    output.set(chunk, cursor);
-    cursor += chunk.length;
+    const bytes = chunk as Uint8Array;
+    output.set(bytes, cursor);
+    cursor += bytes.length;
   });
   return output;
 }
@@ -150,6 +180,25 @@ export function buildPdf(
   options: { title?: string; creator?: string } = {},
 ): Blob {
   return new Blob([buildPdfBytes(pages, options)], { type: "application/pdf" });
+}
+
+/** A page whose JPEG is still the Blob that canvas.toBlob made. */
+export type PdfBlobPage = Omit<PdfImagePage, "jpeg"> & { jpeg: Blob };
+
+/**
+ * The same document as `buildPdf`, made of Blob parts. Each page's JPEG stays in
+ * the browser's blob store instead of being copied into one big array, so a PDF
+ * of many large pages needs very little page memory.
+ */
+export function buildPdfFromBlobs(
+  pages: PdfBlobPage[],
+  options: { title?: string; creator?: string } = {},
+): Blob {
+  const { chunks } = writePdf(
+    pages.map(({ jpeg, ...page }) => ({ ...page, image: jpeg })),
+    options,
+  );
+  return new Blob(chunks, { type: "application/pdf" });
 }
 
 /** Page boxes in points. */
