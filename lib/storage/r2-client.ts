@@ -8,6 +8,7 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { Readable } from "node:stream";
 
 export type R2Config = {
   configured: boolean;
@@ -173,6 +174,61 @@ export async function r2GetObjectBuffer(key: string): Promise<{
   }
 }
 
+/**
+ * Opens an object for streaming, whole or one byte range of it (`range` is an HTTP `bytes=a-b` value), so a
+ * large file is never read into memory. Null when the object is missing; `{ unsatisfiable: true }` when the
+ * range starts past its end.
+ */
+export async function r2GetObjectStream(
+  key: string,
+  range?: string | null,
+): Promise<
+  | {
+      body: Readable;
+      contentLength: number;
+      /** `bytes a-b/total`, for a range. */
+      contentRange: string | null;
+      contentType: string | null;
+    }
+  | { unsatisfiable: true }
+  | null
+> {
+  const cfg = getR2Config();
+  if (!cfg.configured) return null;
+  const client = getS3Client(cfg);
+  try {
+    const res = await client.send(
+      new GetObjectCommand({
+        Bucket: cfg.bucketName,
+        Key: key,
+        ...(range ? { Range: range } : {}),
+      }),
+    );
+    if (!res.Body) return null;
+    const raw = res.Body as unknown;
+    const body =
+      raw instanceof Readable
+        ? raw
+        : Readable.fromWeb(
+            (res.Body as { transformToWebStream(): ReadableStream }).transformToWebStream() as Parameters<
+              typeof Readable.fromWeb
+            >[0],
+          );
+    return {
+      body,
+      contentLength: res.ContentLength ?? 0,
+      contentRange: res.ContentRange ?? null,
+      contentType: res.ContentType ?? null,
+    };
+  } catch (err) {
+    const code = (err as { name?: string; Code?: string })?.name;
+    const status = (err as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode;
+    if (code === "NoSuchKey" || status === 404) return null;
+    if (code === "InvalidRange" || status === 416) return { unsatisfiable: true };
+    throw err;
+  }
+}
+
 export async function r2GetObjectText(key: string): Promise<string | null> {
   const res = await r2GetObjectBuffer(key);
   if (!res) return null;
@@ -264,6 +320,30 @@ export async function r2CreateSignedDownloadUrl(
   return getSignedUrl(client, command, { expiresIn });
 }
 
+/**
+ * True only when `url` points at our own bucket on the configured storage endpoint, in either
+ * virtual-host style (`https://<bucket>.<endpoint host>/<key>`) or path style
+ * (`https://<endpoint host>/<bucket>/<key>`). Presigned PUT URLs pass this check before a GPU studio
+ * ever sees them, so a studio is never told to upload somewhere else.
+ */
+export function isOwnStorageUrl(url: string, cfg: R2Config = getR2Config()): boolean {
+  if (!cfg.configured || !cfg.endpoint || !cfg.bucketName || typeof url !== "string") return false;
+  let target: URL;
+  let endpoint: URL;
+  try {
+    target = new URL(url);
+    endpoint = new URL(cfg.endpoint);
+  } catch {
+    return false;
+  }
+  if (!/^https?:$/.test(target.protocol) || target.protocol !== endpoint.protocol) return false;
+  if (target.username || target.password || target.port !== endpoint.port) return false;
+  const host = target.hostname.toLowerCase();
+  const endpointHost = endpoint.hostname.toLowerCase();
+  if (host === `${cfg.bucketName.toLowerCase()}.${endpointHost}`) return true;
+  return host === endpointHost && target.pathname.startsWith(`/${cfg.bucketName}/`);
+}
+
 export async function r2CreateSignedUploadUrl(params: {
   key: string;
   contentType: string;
@@ -282,23 +362,26 @@ export async function r2CreateSignedUploadUrl(params: {
   });
 
   const expiresIn = Math.min(3600, Math.max(60, params.expiresInSeconds ?? 900));
-  return getSignedUrl(client, command, { expiresIn });
+  const url = await getSignedUrl(client, command, { expiresIn });
+  if (!isOwnStorageUrl(url, cfg)) {
+    console.warn("[storage] presigned upload URL does not point at our bucket; not using it");
+    return null;
+  }
+  return url;
 }
 
 export async function r2CheckHealth(): Promise<{ ok: boolean; error?: string }> {
   const cfg = getR2Config();
   if (!cfg.configured) {
-    return { ok: false, error: "Object storage credentials not configured" };
+    return { ok: false, error: "Storage is not set up." };
   }
   try {
     const client = getS3Client(cfg);
     await client.send(new HeadBucketCommand({ Bucket: cfg.bucketName }));
     return { ok: true };
   } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : `Failed to reach ${cfg.providerLabel} bucket`,
-    };
+    console.warn("[storage] health check failed:", err instanceof Error ? err.message : err);
+    return { ok: false, error: "Storage is not reachable right now." };
   }
 }
 

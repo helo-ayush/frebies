@@ -72,14 +72,14 @@ export const BUSINESS: Business = {
  * and the site's sign-up lines say the AI tools are free while credits are set up. Set it to true in the
  * release that makes the worker charge credits.
  */
-export const CREDITS_LIVE: boolean = false;
+export const CREDITS_LIVE: boolean = true;
 
 /**
  * Whether anyone can buy credits (PAYMENTS_MODE "live" in ledger/wrangler.jsonc). Only true together with
  * CREDITS_LIVE. While false, the policy pages say that payments are not open yet. When true, the production
  * build refuses to finish while any detail above is still missing.
  */
-export const PAYMENTS_LIVE: boolean = false;
+export const PAYMENTS_LIVE: boolean = true;
 
 /**
  * How fast we answer. These are promises printed on the policy pages, so change them here, not in the pages.

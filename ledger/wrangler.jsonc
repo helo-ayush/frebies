@@ -8,15 +8,15 @@
   // Only reachable on its own domain (uncomment the route below once the D1 database exists).
   "workers_dev": false,
   "preview_urls": false,
-  // "routes": [
-  //   { "pattern": "ledger.frebies.in", "custom_domain": true }
-  // ],
+  "routes": [
+    { "pattern": "ledger.frebies.in", "custom_domain": true }
+  ],
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "frebies-ledger",
       // Placeholder: replace with the id printed by `wrangler d1 create frebies-ledger`.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "f1d5c729-afd9-4030-bf66-1037e6dd32a7",
       "migrations_dir": "migrations"
     }
   ],
@@ -37,12 +37,12 @@
   "vars": {
     // "off": catalog only, checkout answers 503 PAYMENTS_OFF.
     // "test": only ADMIN_USER_IDS can check out, with rzp_test_ keys.  "live": everyone, rzp_live_ keys.
-    "PAYMENTS_MODE": "off",
+    "PAYMENTS_MODE": "live",
     // Browser origins allowed by CORS and accepted as the Clerk token's azp (comma separated, exact).
     "ALLOWED_ORIGINS": "https://frebies.in,https://www.frebies.in",
     // Clerk user ids (user_...) allowed on /v1/admin/* with a Clerk session and, in test mode, at checkout. Comma
     // separated. The admin command line (scripts/admin.mjs) signs with the LEDGER_ADMIN_SECRET secret instead.
-    "ADMIN_USER_IDS": "",
+    "ADMIN_USER_IDS": "user_35Wb0BRlsYvPbwrTdOS3PcRYbrS",
     // Optional: the Clerk Frontend API URL the session tokens must name as `iss`.
     "CLERK_ISSUER": "",
     // Daily credits: at most this many new eligible accounts per client IP (IPv4 address or IPv6 /64) per India
