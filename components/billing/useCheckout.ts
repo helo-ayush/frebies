@@ -328,6 +328,7 @@ export function useCheckout() {
         amount: created.amount,
         currency: created.currency,
         name: "frebies",
+        image: "https://frebies.in/icon-512.png",
         description: created.productName,
         theme: { color: THEME_COLOR },
         ...(Object.keys(fill).length > 0 ? { prefill: fill } : {}),
