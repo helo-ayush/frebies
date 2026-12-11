@@ -42,7 +42,7 @@
     "ALLOWED_ORIGINS": "https://frebies.in,https://www.frebies.in",
     // Clerk user ids (user_...) allowed on /v1/admin/* with a Clerk session and, in test mode, at checkout. Comma
     // separated. The admin command line (scripts/admin.mjs) signs with the LEDGER_ADMIN_SECRET secret instead.
-    "ADMIN_USER_IDS": "user_35Wb0BRlsYvPbwrTdOS3PcRYbrS",
+    "ADMIN_USER_IDS": "user_3NK94l9YFYWXW6wROQkDR4kUoPb",
     // Optional: the Clerk Frontend API URL the session tokens must name as `iss`.
     "CLERK_ISSUER": "",
     // Daily credits: at most this many new eligible accounts per client IP (IPv4 address or IPv6 /64) per India
