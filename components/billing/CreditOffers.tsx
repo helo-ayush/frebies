@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { useAuthSession } from "@/components/auth/AuthContext";
 import { useCredits } from "@/components/billing/CreditsProvider";
-import { creditWord, pricePerCredit } from "@/components/billing/format";
+import { creditWord, dayText, pricePerCredit } from "@/components/billing/format";
 import { buyOffLabel, catalogMatchesBundle } from "@/components/billing/rules";
 import { useCatalog } from "@/components/billing/useCatalog";
 import { useCheckout, type CheckoutPhase } from "@/components/billing/useCheckout";
@@ -62,10 +62,25 @@ function useBuyState(returnTo: "/pricing" | "/account") {
     frozen: credits.frozen,
   });
 
-  return { isLoaded, isSignedIn, user, catalog, checkout, offLabel, signInHref };
+  // The pass this account has now (still running), and how many of its credits are left.
+  const activePlan = credits.plan && credits.plan.expiresAt > Date.now() ? credits.plan : null;
+  const planLeft = credits.balance?.plan ?? 0;
+
+  return { isLoaded, isSignedIn, user, catalog, checkout, offLabel, signInHref, activePlan, planLeft };
 }
 
 type BuyState = ReturnType<typeof useBuyState>;
+
+/** How a pass card relates to the pass the account already has. */
+type PassRelation = "none" | "current" | "current-used" | "upgrade" | "smaller";
+
+function passRelation(offer: Offer, buy: BuyState): PassRelation {
+  if (offer.kind !== "plan" || !buy.activePlan) return "none";
+  const current = MONTHLY_PLANS.find((plan) => plan.id === buy.activePlan?.id);
+  if (offer.id === buy.activePlan.id) return buy.planLeft > 0 ? "current" : "current-used";
+  if (!current) return "none";
+  return offer.pricePaise > current.pricePaise ? "upgrade" : "smaller";
+}
 
 /** A buy button that can't be used: plain, readable text in a hairline box, so the reason is easy to read. */
 function OffButton({ children }: { children: ReactNode }) {
@@ -87,6 +102,11 @@ function BuyButton({ offer, buy }: { offer: Offer; buy: BuyState }) {
   const busy = phase === "starting" || phase === "open" || phase === "verifying" || phase === "confirming";
 
   if (offLabel) return <OffButton>{offLabel}</OffButton>;
+  const relation = passRelation(offer, buy);
+  if (relation === "current") return <OffButton>Your current pass</OffButton>;
+  if (relation === "smaller") return <OffButton>Your pass is bigger</OffButton>;
+  const label =
+    relation === "upgrade" ? `Upgrade to ${offer.name}` : relation === "current-used" ? `Buy ${offer.name} again` : offer.buyLabel;
   if (!isSignedIn) {
     return (
       <Link href={signInHref} className="fb-btn w-full">
@@ -104,19 +124,26 @@ function BuyButton({ offer, buy }: { offer: Offer; buy: BuyState }) {
       }
       className="fb-btn w-full"
     >
-      {busy && mine ? (BUSY_LABEL[phase] ?? "Working…") : offer.buyLabel}
+      {busy && mine ? (BUSY_LABEL[phase] ?? "Working…") : label}
     </button>
   );
 }
 
 function OfferCard({ offer, buy, lead }: { offer: Offer; buy: BuyState; lead: boolean }) {
   const perCredit = pricePerCredit(offer.pricePaise, offer.credits);
+  const relation = passRelation(offer, buy);
+  const isCurrent = relation === "current" || relation === "current-used";
   return (
     <li className="relative flex flex-col border-b border-line px-5 pb-6 pt-6 sm:px-6 md:border-b-0 md:border-r md:last:border-r-0">
       {lead ? <span aria-hidden className="absolute inset-x-0 top-0 h-[3px] bg-[var(--fb-coral)]" /> : null}
       <p className="fb-label flex items-center justify-between gap-3">
         <span>{offer.kind === "plan" ? `${offer.name} pass` : offer.name}</span>
-        {lead ? (
+        {isCurrent ? (
+          <span className="flex items-center gap-1.5 !text-[12.5px] font-semibold text-[var(--fb-ink)]">
+            <span aria-hidden className="h-2 w-2 bg-[var(--fb-coral)]" />
+            Your pass
+          </span>
+        ) : lead ? (
           <span className="flex items-center gap-1.5 !text-[12.5px] font-semibold text-[var(--fb-ink)]">
             <span aria-hidden className="h-2 w-2 bg-[var(--fb-coral)]" />
             Best value
@@ -129,6 +156,14 @@ function OfferCard({ offer, buy, lead }: { offer: Offer; buy: BuyState; lead: bo
         <span className="fb-num">{perCredit}</span> a credit
       </p>
       <p className="mt-4 text-[13px] uppercase text-[var(--fb-muted)]">{offer.terms}</p>
+      {isCurrent && buy.activePlan ? (
+        <p className="mt-2 text-[14px] font-medium">
+          Active until {dayText(buy.activePlan.expiresAt)}
+          {relation === "current-used" ? " · all its credits used" : ` · ${creditWord(buy.planLeft)} left`}
+        </p>
+      ) : relation === "upgrade" ? (
+        <p className="mt-2 text-[14px] text-muted">Adds its credits to what you have and runs 30 days from today.</p>
+      ) : null}
       <div className="mt-6 pt-1 md:mt-auto">
         <BuyButton offer={offer} buy={buy} />
       </div>
