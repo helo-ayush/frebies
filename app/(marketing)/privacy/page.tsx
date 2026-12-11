@@ -121,6 +121,54 @@ const sections: LegalSection[] = [
     ),
   },
   {
+    id: "google",
+    title: "Signing in with Google",
+    content: (
+      <>
+        <p>
+          You can sign in to frebies with your Google account. This is optional: the free tools need no account, and you can
+          also sign in with an email code.
+        </p>
+        <Bullets
+          items={[
+            <>
+              <strong>What we receive.</strong> Only your basic profile: your name, email address and profile picture (the
+              Google sign-in scopes <code>openid</code>, <code>email</code> and <code>profile</code>). We do not ask for, and
+              cannot see, your Gmail, Drive, contacts, calendar, photos or any other Google data, and we never see your Google
+              password.
+            </>,
+            <>
+              <strong>How we use it.</strong> To create and sign in to your frebies account, show your name and picture in
+              the account menu, keep your credits and purchases, show your recent results, and contact you about your account
+              or a payment. Your email address is also checked once so that each person gets the daily free credits only once.
+            </>,
+            <>
+              <strong>Where it is kept.</strong> Your Google profile is kept by Clerk, the sign-in service we use, which acts
+              for us. Our credit records store your account id and a keyed hash of your email address, not the email itself.
+            </>,
+            <>
+              <strong>Who we share it with.</strong> No one else, except Razorpay, which receives your email address to fill in
+              the payment form when you choose to buy credits. We never sell Google user data, use it for advertising, or use it
+              to train AI models.
+            </>,
+            <>
+              <strong>How to remove it.</strong> Ask us to delete your account (see <a href="#rights">Your rights</a>) and we
+              delete it with Clerk. You can also remove frebies&apos; access at any time in your Google account under
+              Security, &quot;Third-party apps and services&quot;.
+            </>,
+          ]}
+        />
+        <p>
+          frebies&apos; use and transfer of information received from Google APIs follows the{" "}
+          <a href="https://developers.google.com/terms/api-services-user-data-policy" rel="noopener noreferrer" target="_blank">
+            Google API Services User Data Policy
+          </a>
+          , including its Limited Use requirements.
+        </p>
+      </>
+    ),
+  },
+  {
     id: "collect",
     title: "What we collect",
     content: (
