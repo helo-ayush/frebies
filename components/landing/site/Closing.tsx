@@ -195,6 +195,33 @@ export function Footer() {
           </p>
         </div>
 
+        <section aria-label="About frebies" className="grid gap-8 border-t border-white/10 px-[clamp(20px,3vw,44px)] py-11 md:grid-cols-3">
+          <div>
+            <p className="fb-label !text-white/45">What frebies is</p>
+            <p className="mt-5 text-[15.5px] leading-[1.5] text-white/75">
+              An online toolbox for everyday files: edit, merge and split PDFs, convert, compress and resize images, and
+              trim or convert audio, free and in your browser. Paid AI tools add image upscaling, vocal removal, text to
+              speech, speech to text and video dubbing.
+            </p>
+          </div>
+          <div>
+            <p className="fb-label !text-white/45">Signing in with Google</p>
+            <p className="mt-5 text-[15.5px] leading-[1.5] text-white/75">
+              Free tools need no account. If you sign in with Google, frebies receives only your name, email address and
+              profile picture, to create your account, keep your credits and show your recent results. Nothing else from
+              your Google account is read or shared. See the <Link href="/privacy" className="underline hover:text-[var(--fb-coral)]">Privacy Policy</Link>.
+            </p>
+          </div>
+          <div>
+            <p className="fb-label !text-white/45">What it is not for</p>
+            <p className="mt-5 text-[15.5px] leading-[1.5] text-white/75">
+              frebies does not create images of people. Using any tool to make, edit or share sexual or intimate images
+              of a real person without their consent, or any sexual content involving minors, is forbidden and gets the
+              account closed. See the <Link href="/terms" className="underline hover:text-[var(--fb-coral)]">Terms of Service</Link>.
+            </p>
+          </div>
+        </section>
+
         <div className="grid border-t border-white/10 lg:grid-cols-[minmax(0,1fr)_300px]">
           <div className="grid grid-cols-2 gap-x-6 gap-y-10 px-[clamp(20px,3vw,44px)] py-11 md:grid-cols-4 xl:grid-cols-5">
             {categories.map((category) => (
