@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { MotionConfig } from "motion/react";
 import { buttonClasses } from "@/components/ui/Button";
 import { AuthBrand } from "./AuthBrand";
 import { useAuthSession } from "./AuthContext";
@@ -40,7 +41,7 @@ const TEXT_LINK =
  */
 export function AuthLegalNote({ action }: { action: string }) {
   return (
-    <p className="text-balance text-center text-[13px] leading-[1.55] text-muted">
+    <p className="text-balance text-center text-[12.5px] leading-[1.6] text-muted">
       By {action}, you agree to our{" "}
       <Link href="/terms" target="_blank" className={TEXT_LINK}>
         Terms of Service
@@ -54,32 +55,33 @@ export function AuthLegalNote({ action }: { action: string }) {
   );
 }
 
-/** "No account yet? Create one": the way to the other page, with the email and return page kept. */
+/** "No account yet? Create one": the way to the other page, with the email and return page kept. Closes the card. */
 export function AuthOtherPage({ question, label, href }: { question: string; label: string; href: string }) {
   return (
-    <p className="text-center text-[14px] text-muted">
+    <p className="text-center text-[14px] text-muted sm:-mx-8 sm:!-mb-8 sm:!mt-7 sm:rounded-b-2xl sm:border-t sm:border-line sm:bg-canvas sm:py-2">
       {question}{" "}
-      <Link href={href} className="inline-block py-2 font-medium text-ink underline-offset-4 hover:underline">
+      <Link href={href} className="inline-block py-2 font-semibold text-ink underline-offset-4 hover:underline">
         {label}
       </Link>
     </p>
   );
 }
 
-/** One centred column: the logo, the form (or who is signed in), and the way back to the tools. */
+/** The logo, a card with the form (or who is signed in), and the way back to the tools. On phones the card is the page. */
 export function AuthShell({ redirectUrl, children }: { redirectUrl: string; children: ReactNode }) {
   const { clerkEnabled, isLoaded, isSignedIn, user, signOut } = useAuthSession();
 
   return (
     <div className="flex min-h-dvh flex-col bg-canvas px-5 text-ink">
-      <main className="mx-auto flex w-full max-w-[380px] flex-1 flex-col justify-center py-8">
+      <main className="mx-auto flex w-full max-w-[420px] flex-1 flex-col justify-center py-8">
         <AuthBrand />
 
-        <div className="mt-5">
+        <div className="mt-5 sm:mt-6 sm:rounded-2xl sm:border sm:border-line sm:bg-panel sm:p-8 sm:shadow-[0_16px_40px_-28px_rgb(0_0_0/0.35)]">
+          <MotionConfig reducedMotion="user">
           {isLoaded && isSignedIn && user ? (
             <div>
               <AuthHeading title="You are in" />
-              <div className="mt-6 flex items-center gap-3.5 rounded-xl border border-line bg-panel p-4">
+              <div className="mt-6 flex items-center gap-3.5 rounded-xl border border-line bg-canvas p-3.5">
                 {user.imageUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
@@ -100,13 +102,14 @@ export function AuthShell({ redirectUrl, children }: { redirectUrl: string; chil
               <Link href={redirectUrl || "/dashboard"} className="fb-run mt-5">
                 <span className="fb-run-label">Continue</span>
               </Link>
-              <button type="button" onClick={() => signOut()} className={buttonClasses("secondary", "lg", "mt-2.5 w-full rounded-lg")}>
+              <button type="button" onClick={() => signOut()} className={buttonClasses("secondary", "lg", "mt-2 w-full rounded-lg")}>
                 Sign out
               </button>
             </div>
           ) : (
             children
           )}
+          </MotionConfig>
         </div>
 
         {!clerkEnabled ? (
@@ -132,8 +135,8 @@ export function AuthShell({ redirectUrl, children }: { redirectUrl: string; chil
 export function AuthHeading({ title, children }: { title: ReactNode; children?: ReactNode }) {
   return (
     <div className="text-center">
-      <h1 className="text-[24px] font-semibold leading-[1.25] tracking-[-0.02em]">{title}</h1>
-      {children ? <p className="mt-1.5 text-balance text-[15px] leading-[1.5] text-muted">{children}</p> : null}
+      <h1 className="text-[24px] font-semibold leading-[1.25] tracking-[-0.025em]">{title}</h1>
+      {children ? <p className="mt-1.5 text-balance text-[14.5px] leading-[1.5] text-muted">{children}</p> : null}
     </div>
   );
 }

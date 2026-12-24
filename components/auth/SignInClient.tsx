@@ -68,7 +68,7 @@ function SignInView({
     error?.code === "identifier_not_found";
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <AuthHeading title="Sign in">
         {step === "credentials"
           ? "With Google, or a code sent to your email."

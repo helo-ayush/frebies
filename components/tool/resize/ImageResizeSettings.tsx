@@ -55,6 +55,7 @@ const POPULAR_PRESETS = [
   { label: "Square post", detail: "1080 × 1080", width: 1080, height: 1080 },
   { label: "Portrait", detail: "1080 × 1350", width: 1080, height: 1350 },
   { label: "Story / Reel", detail: "1080 × 1920", width: 1080, height: 1920 },
+  { label: "HD", detail: "1280 × 720", width: 1280, height: 720 },
   { label: "Web banner", detail: "800 × 600", width: 800, height: 600 },
 ];
 
@@ -75,7 +76,7 @@ const BG_PRESETS: { id: Background; label: string; swatch: string }[] = [
   { id: "custom", label: "Custom", swatch: "bg-[conic-gradient(#f2552c,#f5c542,#3aa76d,#3a7bd5,#8a4fd3,#f2552c)]" },
 ];
 
-const SIZE_INPUT = "h-10 w-full pl-3 pr-9 text-[15px] font-medium tabular-nums";
+const SIZE_INPUT = "h-10 w-full pl-3 pr-9 text-[14px] font-medium tabular-nums";
 
 const RATIO_BOXES: Record<CropRatioId, [number, number]> = {
   free: [16, 16],
@@ -202,7 +203,7 @@ export function ImageResizeSettings({
               }))}
               onChange={(cropRatio) => onPatch({ cropRatio })}
             />
-            <RailHint>Drag the corners to resize, or inside the box to move it.</RailHint>
+            <RailHint>Drag a corner to resize, or inside to move.</RailHint>
           </Field>
         )}
 
@@ -214,7 +215,7 @@ export function ImageResizeSettings({
             >
               <div className="flex items-end gap-2">
                 <label className="min-w-0 flex-1">
-                  <span className="block text-[13px] text-muted">Width</span>
+                  <span className="block text-[13px] font-medium text-muted">Width</span>
                   <span className="relative mt-1.5 block">
                     <input
                       type="text"
@@ -236,11 +237,11 @@ export function ImageResizeSettings({
                   onClick={() => onPatch({ linked: !settings.linked })}
                   className="!h-10 !w-10"
                 >
-                  {settings.linked ? <Link2 size={17} aria-hidden /> : <Unlink2 size={17} aria-hidden />}
+                  {settings.linked ? <Link2 size={17} strokeWidth={1.9} aria-hidden /> : <Unlink2 size={17} strokeWidth={1.9} aria-hidden />}
                 </ToolIcon>
 
                 <label className="min-w-0 flex-1">
-                  <span className="block text-[13px] text-muted">Height</span>
+                  <span className="block text-[13px] font-medium text-muted">Height</span>
                   <span className="relative mt-1.5 block">
                     <input
                       type="text"
@@ -265,7 +266,7 @@ export function ImageResizeSettings({
                   type="button"
                   onClick={() => setShowAllPresets(!showAllPresets)}
                   aria-expanded={showAllPresets}
-                  className="text-[13px] font-medium text-muted transition-colors hover:text-ink"
+                  className="-my-1 rounded-sm py-1 text-[13px] font-medium text-muted transition-colors hover:text-ink"
                 >
                   {showAllPresets ? "Show fewer" : "Show all"}
                 </button>
@@ -364,7 +365,7 @@ export function ImageResizeSettings({
           <div className="space-y-3">
             <RailSwitch
               label="Never upscale"
-              description="Stops at the original size, so the result never gets blurry."
+              description="Stops at the original size, so it stays sharp."
               checked={settings.neverUpscale}
               onChange={(checked) => onPatch({ neverUpscale: checked })}
             />
@@ -387,16 +388,22 @@ export function ImageResizeSettings({
           defaultOpen
           aside={
             hasTransforms
-              ? `${settings.rotation}°${settings.flipX ? " · H" : ""}${settings.flipY ? " · V" : ""}`
+              ? [
+                  settings.rotation ? `${settings.rotation}°` : null,
+                  settings.flipX ? "Flip H" : null,
+                  settings.flipY ? "Flip V" : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
               : undefined
           }
         >
           <div className="grid grid-cols-4 gap-1.5">
             <TurnKey label="Rotate 90° counter-clockwise" caption="−90°" onClick={() => rotate(-90)}>
-              <RotateCcw size={17} aria-hidden />
+              <RotateCcw size={17} strokeWidth={1.9} aria-hidden />
             </TurnKey>
             <TurnKey label="Rotate 90° clockwise" caption="+90°" onClick={() => rotate(90)}>
-              <RotateCw size={17} aria-hidden />
+              <RotateCw size={17} strokeWidth={1.9} aria-hidden />
             </TurnKey>
             <TurnKey
               label="Flip horizontally"
@@ -404,7 +411,7 @@ export function ImageResizeSettings({
               pressed={settings.flipX}
               onClick={() => onPatch({ flipX: !settings.flipX })}
             >
-              <FlipHorizontal2 size={17} aria-hidden />
+              <FlipHorizontal2 size={17} strokeWidth={1.9} aria-hidden />
             </TurnKey>
             <TurnKey
               label="Flip vertically"
@@ -412,7 +419,7 @@ export function ImageResizeSettings({
               pressed={settings.flipY}
               onClick={() => onPatch({ flipY: !settings.flipY })}
             >
-              <FlipVertical2 size={17} aria-hidden />
+              <FlipVertical2 size={17} strokeWidth={1.9} aria-hidden />
             </TurnKey>
           </div>
         </RailSection>
@@ -512,8 +519,8 @@ function TurnKey({
       title={label}
       className={`flex h-[58px] flex-col items-center justify-center gap-1.5 rounded-md border text-[12.5px] font-medium transition-colors ${
         pressed
-          ? "border-ink bg-raised shadow-[inset_0_0_0_1px_rgb(var(--c-ink))]"
-          : "border-line-strong bg-raised hover:bg-hover"
+          ? "border-ink bg-hover text-ink"
+          : "border-line-strong bg-raised text-muted hover:border-faint/70 hover:text-ink active:bg-hover"
       }`}
     >
       {children}

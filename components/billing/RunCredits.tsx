@@ -264,7 +264,7 @@ export function CreditShortNotice({
 }) {
   const credits = useCredits();
   const now = useMinute();
-  const box = `rounded-lg bg-hover px-3.5 py-2.5 text-[13px] leading-[1.45] text-muted ${className}`;
+  const box = `rounded-lg border border-line bg-hover py-2.5 pl-3.5 pr-2.5 text-[13px] leading-[1.45] text-muted ${className}`;
 
   if (credits.frozen) {
     return (
@@ -279,28 +279,31 @@ export function CreditShortNotice({
     );
   }
 
-  const total = credits.balance?.total ?? 0;
+  // What the run costs and what they have stand on the line above; this says how far apart the two are.
+  const more = Math.max(1, Math.ceil(cost - (credits.balance?.total ?? 0)));
   const paymentsOff = credits.paymentsMode === "off";
   const held = heldLine(credits.balance?.held);
   return (
     <div role="status" className={box}>
-      <p>
-        <span className="font-semibold text-ink">Not enough credits.</span> This run needs {estimate ? "about " : ""}
-        <span className="fb-num">{cost}</span> and you have <span className="fb-num">{total}</span>.{" "}
-        <Link href="/pricing" className={TEXT_LINK}>
-          {paymentsOff ? "See credit options" : "Get credits"}
+      <div className="flex items-center justify-between gap-3">
+        <p className="min-w-0 text-[13.5px] font-semibold text-ink">
+          You need {estimate ? "about " : ""}
+          <span className="fb-num">{more.toLocaleString("en-IN")}</span> more {more === 1 ? "credit" : "credits"}
+        </p>
+        <Link href="/pricing" className={buttonClasses("secondary", "sm", "shrink-0 max-lg:!h-10")}>
+          {paymentsOff ? "See options" : "Get credits"}
         </Link>
-      </p>
+      </div>
       {cheaper ? (
-        <p className="mt-1">
+        <p className="mt-1.5">
           <button type="button" onClick={cheaper.onSwitch} className={TEXT_LINK}>
             {cheaper.label}: switch
           </button>
         </p>
       ) : null}
-      {held ? <p className="mt-0.5">{held}</p> : null}
+      {held ? <p className="mt-1.5 pr-1">{held}</p> : null}
       {paymentsOff ? (
-        <p className="mt-0.5">{getsDaily(credits.daily) ? `${refillLine(credits.dailyResetsAt, now)}.` : dailyNote(credits.daily)}</p>
+        <p className="mt-1.5 pr-1">{getsDaily(credits.daily) ? `${refillLine(credits.dailyResetsAt, now)}.` : dailyNote(credits.daily)}</p>
       ) : null}
     </div>
   );

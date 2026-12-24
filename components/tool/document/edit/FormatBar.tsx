@@ -41,12 +41,12 @@ function PageBar({ store, onAddFiles }: { store: EditorStore; onAddFiles: (at: n
     <>
       {/* On phones the keys over each page already do this. */}
       <span className={`flex shrink-0 items-center gap-0.5 ${many ? "" : "max-sm:hidden"}`}>
-        <span className="fb-num shrink-0 whitespace-nowrap px-2 text-[13px]">
+        <span className="fb-num shrink-0 whitespace-nowrap px-2.5 text-[13px] font-medium">
           {many ? (
             <>{ids.length} pages picked</>
           ) : (
             <>
-              Page {at + 1} <span className="text-faint">of {pages.length}</span>
+              Page {at + 1} <span className="font-normal text-faint">of {pages.length}</span>
             </>
           )}
         </span>
@@ -85,7 +85,7 @@ function PageBar({ store, onAddFiles }: { store: EditorStore; onAddFiles: (at: n
       <Rule />
       <BarText label="Blank page" icon={<Plus {...ICON} />} sound="page" onClick={() => store.addBlank(at + 1)} />
       <BarText label="Add a file" icon={<FilePlus2 {...ICON} />} onClick={() => onAddFiles(at + 1)} />
-      <span className="ml-auto hidden shrink-0 whitespace-nowrap pl-4 pr-3 text-[13px] text-faint min-[1240px]:block">
+      <span className="ml-auto hidden shrink-0 whitespace-nowrap pl-4 pr-4 text-[12.5px] text-faint min-[1240px]:block">
         Click to pick, double-click to type
       </span>
     </>
@@ -257,7 +257,7 @@ export function FormatBar({
   return (
     <div
       data-slot="format-bar"
-      className="flex min-h-[48px] shrink-0 items-center gap-0.5 overflow-x-auto border-y border-line bg-panel pl-1.5 [scrollbar-width:none] sm:pl-2 [&::-webkit-scrollbar]:hidden"
+      className="flex min-h-[48px] shrink-0 items-center gap-0.5 overflow-x-auto border-y border-line bg-panel pl-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       {bar}
     </div>

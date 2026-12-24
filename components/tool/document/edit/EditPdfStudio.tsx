@@ -394,15 +394,27 @@ export function EditPdfStudio() {
           ) : null}
           {opening ? (
             <div role="status" className="grid min-h-[420px] flex-1 place-items-center">
-              <p className="flex items-center gap-2.5 text-[15px] text-muted">
-                <Loader2 size={18} className="animate-spin" aria-hidden />
-                Opening your file…
-              </p>
+              <div className="grid justify-items-center gap-5">
+                {/* A sheet that is on its way. */}
+                <span
+                  aria-hidden
+                  className="fb-ed-paper grid h-[132px] w-[94px] animate-pulse content-start gap-2 rounded-[4px] bg-white px-3 pt-4 shadow-[0_0_0_1px_rgb(0_0_0/0.07),0_10px_24px_-10px_rgb(0_0_0/0.3)] motion-reduce:animate-none"
+                >
+                  <span className="mb-1 h-[7px] w-3/5 rounded-full bg-line-strong" />
+                  {["w-full", "w-11/12", "w-full", "w-4/5", "w-full", "w-2/3"].map((width, i) => (
+                    <span key={i} className={`h-[5px] rounded-full bg-line ${width}`} />
+                  ))}
+                </span>
+                <p className="flex items-center gap-2 text-[14px] text-muted">
+                  <Loader2 size={16} className="animate-spin" aria-hidden />
+                  Opening your file…
+                </p>
+              </div>
             </div>
           ) : (
             <Dropzone
               title="Drop a file to edit it"
-              description="PDF, Word, PowerPoint, Excel, pictures and more. Change any text, draw, sign, fill in, and save it as what you need."
+              description="Change any text, draw, sign and fill in, then save it as the kind of file you need."
               buttonLabel="Choose a file"
               limits="PDF, DOCX, DOC, ODT, RTF, PPTX, XLSX, TXT, HTML, pictures · no file size limit"
               note="Edited in your browser. Nothing is uploaded."
@@ -431,11 +443,11 @@ export function EditPdfStudio() {
                   onClick={() => setDialog("new")}
                   className={QUIET}
                 >
-                  <FilePlus size={16} aria-hidden />
+                  <FilePlus size={16} strokeWidth={1.9} className="text-muted" aria-hidden />
                   Start a new document
                 </button>
                 {draft ? (
-                  <span className="inline-flex h-10 max-w-full items-center rounded-md border border-line-strong bg-raised pr-0.5 text-[14px]">
+                  <span className="inline-flex h-9 max-w-full items-center rounded-md border border-line-strong bg-raised pr-0.5 text-[13.5px] [@media(pointer:coarse)]:h-10">
                     <button
                       type="button"
                       data-slot="draft-open"
@@ -446,7 +458,7 @@ export function EditPdfStudio() {
                       }
                       className="inline-flex h-full min-w-0 items-center gap-2 rounded-md px-3 font-medium transition-colors hover:bg-hover"
                     >
-                      <History size={16} aria-hidden />
+                      <History size={16} strokeWidth={1.9} className="shrink-0 text-muted" aria-hidden />
                       <span className="max-w-[220px] truncate">Go on with {draft.name}</span>
                       <span className="fb-num shrink-0 text-[12.5px] font-normal text-muted max-sm:hidden">
                         {new Date(draft.time).toLocaleString(undefined, {
@@ -466,7 +478,7 @@ export function EditPdfStudio() {
                         setDraft(null);
                         void forgetDraft().catch(() => undefined);
                       }}
-                      className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-danger-soft hover:text-danger"
+                      className="grid h-8 w-8 shrink-0 place-items-center rounded-[7px] text-faint transition-colors hover:bg-danger-soft hover:text-danger"
                     >
                       <Trash2 size={15} aria-hidden />
                     </button>
@@ -630,14 +642,14 @@ function LeaveDialog({
       ref={ref}
       aria-label="Leave the editor"
       onClose={onStay}
-      className="m-auto w-[min(420px,calc(100vw-24px))] rounded-2xl border border-line bg-panel p-0 text-ink shadow-pop"
+      className="m-auto w-[min(420px,calc(100vw-24px))] rounded-2xl bg-panel p-0 text-ink shadow-pop"
     >
-      <div className="p-5">
-        <p className="text-[17px] font-semibold">Leave without saving?</p>
-        <p className="mt-2 text-[14.5px] leading-normal text-muted">
+      <div className="p-6">
+        <p className="text-[16px] font-semibold tracking-[-0.015em]">Leave without saving?</p>
+        <p className="mt-1.5 text-[13.5px] leading-normal text-muted">
           Your changes are kept in this browser, so you can go on with them when you come back.
         </p>
-        <div className="mt-5 flex justify-end gap-2">
+        <div className="mt-6 flex justify-end gap-2">
           <button
             type="button"
             data-slot="file-close"

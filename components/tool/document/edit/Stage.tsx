@@ -43,7 +43,7 @@ function carried(event: DragEvent): "file" | "image" | "both" | null {
   return "both";
 }
 
-const ICON = { size: 15, strokeWidth: 1.8, "aria-hidden": true } as const;
+const ICON = { size: 16, strokeWidth: 1.9, "aria-hidden": true } as const;
 const SMALL = "[@media(pointer:fine)]:!h-8 [@media(pointer:fine)]:!min-w-8";
 
 /** The pages, one under the other, with room to add more between them. */
@@ -279,7 +279,7 @@ export function Stage({
       </div>
 
       {drop ? (
-        <p className="fb-ed-say pointer-events-none absolute left-1/2 top-3 z-[7] -translate-x-1/2 whitespace-nowrap px-3.5 py-2 text-[13.5px] font-medium">
+        <p className="fb-ed-say pointer-events-none absolute left-1/2 top-3 z-[7] -translate-x-1/2 whitespace-nowrap px-3.5 py-2 text-[13px] font-medium">
           {drop.kind === "file"
             ? slot === pages.length
               ? "Add its pages at the end"
@@ -295,7 +295,7 @@ export function Stage({
       {note ? (
         <p
           role="status"
-          className="fb-ed-say pointer-events-none absolute bottom-16 left-1/2 z-[6] w-max max-w-[min(92%,520px)] -translate-x-1/2 px-3.5 py-2 text-[13.5px] leading-snug"
+          className="fb-ed-say pointer-events-none absolute bottom-[68px] left-1/2 z-[6] w-max max-w-[min(92%,520px)] -translate-x-1/2 px-3.5 py-2 text-[13px] leading-snug"
         >
           {note.text}
         </p>
@@ -304,7 +304,7 @@ export function Stage({
       {busy && !busy.label.startsWith("Saving") ? (
         <p
           role="status"
-          className="fb-ed-say absolute left-1/2 top-3 z-[6] -translate-x-1/2 whitespace-nowrap px-3.5 py-2 text-[13.5px]"
+          className="fb-ed-say absolute left-1/2 top-3 z-[6] -translate-x-1/2 whitespace-nowrap px-3.5 py-2 text-[13px]"
         >
           <Loader2 size={15} className="animate-spin" aria-hidden />
           {busy.label}
@@ -317,7 +317,7 @@ export function Stage({
       <div
         role="group"
         aria-label="Zoom"
-        className={`right-3 ${FLOAT}`}
+        className={`right-4 max-sm:right-3 ${FLOAT}`}
       >
         <button
           type="button"
@@ -328,7 +328,7 @@ export function Stage({
           onClick={() => store.undo()}
           className={NAV_KEY}
         >
-          <Undo2 size={15} aria-hidden />
+          <Undo2 size={16} strokeWidth={1.9} aria-hidden />
         </button>
         <button
           type="button"
@@ -339,23 +339,23 @@ export function Stage({
           onClick={() => store.redo()}
           className={NAV_KEY}
         >
-          <Redo2 size={15} aria-hidden />
+          <Redo2 size={16} strokeWidth={1.9} aria-hidden />
         </button>
-        <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-line" />
+        <span aria-hidden className="mx-1.5 h-4 w-px shrink-0 bg-line-strong/70" />
         <button type="button" aria-label="Zoom out" onClick={() => zoomTo(zoom / 1.2)} className={NAV_KEY}>
-          <Minus size={14} aria-hidden />
+          <Minus size={16} strokeWidth={1.9} aria-hidden />
         </button>
         <button
           type="button"
           onClick={() => zoomTo(PT_TO_PX)}
           title="Show actual size"
           aria-label={`Zoom ${percent}%. Show actual size`}
-          className={`fb-num h-8 min-w-[50px] rounded-md px-1.5 text-[13px] font-medium transition-colors hover:bg-hover ${narrow ? "hidden" : ""}`}
+          className={`fb-num h-8 min-w-[50px] rounded-full px-1.5 text-[13px] font-medium transition-colors hover:bg-hover ${narrow ? "hidden" : ""}`}
         >
           {percent}%
         </button>
         <button type="button" aria-label="Zoom in" onClick={() => zoomTo(zoom * 1.2)} className={NAV_KEY}>
-          <Plus size={14} aria-hidden />
+          <Plus size={16} strokeWidth={1.9} aria-hidden />
         </button>
         {(["width", "page"] as const).map((option) => (
           <button
@@ -364,7 +364,7 @@ export function Stage({
             aria-pressed={fit === option}
             onClick={() => store.setView({ fit: option })}
             title={option === "width" ? "Fit the width" : "Fit the whole page"}
-            className={`h-8 whitespace-nowrap rounded-md px-2.5 text-[13px] font-medium transition-colors [@media(pointer:coarse)]:h-9 ${fit === option ? "fb-ed-on" : "text-muted hover:bg-hover hover:text-ink"} ${
+            className={`h-8 whitespace-nowrap rounded-full px-3 text-[13px] font-medium transition-colors [@media(pointer:coarse)]:h-9 ${fit === option ? "fb-ed-on" : "text-muted hover:bg-hover hover:text-ink"} ${
               narrow && option === "page" ? "hidden" : ""
             }`}
           >
@@ -377,9 +377,9 @@ export function Stage({
 }
 
 /** The two small bars that float over the pages. */
-const FLOAT = "absolute bottom-3 z-[3] flex items-center gap-0.5 rounded-lg bg-raised p-1 shadow-pop";
+const FLOAT = "absolute bottom-4 z-[3] flex items-center gap-0.5 rounded-full bg-raised p-1 shadow-pop max-sm:bottom-3";
 const NAV_KEY =
-  "grid h-8 w-8 place-items-center rounded-md transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-35 [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9";
+  "grid h-8 w-8 place-items-center rounded-full text-muted transition-colors hover:bg-hover hover:text-ink disabled:pointer-events-none disabled:opacity-35 [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9";
 
 function PageNav({ store }: { store: EditorStore }) {
   const pages = useEditor(store, (s) => s.doc.pages);
@@ -394,7 +394,7 @@ function PageNav({ store }: { store: EditorStore }) {
     if (page) store.show(page.id);
   };
   return (
-    <div className={`left-3 ${FLOAT}`}>
+    <div className={`left-4 max-sm:left-3 ${FLOAT}`}>
       <button
         type="button"
         aria-label="Previous page"
@@ -404,7 +404,7 @@ function PageNav({ store }: { store: EditorStore }) {
       >
         <ChevronLeft size={16} aria-hidden />
       </button>
-      <label className="fb-num flex h-8 items-center rounded-md pr-1.5 text-[13px] focus-within:bg-hover hover:bg-hover">
+      <label className="fb-num flex h-8 items-center rounded-full pr-2.5 text-[13px] focus-within:bg-hover hover:bg-hover">
         <span className="sr-only">Page</span>
         <input
           inputMode="numeric"
@@ -572,7 +572,7 @@ function Gap({
               type="button"
               aria-expanded={open}
               onClick={toggle}
-              className={`flex h-8 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors max-lg:h-10 ${open ? "bg-active text-ink" : "text-faint hover:bg-active hover:text-ink"} ${lit ? "opacity-0" : ""}`}
+              className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium transition-colors max-lg:h-10 ${open ? "bg-active text-ink" : "text-faint hover:bg-active hover:text-ink"} ${lit ? "opacity-0" : ""}`}
             >
               <Plus size={14} aria-hidden />
               Add a page here
@@ -674,8 +674,8 @@ function End({
       style={{ width }}
     >
       <div>
-        <p className="text-[15px] font-semibold">{lit ? "Let go" : "Add more pages"}</p>
-        <p className="mt-1 text-[13.5px] text-muted">Drop a document or pictures here.</p>
+        <p className="text-[14px] font-semibold leading-5">{lit ? "Let go" : "Add more pages"}</p>
+        <p className="mt-0.5 text-[13px] text-muted">Drop a document or pictures here.</p>
       </div>
       <div className="flex flex-wrap gap-2">
         <button

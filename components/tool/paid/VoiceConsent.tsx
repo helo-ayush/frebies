@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useId } from "react";
+import { Check } from "lucide-react";
 import { TEXT_LINK } from "@/components/billing/styles";
 
 /**
@@ -22,14 +23,22 @@ export function VoiceConsent({
   const id = useId();
   return (
     <div data-slot="voice-consent" className={`flex items-start gap-2.5 text-[13px] leading-[1.45] text-muted ${className}`}>
-      <input
-        id={id}
-        type="checkbox"
-        required
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-        className="mt-[2px] h-4 w-4 shrink-0 cursor-pointer accent-ink"
-      />
+      <span className="relative mt-px grid h-[18px] w-[18px] shrink-0 place-items-center">
+        <input
+          id={id}
+          type="checkbox"
+          required
+          checked={checked}
+          onChange={(event) => onChange(event.target.checked)}
+          className="peer absolute inset-0 cursor-pointer appearance-none rounded-[5px] border border-faint bg-raised transition-colors duration-150 checked:border-ink checked:bg-ink hover:border-ink"
+        />
+        <Check
+          size={13}
+          strokeWidth={3}
+          aria-hidden
+          className="pointer-events-none relative text-on-ink opacity-0 transition-opacity duration-150 peer-checked:opacity-100"
+        />
+      </span>
       <span>
         <label htmlFor={id} className="cursor-pointer text-ink">
           This is my voice, or everyone whose voice is copied agreed to it.

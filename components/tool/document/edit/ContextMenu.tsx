@@ -32,7 +32,7 @@ import { pageOf, uid, type EditObject, type LinkObject, type NoteObject } from "
 import { useEditor, type EditorStore } from "./store";
 import { MenuRow } from "./ui";
 
-const ICON = { size: 16, strokeWidth: 1.7, "aria-hidden": true } as const;
+const ICON = { size: 16, strokeWidth: 1.9, "aria-hidden": true } as const;
 
 /** What can be done right here, under the pointer. */
 export function ContextMenu({
@@ -99,7 +99,7 @@ export function ContextMenu({
   const row = (label: string, icon: ReactNode, work: () => void, hint?: string) =>
     rows.push(<MenuRow key={label} label={label} icon={icon} hint={hint} onClick={go(work)} />);
   const line = () => {
-    if (rows.length > 0) rows.push(<div key={`line-${rows.length}`} className="mx-4 my-1.5 border-t border-line" />);
+    if (rows.length > 0) rows.push(<div key={`line-${rows.length}`} className="my-1.5 border-t border-line" />);
   };
   if (store.canUndo) row("Undo", <Undo2 {...ICON} />, () => store.undo(), "Ctrl Z");
   if (store.canRedo) row("Redo", <Redo2 {...ICON} />, () => store.redo(), "Ctrl Y");
@@ -207,7 +207,7 @@ export function ContextMenu({
       role="menu"
       data-editor-panel
       onContextMenu={(event) => event.preventDefault()}
-      className="fixed z-[120] max-h-[calc(100dvh-16px)] w-[244px] overflow-y-auto rounded-xl border border-line bg-raised text-ink shadow-pop fb-ed-pop [@media(pointer:fine)]:[&_button]:min-h-[31px] [@media(pointer:fine)]:[&_button]:py-1"
+      className="fixed z-[120] max-h-[calc(100dvh-16px)] w-[244px] overflow-y-auto rounded-xl bg-raised text-ink shadow-pop fb-ed-pop [@media(pointer:fine)]:[&_button]:min-h-[31px] [@media(pointer:fine)]:[&_button]:py-1"
       style={{ left: place?.left ?? -9999, top: place?.top ?? 0 }}
     >
       {rows}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Download, Image as ImageIcon, ImagePlus, Minimize2, Square } from "lucide-react";
+import { Download, ImagePlus, Minimize2, Square } from "lucide-react";
 import {
   ActionRow,
   FileRow,
@@ -14,11 +14,12 @@ import {
   StudioStage,
   ToolIcon,
 } from "@/components/tool/kit";
-import { Filmstrip } from "@/components/tool/viewer/Filmstrip";
+import { FileThumb, Filmstrip } from "@/components/tool/viewer/Filmstrip";
 import { ImageViewer, ViewTabs, type ViewMode } from "@/components/tool/viewer/ImageViewer";
 import { StudioDropzone } from "@/components/tool/studio/StudioDropzone";
 import { stripSource, useImageQueue } from "@/components/tool/studio/useImageQueue";
 import type { StudioImage } from "@/components/tool/studio/types";
+import { SizeMeter } from "./SizeMeter";
 import {
   ImageCompressSettings,
   DEFAULT_COMPRESS_SETTINGS,
@@ -501,7 +502,6 @@ export function CompressorStudio() {
   const totalOutputBytes = items.reduce((sum, item) => {
     return sum + (currentResult(item.id)?.bytes ?? item.file.size);
   }, 0);
-  const totalSavings = totalInputBytes > 0 ? reductionPercent(totalInputBytes, totalOutputBytes) : 0;
 
   const count = items.length;
   const isBatch = count > 1;
@@ -514,9 +514,6 @@ export function CompressorStudio() {
     (isBatch ? doneCount > 0 : Boolean(activeResult));
   /** A batch run is in flight (as opposed to a ZIP being packed for download). */
   const compressing = busy && progress !== null;
-  const activeSavings = shownResult
-    ? reductionPercent(shownResult.originalBytes, shownResult.bytes)
-    : 0;
   const resized = Boolean(
     shownResult &&
       dimensions &&
@@ -542,7 +539,7 @@ export function CompressorStudio() {
     <>
       {/* A batch has its own add key at the end of the strip. */}
       {isBatch ? null : (
-        <SecondaryAction onClick={() => openPicker()} icon={<ImagePlus size={13} aria-hidden />}>
+        <SecondaryAction onClick={() => openPicker()} icon={<ImagePlus size={16} strokeWidth={1.9} aria-hidden />}>
           Add images
         </SecondaryAction>
       )}
@@ -582,18 +579,24 @@ export function CompressorStudio() {
           label={
             isBatch || !activeResult
               ? `Download ${doneCount} images (ZIP)`
-              : `Download ${FORMAT_LABEL[activeResult.format]} · ${formatBytes(activeResult.bytes)}`
+              : `Download ${FORMAT_LABEL[activeResult.format]}`
           }
           busyLabel="Preparing ZIP…"
           icon={<Download size={16} aria-hidden />}
           busy={busy}
           onClick={isBatch ? handleDownloadZip : handleCompressAll}
           hint={
-            isBatch || !activeResult
-              ? `${failedCount ? `${failedCount} could not be done · ` : ""}${totalSavings > 0 ? `${totalSavings}% smaller · ` : ""}${formatBytes(totalInputBytes)} → ${formatBytes(totalOutputBytes)}`
-              : activeResult.keptOriginal
-                ? "Already as small as it gets, so this is the original"
-                : `${activeSavings > 0 ? `${activeSavings}% smaller · ` : ""}was ${formatBytes(activeResult.originalBytes)}`
+            isBatch || !activeResult ? (
+              <SizeMeter
+                before={totalInputBytes}
+                after={totalOutputBytes}
+                note={failedCount ? `${failedCount} could not be done` : undefined}
+              />
+            ) : activeResult.keptOriginal ? (
+              "Already as small as it gets, so this is the original"
+            ) : (
+              <SizeMeter before={activeResult.originalBytes} after={activeResult.bytes} />
+            )
           }
         />
         {fileActions}
@@ -658,7 +661,7 @@ export function CompressorStudio() {
             <FileRow
               flush
               className="border-b border-line"
-              icon={<ImageIcon size={17} aria-hidden />}
+              icon={<FileThumb src={stripSource(activeItem)} />}
               name={activeItem.file.name}
               meta={
                 <>
@@ -709,6 +712,7 @@ export function CompressorStudio() {
               onModeChange={setViewMode}
               busy={previewBusy || compressing}
               busyLabel={compressing && progress ? `${progress.current} of ${progress.total}` : "Compressing"}
+              progress={compressing && progress && progress.total > 1 ? (progress.current - 0.5) / progress.total : undefined}
               dragging={dragging}
               dropLabel="Drop to add"
             />
@@ -731,7 +735,9 @@ export function CompressorStudio() {
                     src: stripSource(item),
                     done: Boolean(made),
                     badge: made
-                      ? `−${Math.max(0, reductionPercent(made.originalBytes, made.bytes))}%`
+                      ? reductionPercent(made.originalBytes, made.bytes) > 0
+                        ? `−${reductionPercent(made.originalBytes, made.bytes)}%`
+                        : "Same size"
                       : failure
                         ? "Not done"
                         : sourceFormat(item.file),
@@ -741,7 +747,7 @@ export function CompressorStudio() {
               />
             ) : null}
 
-            <div className="flex shrink-0 gap-2 border-t border-line bg-panel p-3 lg:hidden [&>*]:flex-1">{fileButtons}</div>
+            <div className="app-desk-edge flex shrink-0 gap-2 px-3 pb-3 lg:hidden [&>*]:flex-1">{fileButtons}</div>
           </div>
         )}
 

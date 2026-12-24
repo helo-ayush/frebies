@@ -99,7 +99,7 @@ function Sizes({ store, object, keep }: { store: EditorStore; object: EditObject
         value={Math.round(object.w * 10) / 10}
         min={1}
         max={5000}
-        width={50}
+        width={56}
         onChange={(w) =>
           store.patch<EditObject>(
             object.id,
@@ -114,7 +114,7 @@ function Sizes({ store, object, keep }: { store: EditorStore; object: EditObject
         value={Math.round(object.h * 10) / 10}
         min={1}
         max={5000}
-        width={50}
+        width={56}
         onChange={(h) =>
           store.patch<EditObject>(
             object.id,
@@ -264,6 +264,7 @@ export function ImageBar({
       <Rule />
       <Drop
         label="Light and colour"
+        head="Light and colour"
         icon={<SunMedium {...ICON} />}
         text="Light"
         width={236}
@@ -305,6 +306,7 @@ export function ImageBar({
       </Drop>
       <Drop
         label="Frame and corners"
+        head="Frame and corners"
         icon={<Frame {...ICON} />}
         text="Frame"
         width={236}
@@ -312,8 +314,8 @@ export function ImageBar({
       >
         {() => (
           <div>
-            <span className="flex items-center gap-2 px-3 py-2 text-[13px]">
-              <span className="flex-1">Frame</span>
+            <span className="flex items-center gap-2 py-0.5 pl-4 pr-2.5 text-[13px]">
+              <span className="flex-1">Colour</span>
               <ColorPick
                 label="Frame colour"
                 value={first.stroke ?? null}

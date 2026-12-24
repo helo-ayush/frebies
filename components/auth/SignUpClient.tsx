@@ -87,7 +87,7 @@ function SignUpView({
     error?.code === "identifier_already_exists";
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <AuthHeading title="Create an account">
         {step === "verify_email"
           ? "Type the code from your email. It opens your account on the last digit."

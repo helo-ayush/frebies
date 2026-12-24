@@ -63,8 +63,11 @@ export function PdfControls({
   return (
     <div className="space-y-7">
       <Field label="Paper size" hint={size.detail}>
+        {/* Five sizes: three keys, then two wider ones, so the last row is full. */}
         <RailPick
           label="Paper size"
+          columns={6}
+          className="[&>*]:col-span-2 [&>:nth-child(n+4)]:col-span-3"
           value={settings.pageSize}
           options={PAGE_SIZES.map((option) => ({ value: option.id, label: option.label, title: option.detail }))}
           onChange={(pageSize) => onPatch({ pageSize })}
@@ -80,7 +83,7 @@ export function PdfControls({
             onChange={(orientation) => onPatch({ orientation })}
           />
           {settings.orientation === "auto" ? (
-            <RailHint>Wide images get a landscape page, tall ones a portrait page.</RailHint>
+            <RailHint>Each page turns to match its image.</RailHint>
           ) : null}
         </Field>
       )}
@@ -109,8 +112,8 @@ export function PdfControls({
           />
           <RailHint>
             {settings.fit === "cover"
-              ? "Fills the page and crops whatever hangs over the edge."
-              : "Shows the whole image, with paper left around it."}
+              ? "Fills the page and trims the edges."
+              : "Shows the whole image."}
           </RailHint>
         </Field>
       )}
@@ -148,7 +151,7 @@ export function PdfControls({
             <div>
               <RailSwitch
                 label="Page numbers"
-                description={`Prints “1 / ${pageCount || 1}” at the bottom of every page.`}
+                description={`“1 / ${pageCount || 1}” at the foot of each page.`}
                 checked={settings.pageNumbers}
                 onChange={(checked) => onPatch({ pageNumbers: checked })}
               />
@@ -190,7 +193,7 @@ export function PdfControls({
 
             <RailSwitch
               label="Black & white scan"
-              description="Turns photos of contracts, receipts and notes into clean grayscale pages."
+              description="Clean grayscale pages from photos of paper."
               checked={settings.grayscale}
               onChange={(checked) => onPatch({ grayscale: checked })}
             />

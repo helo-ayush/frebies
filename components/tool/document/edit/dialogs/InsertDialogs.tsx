@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { Barcode, QrCode } from "lucide-react";
 import type { Cmd } from "../engine/shapes";
 import { rectPath, toSvg } from "../engine/shapes";
 import { loadFaces } from "../engine/fonts";
@@ -64,7 +65,7 @@ export function SymbolsDialog({
           key={sign}
           type="button"
           onClick={() => put(sign)}
-          className="grid h-10 place-items-center rounded-md text-[19px] transition-colors hover:bg-active"
+          className="grid h-10 place-items-center rounded-md text-[18px] transition-colors hover:bg-hover"
           style={{ fontFamily: '"fb-arimo", "fb-symbols", system-ui, sans-serif' }}
         >
           {sign}
@@ -239,7 +240,7 @@ export function CodeDialog({
       onClose={onClose}
       width={520}
       foot={
-        <button type="button" disabled={!good} onClick={put} className="fb-btn ml-auto !flex w-fit min-w-[180px] max-sm:w-full">
+        <button type="button" disabled={!good} onClick={put} className="fb-btn ml-auto !flex w-fit max-sm:w-full">
           Put it on the page
         </button>
       }
@@ -280,12 +281,12 @@ export function CodeDialog({
         {made && "problem" in made ? <p className="mt-2 text-[13.5px] text-danger">{made.problem}</p> : null}
       </Part>
       <Part className="flex flex-wrap items-center gap-4">
-        <span className="flex items-center gap-2 text-[13.5px]">
+        <span className="flex items-center gap-2.5 text-[13px] text-muted">
           Colour
           <ColorPick label="Colour of the code" value={color} onChange={setColor} />
         </span>
         {kind === "qr" ? (
-          <label className="flex items-center gap-2 text-[13.5px]">
+          <label className="flex items-center gap-2.5 text-[13px] text-muted">
             Still reads when damaged
             <select
               value={level}
@@ -300,7 +301,7 @@ export function CodeDialog({
           </label>
         ) : null}
       </Part>
-      <div className="mx-5 mb-5 grid h-[210px] place-items-center rounded-lg bg-hover">
+      <div className="mx-6 mb-6 grid h-[210px] place-items-center rounded-xl bg-hover">
         {good ? (
           <span className="fb-ed-paper block rounded-md bg-white p-4">
             <svg
@@ -316,7 +317,10 @@ export function CodeDialog({
             {good.text ? <span className="fb-num mt-1 block text-center text-[12px]">{good.text}</span> : null}
           </span>
         ) : (
-          <span className="text-[14px] text-faint">It shows up here</span>
+          <span className="grid place-items-center gap-2.5 text-[13px] text-faint">
+            {kind === "qr" ? <QrCode size={26} strokeWidth={1.5} aria-hidden /> : <Barcode size={26} strokeWidth={1.5} aria-hidden />}
+            The code shows up here
+          </span>
         )}
       </div>
     </Sheet>

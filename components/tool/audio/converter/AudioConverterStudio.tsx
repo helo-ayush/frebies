@@ -14,14 +14,13 @@ import {
   Segmented,
   StudioFrame,
   StudioStage,
-  ToolTabs,
 } from "@/components/tool/kit";
 import { RailHint, RailPick } from "@/components/tool/studio/RailControls";
 import { RailSwitch } from "@/components/tool/studio/RailSwitch";
-import { DropOver } from "@/components/tool/viewer/DropOver";
 import { AudioDropzone } from "@/components/tool/audio/AudioDropzone";
 import { AudioFileMeta } from "@/components/tool/audio/AudioFileMeta";
 import { AudioPlayer } from "@/components/tool/audio/AudioPlayer";
+import { OutcomeRow, SOUND_CARD, SoundStage } from "@/components/tool/audio/SoundStage";
 import { fileFormatLabel, formatBytes } from "@/components/tool/audio/format";
 import {
   AUDIO_FORMATS,
@@ -90,11 +89,6 @@ const CHANNEL_OPTIONS: { value: ChannelMode; label: string }[] = [
   { value: "stereo", label: "Stereo" },
   { value: "mono", label: "Mono" },
 ];
-
-const LISTEN = [
-  { value: "after", label: "Converted" },
-  { value: "before", label: "Original" },
-] as const;
 
 export function AudioConverterStudio() {
   const { item, error, dragging, inputRef, openPicker, onPick, onDragOver, onDragLeave, onDrop, clear, engine } =
@@ -268,34 +262,46 @@ export function AudioConverterStudio() {
             onDrop={onDrop}
           />
         ) : (
-          <div
-            className="relative flex min-h-0 flex-1 flex-col"
-            onDragOver={onDragOver}
-            onDragLeave={onDragLeave}
-            onDrop={onDrop}
-          >
-            <AudioFileMeta
-              item={item}
-              formatLabel={sourceFormat}
-              onReplace={() => openPicker()}
-              onRemove={startOver}
-            >
-              {result ? <ToolTabs label="Listen to" options={LISTEN} value={listen} onChange={setListen} /> : null}
-            </AudioFileMeta>
-
-            {notices("p-3")}
-
-            <AudioPlayer
-              src={result && listen === "after" ? result.url : item.url}
-              duration={result && listen === "after" ? result.duration : item.duration}
-              peaks={result && listen === "after" ? result.peaks : item.peaks}
-              fileName={item.name}
-              keepPosition
-              className="min-h-[340px] lg:min-h-0"
-            />
-
-            {dragging ? <DropOver label="Drop to replace" /> : null}
-          </div>
+          <SoundStage dragging={dragging} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+            {notices("")}
+            <div className={SOUND_CARD}>
+              <AudioFileMeta
+                item={item}
+                formatLabel={sourceFormat}
+                onReplace={() => openPicker()}
+                onRemove={startOver}
+              />
+              <AudioPlayer
+                src={result && listen === "after" ? result.url : item.url}
+                duration={result && listen === "after" ? result.duration : item.duration}
+                peaks={result && listen === "after" ? result.peaks : item.peaks}
+                fileName={item.name}
+                keepPosition
+              />
+              <OutcomeRow
+                label={result ? "Listen to" : "This conversion"}
+                from={{ label: "Original", value: `${sourceFormat} · ${formatBytes(item.size)}` }}
+                to={
+                  result
+                    ? {
+                        label: "Converted",
+                        value: `${formatName(result.format)} · ${formatBytes(result.size)}`,
+                        note: resultDelta === "—" ? undefined : resultDelta,
+                        done: true,
+                      }
+                    : { label: "Converts to", value: target }
+                }
+                listen={
+                  result
+                    ? {
+                        value: listen === "after" ? "to" : "from",
+                        onChange: (side) => setListen(side === "to" ? "after" : "before"),
+                      }
+                    : undefined
+                }
+              />
+            </div>
+          </SoundStage>
         )}
 
         <input
@@ -404,7 +410,7 @@ export function AudioConverterStudio() {
           )}
 
           <p className="text-[13px] leading-[1.5] text-faint">
-            The first conversion downloads the audio engine once (about 32 MB).
+            The audio engine downloads once, about 32 MB.
           </p>
         </div>
 

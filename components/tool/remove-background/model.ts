@@ -68,17 +68,17 @@ export const REMOVER_FORMATS: { value: RemoverFormat; label: string; hint: strin
   {
     value: "png",
     label: "PNG",
-    hint: "Lossless and transparent. The best default for cut-outs.",
+    hint: "Lossless, with transparency.",
   },
   {
     value: "webp",
     label: "WebP",
-    hint: "Smaller files with transparency for the web.",
+    hint: "Smaller files, with transparency.",
   },
   {
     value: "jpg",
     label: "JPG",
-    hint: "No transparency — the chosen background is filled in.",
+    hint: "No transparency. The background color is filled in.",
   },
 ];
 

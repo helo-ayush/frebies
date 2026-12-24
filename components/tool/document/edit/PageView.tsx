@@ -1023,7 +1023,7 @@ const PageBody = memo(function PageBody({
                     data-picture={picture.index}
                     data-whole={picture.whole || undefined}
                     onPointerDown={(event) => pressPicture(event, picture)}
-                    className={`absolute left-0 top-0 ${picture.whole ? "" : `cursor-move ${hover ? "" : "hover:shadow-[0_0_0_calc(2px/var(--z))_#f2552c]"}`}`}
+                    className={`absolute left-0 top-0 ${picture.whole ? "" : `cursor-move ${hover ? "" : "hover:shadow-[0_0_0_calc(2px/var(--z))_rgb(var(--c-accent))]"}`}`}
                     style={{
                       width: picture.w,
                       height: picture.h,
@@ -1037,7 +1037,7 @@ const PageBody = memo(function PageBody({
                   key={block.key}
                   data-block={block.key}
                   onPointerDown={(event) => pressBlock(event, block)}
-                  className={`group/move absolute cursor-move ${hover ? "" : "hover:bg-accent/[0.07] hover:shadow-[0_0_0_calc(1.5px/var(--z))_#f2552c]"}`}
+                  className={`group/move absolute cursor-move ${hover ? "" : "hover:bg-accent/[0.07] hover:shadow-[0_0_0_calc(1.5px/var(--z))_rgb(var(--c-accent))]"}`}
                   style={boxStyle(block)}
                 >
                   {tool === "select" && !hover ? <HoverMove /> : null}
@@ -1115,7 +1115,7 @@ const PageBody = memo(function PageBody({
                     height: spot.h,
                     transformOrigin: "0 0",
                     transform: `translate(${spot.x}px, ${spot.y}px) rotate(${spot.angle}deg)`,
-                    background: hit === current ? "rgba(242,85,44,0.55)" : "rgba(255,210,63,0.6)",
+                    background: hit === current ? "rgba(255,166,38,0.75)" : "rgba(255,210,63,0.6)",
                   }}
                 />
               )),
@@ -1137,7 +1137,7 @@ const PageBody = memo(function PageBody({
                     height: spot.h,
                     transformOrigin: "0 0",
                     transform: `translate(${spot.x}px, ${spot.y}px) rotate(${spot.angle}deg)`,
-                    boxShadow: `0 0 0 ${px(2)} #f2552c`,
+                    boxShadow: `0 0 0 ${px(2)} rgb(var(--c-accent))`,
                   }}
                 />
               ))
@@ -1170,9 +1170,8 @@ function UnitOutline({ unit }: { unit: Unit }) {
         <path
           data-unit-hover
           d={`M${x0} ${y0}L${x1} ${y1}`}
-          stroke="#f2552c"
           fill="none"
-          style={{ strokeWidth: `max(${width}px, calc(2.5px / var(--z)))` }}
+          style={{ stroke: "rgb(var(--c-accent))", strokeWidth: `max(${width}px, calc(2.5px / var(--z)))` }}
         />
       </svg>
     );
@@ -1184,9 +1183,8 @@ function UnitOutline({ unit }: { unit: Unit }) {
           key={path.op}
           data-unit-hover
           d={toSvg(path.path)}
-          stroke="#f2552c"
-          fill={path.fill ? "rgba(242,85,44,0.10)" : "none"}
-          style={{ strokeWidth: `calc(2px / var(--z))` }}
+          fill={path.fill ? "rgb(var(--c-accent) / 0.1)" : "none"}
+          style={{ stroke: "rgb(var(--c-accent))", strokeWidth: `calc(2px / var(--z))` }}
         />
       ))}
     </svg>
@@ -1227,7 +1225,7 @@ export const PageView = memo(function PageView({
       ref={sheet}
       data-page={page.id}
       aria-label={`Page ${index + 1}`}
-      className="relative shrink-0 shadow-[0_0_0_1px_rgb(0_0_0/0.09),0_1px_4px_rgb(0_0_0/0.08)]"
+      className="relative shrink-0 shadow-[0_0_0_1px_rgb(0_0_0/0.07),0_1px_3px_rgb(0_0_0/0.07),0_12px_28px_-12px_rgb(0_0_0/0.16)]"
       style={{ width: size.w * zoom, height: size.h * zoom, background: page.paper ?? "#ffffff" }}
     >
       {near ? <PageBody store={store} page={page} index={index} count={count} zoom={zoom} queue={queue} /> : null}

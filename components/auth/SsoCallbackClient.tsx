@@ -44,9 +44,9 @@ export function SsoCallbackClient() {
 
   return (
     <main className="flex min-h-dvh flex-col justify-center bg-canvas px-5 py-8 text-ink">
-      <div className="mx-auto w-full max-w-[380px] text-center">
+      <div className="mx-auto w-full max-w-[420px] text-center">
         <AuthBrand />
-        <div className="mt-5">
+        <div className="mt-5 sm:mt-6 sm:rounded-2xl sm:border sm:border-line sm:bg-panel sm:p-8">
           {clerkEnabled ? (
             <>
               <AuthHeading title="Letting you in" />

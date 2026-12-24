@@ -1,10 +1,12 @@
 "use client";
 
-import { RailNumber, RailReset } from "@/components/tool/studio/RailControls";
+import { Segmented } from "@/components/tool/kit";
+import { RailLabel, RailReset } from "@/components/tool/studio/RailControls";
 import { RailSection } from "@/components/tool/studio/RailSection";
 import { RailSlider } from "@/components/tool/studio/RailSlider";
-import { SelectRow, TextRow, ToggleRow } from "../DocumentKit";
+import { NumberRow, SelectRow, TextRow, ToggleRow } from "../DocumentKit";
 import {
+  DEFAULT_MERGE_SETTINGS,
   NUMBER_FORMAT_OPTIONS,
   NUMBER_POSITION_OPTIONS,
   type MergeSettings,
@@ -23,8 +25,7 @@ export function MergeSettings({
   suggestion: string;
   advancedModified: boolean;
 }) {
-  const formatLabel =
-    NUMBER_FORMAT_OPTIONS.find((option) => option.value === settings.numberFormat)?.label ?? "1, 2, 3";
+  const changed = JSON.stringify(settings) !== JSON.stringify(DEFAULT_MERGE_SETTINGS);
   const positionLabel =
     NUMBER_POSITION_OPTIONS.find((option) => option.value === settings.numberPosition)?.label ??
     "Bottom center";
@@ -41,7 +42,7 @@ export function MergeSettings({
           />
           <ToggleRow
             label="Bookmark each document"
-            description="Each file gets its own entry in the PDF outline."
+            description="One entry per file in the outline."
             checked={settings.bookmarks}
             onChange={(bookmarks) => onChange({ bookmarks })}
           />
@@ -60,16 +61,13 @@ export function MergeSettings({
 
         {settings.pageNumbers && (
           <div className="mt-4 space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <SelectRow
-                label="Format"
-                options={NUMBER_FORMAT_OPTIONS.map((option) => option.label)}
-                value={formatLabel}
-                onChange={(label) => {
-                  const option = NUMBER_FORMAT_OPTIONS.find((entry) => entry.label === label);
-                  if (option) onChange({ numberFormat: option.value });
-                }}
-              />
+            <Segmented
+              label="Number format"
+              options={NUMBER_FORMAT_OPTIONS}
+              value={settings.numberFormat}
+              onChange={(numberFormat) => onChange({ numberFormat })}
+            />
+            <div className="grid grid-cols-[minmax(0,1fr)_84px] gap-3">
               <SelectRow
                 label="Position"
                 options={NUMBER_POSITION_OPTIONS.map((option) => option.label)}
@@ -79,12 +77,8 @@ export function MergeSettings({
                   if (option) onChange({ numberPosition: option.value });
                 }}
               />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <RailNumber
+              <NumberRow
                 label="Start at"
-                unit=""
                 min={0}
                 max={999}
                 value={settings.numberStart}
@@ -94,20 +88,17 @@ export function MergeSettings({
                   })
                 }
               />
-              <div>
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-[13px] font-medium text-muted">Size</span>
-                  <span className="fb-num text-[13px] text-faint">{settings.numberSize} pt</span>
-                </div>
-                <RailSlider
-                  label="Page number size"
-                  value={settings.numberSize}
-                  min={8}
-                  max={14}
-                  onValueChange={(numberSize) => onChange({ numberSize })}
-                  className="mt-2"
-                />
-              </div>
+            </div>
+            <div>
+              <RailLabel value={`${settings.numberSize} pt`}>Size</RailLabel>
+              <RailSlider
+                label="Page number size"
+                value={settings.numberSize}
+                min={8}
+                max={14}
+                onValueChange={(numberSize) => onChange({ numberSize })}
+                className=""
+              />
             </div>
           </div>
         )}
@@ -139,22 +130,24 @@ export function MergeSettings({
           />
           <ToggleRow
             label="Keep source metadata"
-            description="Fill empty fields from the first PDF's details."
+            description="Fills empty fields from the first PDF."
             checked={settings.keepMetadata}
             onChange={(keepMetadata) => onChange({ keepMetadata })}
           />
           <ToggleRow
             label="Optimize file structure"
-            description="Makes the file a little smaller without touching quality."
+            description="A little smaller, same quality."
             checked={settings.optimize}
             onChange={(optimize) => onChange({ optimize })}
           />
         </div>
       </RailSection>
 
-      <div className="pt-3">
-        <RailReset onClick={onReset} label="Reset settings" />
-      </div>
+      {changed ? (
+        <div className="pt-3">
+          <RailReset onClick={onReset} label="Reset settings" />
+        </div>
+      ) : null}
     </>
   );
 }

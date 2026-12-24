@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, useRef } from "react";
-import { Check, Clipboard, FileText, RotateCcw, ScanText, TriangleAlert, X } from "lucide-react";
+import { ArrowRight, Check, Copy, RotateCcw, ScanText, TriangleAlert, X } from "lucide-react";
 import { RailSection } from "@/components/tool/studio/RailSection";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import {
@@ -17,7 +17,7 @@ import {
   ToolIcon,
   ToolText,
 } from "@/components/tool/kit";
-import { SelectRow, StageProblem, StageWait, TextRow, ToggleRow } from "../DocumentKit";
+import { FileBadge, GhostLines, SelectRow, StageProblem, StageWait, TextRow, ToggleRow } from "../DocumentKit";
 import { PdfDropzone } from "../PdfDropzone";
 import { usePdfDocument } from "../PdfPages";
 import { DropOver } from "@/components/tool/viewer/DropOver";
@@ -47,22 +47,29 @@ function downloadText(text: string, filename: string) {
   setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 500);
 }
 
-/** What the reader is doing now, with how far it is. */
+/** What the reader is doing now, with how far it is: the lines of the page fill in as it goes. */
 function Working({ title, detail, progress = 0 }: { title: string; detail?: string; progress?: number }) {
   return (
-    <div className="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-5 sm:p-6">
       <p className="text-[15px] font-semibold">{title}</p>
-      {detail ? <p className="mt-1.5 max-w-[280px] text-[13.5px] leading-relaxed text-muted">{detail}</p> : null}
-      <div className="mt-5 flex w-full max-w-[240px] items-center gap-3">
-        <div className="h-1 flex-1 overflow-hidden rounded-full bg-active">
-          <div
-            className="h-full rounded-full bg-accent transition-[width] duration-200"
-            style={{ width: `${Math.round(progress * 100)}%` }}
-          />
-        </div>
-        <span className="fb-num w-9 text-right text-[13px] text-muted">{Math.round(progress * 100)}%</span>
-      </div>
+      {detail ? <p className="mt-1.5 max-w-[340px] text-[13.5px] leading-relaxed text-muted">{detail}</p> : null}
+      <GhostLines count={12} progress={progress} className="mt-6" />
     </div>
+  );
+}
+
+/** A scanned page on the left, its text on the right. */
+function ScanToText() {
+  return (
+    <span aria-hidden className="flex items-center gap-3 text-faint">
+      <span className="grid h-[78px] w-[62px] place-items-center rounded-lg bg-hover text-ink">
+        <ScanText size={24} strokeWidth={1.8} />
+      </span>
+      <ArrowRight size={16} strokeWidth={1.9} />
+      <span className="block h-[78px] w-[62px] rounded-lg border border-line-strong bg-raised p-2.5">
+        <GhostLines count={4} />
+      </span>
+    </span>
   );
 }
 
@@ -208,7 +215,7 @@ export function OcrStudio() {
             <FileRow
               flush
               className="border-b border-line"
-              icon={<FileText size={17} aria-hidden />}
+              icon={<FileBadge />}
               name={activeItem.name}
               meta={`${formatBytes(activeItem.size)} · ${sizeLabel}`}
               onReplace={() => openPicker(activeItem.id)}
@@ -216,7 +223,7 @@ export function OcrStudio() {
             />
 
             {/* Two-panel layout: preview | result */}
-            <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+            <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
               {/* Left: preview */}
               <div className="flex min-h-[46svh] min-w-0 flex-col lg:min-h-0">
                 {isImage ? (
@@ -244,10 +251,11 @@ export function OcrStudio() {
 
               {/* Right: text output panel */}
               <div
-                className={`relative flex min-w-0 flex-col border-line bg-panel md:min-h-0 md:border-l ${
-                  isDone ? "max-md:order-first max-md:h-[56svh] max-md:border-b" : "min-h-[200px] max-md:border-t"
+                className={`app-desk-edge relative flex min-w-0 flex-col p-3 sm:p-4 md:min-h-0 md:pl-0 ${
+                  isDone ? "max-md:order-first max-md:h-[56svh]" : "min-h-[300px]"
                 }`}
               >
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-panel transition-colors has-[textarea:focus]:border-faint">
                 {status.phase === "downloading" && (
                   <Working
                     title="Getting the text reader"
@@ -262,10 +270,8 @@ export function OcrStudio() {
 
                 {status.phase === "idle" && (
                   <div className="flex flex-1 flex-col items-center justify-center px-6 py-8 text-center">
-                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-hover text-muted">
-                      <ScanText size={22} strokeWidth={1.7} aria-hidden />
-                    </span>
-                    <p className="mt-4 text-[15px] font-semibold">Your text will appear here</p>
+                    <ScanToText />
+                    <p className="mt-6 text-[15px] font-semibold">Your text will appear here</p>
                     <p className="mt-1 max-w-[280px] text-[13.5px] leading-relaxed text-muted">
                       You can edit it, copy it or save it as a file.
                     </p>
@@ -292,7 +298,7 @@ export function OcrStudio() {
                 {/* Done: text result */}
                 {isDone && (
                   <div className="flex min-h-0 flex-1 flex-col">
-                    <div className="flex min-h-[56px] shrink-0 items-center gap-3 border-b border-line py-2 pl-4 pr-2 sm:pl-5 sm:pr-3">
+                    <div className="flex min-h-[60px] shrink-0 items-center gap-2 border-b border-line py-2 pl-5 pr-3">
                       <div role="status" className="min-w-0 flex-1">
                         <p className="truncate text-[14px] font-semibold">
                           {status.lines.length
@@ -310,7 +316,7 @@ export function OcrStudio() {
                         <ToolText
                           onClick={handleCopy}
                           disabled={!editedText}
-                          icon={copied ? <Check size={15} aria-hidden /> : <Clipboard size={15} aria-hidden />}
+                          icon={copied ? <Check size={15} aria-hidden /> : <Copy size={15} aria-hidden />}
                           className="!h-9 max-sm:!h-10"
                         >
                           {copied ? "Copied" : "Copy"}
@@ -337,7 +343,7 @@ export function OcrStudio() {
                         aria-label="Extracted text"
                         spellCheck={false}
                         placeholder="Edit extracted text before copying or saving…"
-                        className={`min-h-0 w-full flex-1 resize-none bg-transparent p-4 leading-relaxed text-ink outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-faint/60 sm:p-5 ${
+                        className={`studio-main min-h-0 w-full flex-1 resize-none bg-transparent px-5 py-4 leading-[1.7] text-ink outline-none focus-visible:outline-none ${
                           settings.output === "plain" ? "text-[14.5px]" : "font-mono text-[13px]"
                         }`}
                       />
@@ -351,6 +357,7 @@ export function OcrStudio() {
                     )}
                   </div>
                 )}
+                </div>
               </div>
             </div>
 
@@ -463,7 +470,7 @@ export function OcrStudio() {
             />
             <ToggleRow
               label="Smart numbers"
-              description="Restores dates, amounts and decimal points."
+              description="Repairs dates, amounts and decimals."
               checked={settings.numbers}
               onChange={(v) => patch({ numbers: v })}
             />

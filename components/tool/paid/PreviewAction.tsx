@@ -11,7 +11,7 @@ export function PreviewAction() {
   return (
     <PrimaryAction
       label="Coming soon"
-      icon={<Clock size={17} aria-hidden />}
+      icon={<Clock size={17} strokeWidth={2} aria-hidden />}
       disabled
       hint="A preview. Nothing is uploaded, no credits are used."
     />

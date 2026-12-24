@@ -139,7 +139,7 @@ export function AuthCodeVerification({
         </button>
       </div>
 
-      <div role="group" aria-label="6-digit verification code" className="grid grid-cols-6 gap-2">
+      <div role="group" aria-label="6-digit verification code" className="grid grid-cols-[repeat(3,minmax(0,1fr))_4px_repeat(3,minmax(0,1fr))] gap-2">
         {digits.map((digit, index) => (
           <input
             key={index}
@@ -155,7 +155,7 @@ export function AuthCodeVerification({
             onChange={(e) => setDigit(index, e.target.value)}
             onKeyDown={(e) => handleKeyDown(index, e)}
             onPaste={handlePaste}
-            className="fb-input fb-num !h-[52px] w-full !px-0 text-center !text-[21px] font-semibold"
+            className={`fb-input fb-num !h-[52px] w-full !px-0 text-center !text-[21px] font-semibold ${index === OTP_LENGTH / 2 ? "col-start-5" : ""}`}
           />
         ))}
       </div>

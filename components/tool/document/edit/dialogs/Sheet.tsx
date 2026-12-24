@@ -25,30 +25,35 @@ export function Sheet({
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
+    if (open && !dialog.open) {
+      dialog.showModal();
+      // The first thing in it is the close key: no ring around that before a key was pressed.
+      if (document.activeElement?.matches('[data-slot="viewer-close"]')) dialog.focus();
+    }
     if (!open && dialog.open) dialog.close();
   }, [open]);
   return (
     <dialog
       ref={ref}
+      tabIndex={-1}
       aria-label={title}
       onClose={onClose}
       onPointerDown={(event) => {
         if (event.target === event.currentTarget) event.currentTarget.close();
       }}
-      className="m-auto max-h-[calc(100dvh-24px)] max-w-none overflow-hidden rounded-2xl border border-line bg-panel p-0 text-ink shadow-pop"
+      className="m-auto max-h-[calc(100dvh-24px)] max-w-none overflow-hidden rounded-2xl bg-panel p-0 text-ink shadow-pop outline-none focus-visible:outline-none"
       style={{ width: `min(${width}px, calc(100vw - 24px))` }}
     >
       {open ? (
         <div className="flex max-h-[calc(100dvh-26px)] flex-col">
-          <div className="flex h-14 shrink-0 items-center justify-between pl-5 pr-2.5">
-            <p className="text-[17px] font-semibold tracking-[-0.01em]">{title}</p>
-            <BarButton label="Close" slot="viewer-close" onClick={() => ref.current?.close()} className="text-muted">
-              <X size={18} aria-hidden />
+          <div className="flex h-14 shrink-0 items-center justify-between pl-6 pr-3">
+            <p className="text-[16px] font-semibold tracking-[-0.015em]">{title}</p>
+            <BarButton label="Close" slot="viewer-close" onClick={() => ref.current?.close()} >
+              <X size={17} aria-hidden />
             </BarButton>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
-          {foot ? <div className="shrink-0 border-t border-line px-5 py-3.5">{foot}</div> : null}
+          {foot ? <div className="shrink-0 border-t border-line px-6 py-3.5">{foot}</div> : null}
         </div>
       ) : null}
     </dialog>
@@ -57,8 +62,8 @@ export function Sheet({
 
 export function Part({ title, children, className = "" }: { title?: string; children: ReactNode; className?: string }) {
   return (
-    <div className={`px-5 pb-5 first:pt-1 ${className}`}>
-      {title ? <p className="mb-2 text-[13.5px] font-medium">{title}</p> : null}
+    <div className={`px-6 pb-6 first:pt-1 ${className}`}>
+      {title ? <p className="mb-2.5 text-[13.5px] font-semibold">{title}</p> : null}
       {children}
     </div>
   );
@@ -119,7 +124,7 @@ export function Tick({
   children: ReactNode;
 }) {
   return (
-    <label className="flex items-start gap-2.5 py-1 text-[14px] leading-snug">
+    <label className="flex items-start gap-2.5 py-1 text-[13.5px] leading-snug">
       <input
         type="checkbox"
         checked={checked}

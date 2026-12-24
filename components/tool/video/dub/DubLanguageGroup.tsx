@@ -271,7 +271,7 @@ export function DubLanguageGroupRow({
                     fileName={job.fileName}
                     formatLabel={`MP3${job.byteLength ? ` · ${formatBytes(job.byteLength)}` : ""}`}
                     compact
-                    tone="light"
+                    quiet
                   />
                   <LineEditState job={job} />
                   <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted">

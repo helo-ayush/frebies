@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
-import { Frame, Image as ImageIcon, Lock, Percent, Scaling, Target, Unlock } from "lucide-react";
+import { Frame, Image as ImageIcon, Lock, MoveHorizontal, Percent, Unlock } from "lucide-react";
 import { Segmented, ToolIcon } from "@/components/tool/kit";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import { RailSlider } from "@/components/tool/studio/RailSlider";
@@ -92,35 +92,35 @@ const FORMAT_OPTIONS: { value: OutputFormat; label: string; description: string 
     value: "auto",
     label: "Auto",
     description:
-      "Picks the smallest format your browser can write, usually WebP, and keeps transparency.",
+      "The smallest format your browser can write, usually WebP.",
   },
   {
     value: "webp",
     label: "WebP",
     description:
-      "Much smaller than JPG at the same quality, with transparency. Opens in every modern browser.",
+      "Smaller than JPG at the same quality, with transparency.",
   },
   {
     value: "jpg",
     label: "JPG",
-    description: "Opens everywhere. Transparent areas are filled with a solid color.",
+    description: "Opens everywhere. Clear areas get a solid color.",
   },
   {
     value: "png",
     label: "PNG",
-    description: "Lossless and keeps transparency, but rarely shrinks photos much.",
+    description: "Lossless, with transparency. Rarely shrinks photos much.",
   },
   {
     value: "avif",
     label: "AVIF",
-    description: "Usually the smallest file. Slower to make, and older apps may not open it.",
+    description: "Usually the smallest file. Older apps may not open it.",
   },
 ];
 
 const RESIZE_MODES: { id: ResizeMode; label: string; icon: LucideIcon }[] = [
   { id: "original", label: "Keep original", icon: ImageIcon },
   { id: "scale", label: "Scale by %", icon: Percent },
-  { id: "maxEdge", label: "Fit long edge", icon: Scaling },
+  { id: "maxEdge", label: "Fit long edge", icon: MoveHorizontal },
   { id: "custom", label: "Exact size", icon: Frame },
 ];
 
@@ -264,8 +264,7 @@ export function ImageCompressSettings({
             />
 
             <RailHint>
-              Keeps the best quality that fits under this size. If that is still too big, the image is
-              scaled down a little.
+              Best quality that fits. The image is scaled down only if it has to be.
             </RailHint>
           </div>
         )}
@@ -346,7 +345,7 @@ export function ImageCompressSettings({
           options={RESIZE_MODES.map(({ id, label, icon: Icon }) => ({
             value: id,
             label,
-            icon: <Icon size={15} strokeWidth={1.8} aria-hidden />,
+            icon: <Icon size={16} strokeWidth={1.9} aria-hidden />,
           }))}
           onChange={(resizeMode) => onPatch({ resizeMode })}
         />
@@ -405,7 +404,7 @@ export function ImageCompressSettings({
               onClick={() => onPatch({ lockAspect: !settings.lockAspect })}
               className="!h-10 !w-10"
             >
-              {settings.lockAspect ? <Lock size={15} aria-hidden /> : <Unlock size={15} aria-hidden />}
+              {settings.lockAspect ? <Lock size={16} strokeWidth={1.9} aria-hidden /> : <Unlock size={16} strokeWidth={1.9} aria-hidden />}
             </ToolIcon>
             <RailNumber
               label="Height"
@@ -437,7 +436,7 @@ export function ImageCompressSettings({
         <div className="mt-5 space-y-4">
           <RailSwitch
             label="Keep original if larger"
-            description="Never save a result bigger than the file you started with."
+            description="Never saves a bigger file than you started with."
             checked={settings.keepSmaller}
             onChange={(checked) => onPatch({ keepSmaller: checked })}
           />

@@ -8,9 +8,11 @@ import { creditWord, dayText, pricePerCredit } from "@/components/billing/format
 import { buyOffLabel, catalogMatchesBundle } from "@/components/billing/rules";
 import { useCatalog } from "@/components/billing/useCatalog";
 import { useCheckout, type CheckoutPhase } from "@/components/billing/useCheckout";
+import { AppIcon } from "@/components/icons/AppIcon";
 import { buttonClasses } from "@/components/ui/Button";
 import { sanitizeRedirectUrl } from "@/lib/auth/clerk-config";
 import { MONTHLY_PLANS, TOPUP_PACKS, formatInr, type MonthlyPlan, type TopupPack } from "@/lib/billing/catalog";
+import { dubCost, sttCost, upscaleCost } from "@/lib/billing/prices";
 import { CREDITS_LIVE } from "@/lib/site/business";
 
 /**
@@ -89,7 +91,7 @@ function OffButton({ children }: { children: ReactNode }) {
     <button
       type="button"
       disabled
-      className="flex h-10 w-full cursor-not-allowed items-center justify-center rounded-md bg-hover px-3 text-[14px] font-medium text-muted"
+      className="flex h-10 w-full cursor-not-allowed items-center justify-center whitespace-nowrap rounded-md bg-active px-3 text-[13.5px] font-medium text-muted"
     >
       {children}
     </button>
@@ -102,7 +104,7 @@ function BuyButton({ offer, buy, strong }: { offer: Offer; buy: BuyState; strong
   const mine = checkout.state.productId === offer.id;
   const busy = phase === "starting" || phase === "open" || phase === "verifying" || phase === "confirming";
 
-  const look = buttonClasses(strong ? "primary" : "secondary", "md", "!h-10 w-full !text-[14px]");
+  const look = buttonClasses(strong ? "primary" : "secondary", "md", "min-h-10 w-full");
 
   if (offLabel) return <OffButton>{offLabel}</OffButton>;
   const relation = passRelation(offer, buy);
@@ -132,57 +134,116 @@ function BuyButton({ offer, buy, strong }: { offer: Offer; buy: BuyState; strong
   );
 }
 
-function OfferCard({ offer, buy, lead }: { offer: Offer; buy: BuyState; lead: boolean }) {
-  const perCredit = pricePerCredit(offer.pricePaise, offer.credits);
+/** What one pass's credits cover, one kind of work at a time, priced like the runs themselves (lib/billing/prices.ts). */
+const BUYS: { path: string; cost: number; text: (n: string) => string }[] = [
+  { path: "/image/upscaler", cost: upscaleCost({ mode: "fast", outWidth: 2000, outHeight: 1500 }), text: (n) => `${n} quick upscales` },
+  { path: "/audio/speech-to-text", cost: sttCost({ durationSec: 60 }), text: (n) => `${n} minutes of transcription` },
+  { path: "/video/dubbing", cost: dubCost({ durationSec: 60, languages: 1 }), text: (n) => `${n} minutes dubbed, one language` },
+];
+
+function Tag({ children }: { children: ReactNode }) {
+  return (
+    <span className="shrink-0 whitespace-nowrap rounded-full bg-active px-2.5 py-1 text-[12px] font-medium leading-none text-ink">
+      {children}
+    </span>
+  );
+}
+
+/** One column of the pass table. The best price per credit stands on a raised card. */
+function PassCard({ offer, buy, lead, strong, examples }: { offer: Offer; buy: BuyState; lead: boolean; strong: boolean; examples: boolean }) {
   const relation = passRelation(offer, buy);
   const isCurrent = relation === "current" || relation === "current-used";
   return (
-    <li className="flex flex-col rounded-xl border border-line bg-panel p-5">
+    <li
+      className={`flex flex-col rounded-xl p-5 ${
+        lead ? "bg-raised shadow-[0_0_0_1px_rgb(var(--c-line-strong)),0_10px_28px_-14px_rgb(0_0_0/0.35)]" : "max-md:bg-raised/50"
+      }`}
+    >
       <p className="flex min-h-6 items-center justify-between gap-3 text-[15px] font-semibold">
-        <span>{offer.kind === "plan" ? `${offer.name} pass` : offer.name}</span>
-        {isCurrent || lead ? (
-          <span className="rounded-full bg-hover px-2.5 py-0.5 text-[12.5px] font-medium text-muted">
-            {isCurrent ? "Your pass" : "Best value"}
-          </span>
-        ) : null}
+        <span>{offer.name} pass</span>
+        {isCurrent || lead ? <Tag>{isCurrent ? "Your pass" : "Best value"}</Tag> : null}
       </p>
-      <p className="fb-num mt-3 text-[30px] font-semibold leading-none tracking-[-0.025em]">{formatInr(offer.pricePaise)}</p>
-      <p className="mt-3 text-[14px]">
-        {/* A top-up's name is its credits already. */}
-        {offer.kind === "plan" ? <span className="font-medium">{creditWord(offer.credits)} · </span> : null}
-        <span className="text-muted">
-          <span className="fb-num">{perCredit}</span> a credit
-        </span>
+      <p className="fb-num mt-4 text-[40px] font-semibold leading-none tracking-[-0.04em]">{formatInr(offer.pricePaise)}</p>
+      <p className="mt-2.5 text-[13px] text-muted">{offer.terms}</p>
+      <div className="mt-5">
+        <BuyButton offer={offer} buy={buy} strong={strong} />
+      </div>
+      <p className="mt-5 flex items-baseline justify-between gap-3 border-t border-line-strong/70 pt-4 text-[14px]">
+        <span className="fb-num font-semibold">{creditWord(offer.credits)}</span>
+        <span className="fb-num text-[13px] text-muted">{pricePerCredit(offer.pricePaise, offer.credits)} a credit</span>
       </p>
-      <p className="mt-1 text-[13.5px] text-muted">{offer.terms}</p>
       {isCurrent && buy.activePlan ? (
-        <p className="mt-2 text-[13.5px] font-medium">
+        <p className="fb-num mt-2 text-balance text-[13px] leading-[1.5] text-muted">
           Active until {dayText(buy.activePlan.expiresAt)}
           {relation === "current-used" ? " · all its credits used" : ` · ${creditWord(buy.planLeft)} left`}
         </p>
       ) : relation === "upgrade" ? (
-        <p className="mt-2 text-[13.5px] leading-[1.45] text-muted">Adds its credits to what you have and runs 30 days from today.</p>
+        <p className="fb-num mt-2 text-balance text-[13px] leading-[1.5] text-muted">Adds its credits to what you have and runs 30 days from today.</p>
       ) : null}
-      <div className="mt-auto pt-5">
-        <BuyButton offer={offer} buy={buy} strong={lead} />
+      {examples ? (
+        <div className="mt-4">
+          <p className="text-[13px] text-faint">Enough for any one of</p>
+          <ul className="mt-2.5 space-y-2.5 text-[13.5px] leading-5">
+            {BUYS.map((item) => (
+              <li key={item.path} className="flex items-center gap-2.5">
+                <AppIcon path={item.path} size={16} className="shrink-0 text-faint" />
+                <span className="fb-num">{item.text(Math.floor(offer.credits / item.cost).toLocaleString("en-IN"))}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+/** One top-up as a row: credits, price, buy. */
+function TopupRow({ offer, buy, lead }: { offer: Offer; buy: BuyState; lead: boolean }) {
+  return (
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 py-3.5 pl-4 pr-3.5 sm:grid-cols-[minmax(0,1fr)_96px_172px] sm:gap-x-6 sm:pl-5">
+      <div className="min-w-0">
+        <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[15px] font-semibold">
+          <span className="fb-num">{offer.name}</span>
+          {lead ? <Tag>Best value</Tag> : null}
+        </p>
+        <p className="fb-num mt-0.5 text-[13px] text-muted">
+          <span className="font-semibold text-ink sm:hidden">{formatInr(offer.pricePaise)} · </span>
+          {pricePerCredit(offer.pricePaise, offer.credits)} a credit
+        </p>
+      </div>
+      <p className="fb-num text-right text-[20px] font-semibold tracking-[-0.025em] max-sm:hidden">{formatInr(offer.pricePaise)}</p>
+      <div className="min-w-[140px]">
+        <BuyButton offer={offer} buy={buy} strong={false} />
       </div>
     </li>
   );
 }
 
-/** The best price per credit in a group, which gets the "Best value" mark and the dark button. */
+/** The best price per credit in a group, which gets the "Best value" mark. */
 function leadId(offers: Offer[]): string | null {
   let best: Offer | null = null;
   for (const offer of offers) if (!best || offer.pricePaise / offer.credits < best.pricePaise / best.credits) best = offer;
   return best?.id ?? null;
 }
 
-function OfferGrid({ offers, buy }: { offers: Offer[]; buy: BuyState }) {
+/** The passes side by side on one tray. `quiet`: another button on the page is the filled one. */
+function PassTable({ offers, buy, quiet, examples }: { offers: Offer[]; buy: BuyState; quiet: boolean; examples: boolean }) {
   const lead = leadId(offers);
   return (
-    <ul className={`grid gap-3 ${offers.length === 2 ? "sm:grid-cols-2" : "md:grid-cols-3"}`}>
+    <ul className="grid gap-1.5 rounded-2xl border border-line bg-side p-1.5 md:auto-cols-fr md:grid-flow-col">
       {offers.map((offer) => (
-        <OfferCard key={offer.id} offer={offer} buy={buy} lead={offer.id === lead} />
+        <PassCard key={offer.id} offer={offer} buy={buy} lead={offer.id === lead} strong={offer.id === lead && !quiet} examples={examples} />
+      ))}
+    </ul>
+  );
+}
+
+function TopupTable({ offers, buy }: { offers: Offer[]; buy: BuyState }) {
+  const lead = leadId(offers);
+  return (
+    <ul className="divide-y divide-line rounded-xl border border-line bg-panel">
+      {offers.map((offer) => (
+        <TopupRow key={offer.id} offer={offer} buy={buy} lead={offer.id === lead} />
       ))}
     </ul>
   );
@@ -235,17 +296,18 @@ function OffersBody({ returnTo, passesHeading, topupsHeading, className = "", se
       <section id="passes" aria-label="Monthly passes" className={`scroll-mt-[calc(var(--fb-bar)+16px)] ${sectionClassName}`}>
         {passesHeading}
         {isSignedIn && user?.email && !offLabel ? (
-          <p className="mb-3 text-[14px] text-muted">
+          <p className="mb-3 text-[13.5px] text-muted">
             Buying as <span className="font-medium text-ink">{user.email}</span>. Credits go to this account.
           </p>
         ) : null}
         <CheckoutMessage buy={buy} offers={PASSES} />
-        <OfferGrid offers={PASSES} buy={buy} />
+        {/* On /pricing the sign-up button is the filled one until they are signed in. */}
+        <PassTable offers={PASSES} buy={buy} quiet={returnTo === "/pricing" && !isSignedIn} examples={returnTo === "/pricing"} />
       </section>
       <section id="top-ups" aria-label="Top-ups" className={`scroll-mt-[calc(var(--fb-bar)+16px)] ${sectionClassName}`}>
         {topupsHeading}
         <CheckoutMessage buy={buy} offers={TOPUPS} />
-        <OfferGrid offers={TOPUPS} buy={buy} />
+        <TopupTable offers={TOPUPS} buy={buy} />
       </section>
     </div>
   );

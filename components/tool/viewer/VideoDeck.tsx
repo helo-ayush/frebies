@@ -210,7 +210,7 @@ export function VideoDeck({
 
       <div
         className={`relative min-h-0 overflow-hidden ${kind === "audio" ? "bg-panel" : "bg-black text-white"} ${
-          full ? "flex-1" : kind === "audio" ? "h-[clamp(150px,26vh,240px)]" : "max-h-[min(56vh,640px)] w-full"
+          full ? "flex-1" : kind === "audio" ? "h-[clamp(140px,24vh,220px)]" : "max-h-[min(56vh,640px)] w-full"
         }`}
         style={kind === "video" && !full ? { aspectRatio: String(ratio || 16 / 9) } : undefined}
         onClick={toggle}
@@ -248,7 +248,7 @@ export function VideoDeck({
             <Waveform
               peaks={peaks ?? []}
               progress={progress}
-              played="rgb(var(--c-accent))"
+              played="rgb(var(--c-ink))"
               idle="rgb(var(--c-line-strong))"
               pitch={5}
               onSeek={(fraction) => seek(fraction * total)}
@@ -291,7 +291,7 @@ export function VideoDeck({
         onPointerCancel={() => {
           dragging.current = false;
         }}
-        className="group/track relative mx-3 mt-1 h-6 shrink-0 cursor-pointer select-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ink sm:mx-4"
+        className="group/track relative mx-4 mt-1.5 h-6 shrink-0 cursor-pointer select-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ink sm:mx-5"
         style={{ touchAction: "none" }}
       >
         <span aria-hidden className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-active" />
@@ -318,7 +318,7 @@ export function VideoDeck({
         />
         <span
           aria-hidden
-          className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent"
+          className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent ring-[3px] ring-panel transition-transform duration-150 group-hover/track:scale-125 motion-reduce:transition-none"
           style={{ left: `${progress * 100}%` }}
         />
         <span
@@ -329,7 +329,7 @@ export function VideoDeck({
         />
       </div>
 
-      <div className="flex shrink-0 flex-wrap items-center gap-x-1 gap-y-1 px-2 pb-2 sm:px-3">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-1 gap-y-1 px-2 pb-2.5 pt-0.5 sm:px-3">
         <button
           type="button"
           onClick={toggle}

@@ -9,10 +9,10 @@ import {
   Lock,
   RefreshCw,
   RotateCcw,
-  Sparkles,
   Trash2,
   Zap,
 } from "lucide-react";
+import { AppIcon } from "@/components/icons/AppIcon";
 import { useAuthSession } from "@/components/auth/AuthContext";
 import { useCredits } from "@/components/billing/CreditsProvider";
 import {
@@ -51,11 +51,13 @@ import {
   HistorySkeleton,
   HistoryThumb,
 } from "@/components/tool/kit/History";
+import { FileThumb } from "@/components/tool/viewer/Filmstrip";
 import { ImageViewer, ViewTabs, type ViewMode } from "@/components/tool/viewer/ImageViewer";
 import { CreditGate } from "@/components/tool/paid/CreditGate";
 import { useHeldFile } from "@/components/tool/paid/useHeldFile";
 import { asFileList } from "@/lib/held-file";
 import { EngineRow } from "@/components/tool/paid/EngineRow";
+import { DoneLine } from "@/components/tool/compress/SizeMeter";
 import { StudioDropzone } from "@/components/tool/studio/StudioDropzone";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import { formatRemainingHoursVerbose, formatRemainingWindow, getRetentionTone } from "@/lib/storage/retention";
@@ -659,7 +661,7 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
               <FileRow
                 flush
                 className="border-b border-line"
-                icon={<ImageIcon size={17} aria-hidden />}
+                icon={<FileThumb src={resultJob.sourceUrl ?? resultJob.outputUrl} />}
                 name={resultJob.sourceFileName}
                 meta={`${resultJob.originalWidth || "?"} × ${resultJob.originalHeight || "?"} → ${
                   resultJob.width || "?"
@@ -708,8 +710,8 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
               onDragLeave={queue.onDragLeave}
               onDrop={queue.onDrop}
             >
-              <div className="flex flex-wrap items-center justify-center text-[13px]">
-                <span className="mr-1 text-faint">Or try a sample:</span>
+              <div className="flex flex-wrap items-center justify-center gap-1.5 text-[13px]">
+                <span className="mr-1 text-faint max-sm:basis-full">Or try a sample</span>
                 {SAMPLE_UPSCALE_IMAGES.map((sample) => (
                   <button
                     key={sample.id}
@@ -717,7 +719,7 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
                     onClick={() => void handleSelectSample(sample)}
                     title={sample.label}
                     aria-label={`Try the sample ${sample.label}`}
-                    className="h-9 rounded-md px-2.5 font-medium text-muted transition-colors hover:bg-hover hover:text-ink max-sm:h-10"
+                    className="h-8 rounded-full border border-line-strong bg-raised px-3 font-medium text-muted transition-colors hover:border-faint/70 hover:text-ink active:bg-hover max-lg:h-10 max-lg:px-3.5"
                   >
                     {/* "Golden Portrait" -> "Portrait": enough to pick by. */}
                     {sample.label.split(" ").pop()}
@@ -735,7 +737,7 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
               <FileRow
                 flush
                 className="border-b border-line"
-                icon={<ImageIcon size={17} aria-hidden />}
+                icon={<FileThumb src={stagedSource.preview} />}
                 name={stagedSource.file.name}
                 meta={
                   stagedSource.width && stagedSource.height ? (
@@ -752,11 +754,6 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
                 onRemove={clearSource}
               />
 
-              {runningJob ? (
-                <Note className="mx-3 mt-3 shrink-0">
-                  It keeps running if you leave this page, and the result is saved under Your upscales.
-                </Note>
-              ) : null}
               {failedJob ? (
                 <Note tone="error" className="mx-3 mt-3 shrink-0">
                   {failedJob.error || "The upscale failed."} Change a setting or try again.
@@ -775,6 +772,7 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
                 }}
                 busy={submitting || Boolean(runningJob)}
                 busyLabel={runningJob ? `${runningJob.progress}%` : "Uploading"}
+                progress={runningJob ? runningJob.progress / 100 : undefined}
                 dragging={queue.dragging}
                 dropLabel="Drop to replace"
               />
@@ -809,9 +807,12 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
                   href={resultJob.downloadUrl}
                   filename={resultJob.fileName}
                   label={`Download ${resultJob.format.toUpperCase()}`}
-                  hint={`${resultJob.width} × ${resultJob.height}${
-                    resultJob.byteLength ? ` · ${formatBytes(resultJob.byteLength)}` : ""
-                  }`}
+                  hint={
+                    <DoneLine>
+                      {resultJob.width} × {resultJob.height} px
+                      {resultJob.byteLength ? ` · ${formatBytes(resultJob.byteLength)}` : ""}
+                    </DoneLine>
+                  }
                 />
                 <ActionRow>
                   {/* Free: it only goes back to the image and its settings (running again is the run button's job). */}
@@ -830,7 +831,7 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
                   stagedSource && needsSignIn ? (
                     <Lock size={15} aria-hidden />
                   ) : (
-                    <Sparkles size={16} aria-hidden />
+                    <AppIcon path="/image/upscaler" size={17} />
                   )
                 }
                 busy={submitting || Boolean(runningJob)}
@@ -847,6 +848,11 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
                       : <RunCost cost={creditCost} tail="saved for 24 hours" />
                 }
               />
+              {runningJob ? (
+                <p role="status" className="mt-1 text-[13px] leading-snug text-faint">
+                  Safe to leave. Saved under Your upscales.
+                </p>
+              ) : null}
               {runCredits.notice && stagedSource && !runningJob && !submitting ? (
                 <CreditShortNotice cost={creditCost} cheaper={cheaper} className="mt-2.5" />
               ) : null}

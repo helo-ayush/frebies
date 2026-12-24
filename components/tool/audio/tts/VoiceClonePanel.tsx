@@ -234,8 +234,7 @@ export function VoiceClonePanel({
         <div className="min-w-0">
           <h3 className="text-[15px] font-semibold">Clone a voice</h3>
           <p className="mt-1 text-[13px] leading-relaxed text-muted">
-            Record or upload 5 to {MAX_CLONE_SECONDS} seconds of clear speech. Longer clips are
-            trimmed.
+            5 to {MAX_CLONE_SECONDS} seconds of clear speech. Longer clips are trimmed.
           </p>
         </div>
 
@@ -396,7 +395,7 @@ export function VoiceClonePanel({
               peaks={[]}
               fileName="Voice sample"
               compact
-              tone="light"
+              quiet
             />
           )}
 

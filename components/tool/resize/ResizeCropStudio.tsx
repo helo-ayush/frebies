@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Crop, Download, Image as ImageIcon, Pencil, Plus, Scaling, Square } from "lucide-react";
+import { Crop, Download, ImagePlus, MoveDiagonal2, Pencil, Plus, Square } from "lucide-react";
 import { StudioDropzone } from "@/components/tool/studio/StudioDropzone";
+import { SizeMeter } from "@/components/tool/compress/SizeMeter";
 import { stripSource, useImageQueue } from "@/components/tool/studio/useImageQueue";
 import {
   ActionRow,
@@ -18,7 +19,7 @@ import {
   ToolText,
 } from "@/components/tool/kit";
 import { DropOver } from "@/components/tool/viewer/DropOver";
-import { Filmstrip } from "@/components/tool/viewer/Filmstrip";
+import { FileThumb, Filmstrip } from "@/components/tool/viewer/Filmstrip";
 import { ImageViewer, ViewTabs, type ViewMode } from "@/components/tool/viewer/ImageViewer";
 import {
   canvasToBlob,
@@ -574,7 +575,6 @@ export function ResizeCropStudio() {
     setStopping(true);
   }
 
-  const totalInputBytes = items.reduce((sum, item) => sum + item.file.size, 0);
 
   // Finished output for the images currently in the queue
   const readyResults = items
@@ -645,8 +645,10 @@ export function ResizeCropStudio() {
           >
             <FileRow
               flush
-              className="border-b border-line"
-              icon={<ImageIcon size={17} aria-hidden />}
+              className={`border-b border-line ${
+                items.length === 1 && (isCrop || !outputReady) ? "max-lg:[&_.fb-filerow-extras]:hidden" : ""
+              }`}
+              icon={<FileThumb src={stripSource(activeItem)} />}
               name={activeItem.file.name}
               meta={
                 originalWidth && originalHeight ? (
@@ -671,10 +673,8 @@ export function ResizeCropStudio() {
                 <ViewTabs mode={viewMode} onChange={setViewMode} afterLabel="Resized" />
               ) : null}
               {items.length === 1 ? (
-                <ToolText onClick={() => openPicker()} icon={<Plus size={14} aria-hidden />}>
-                  <span>
-                    Add<span className="max-sm:sr-only"> more</span>
-                  </span>
+                <ToolText className="max-lg:hidden" onClick={() => openPicker()} icon={<Plus size={16} strokeWidth={1.9} aria-hidden />}>
+                  Add more
                 </ToolText>
               ) : outputReady && activeResult ? (
                 <ToolIcon
@@ -684,12 +684,12 @@ export function ResizeCropStudio() {
                   <Download size={16} aria-hidden />
                 </ToolIcon>
               ) : (
-                <ToolText onClick={handleClearAll}>Clear all</ToolText>
+                <ToolText quiet onClick={handleClearAll}>Clear all</ToolText>
               )}
             </FileRow>
 
             {isCrop ? (
-              <div ref={setStageEl} className="relative min-h-[max(320px,50svh)] min-w-0 flex-1 overflow-hidden lg:min-h-0">
+              <div ref={setStageEl} className="app-desk relative min-h-[max(320px,50svh)] min-w-0 flex-1 overflow-hidden lg:min-h-0">
                 <div className="absolute inset-0">
                   <CropCanvas
                     key={activeItem.id}
@@ -751,6 +751,7 @@ export function ResizeCropStudio() {
                 onModeChange={outputReady ? setViewMode : undefined}
                 busy={busy}
                 busyLabel={progress && progress.total > 1 ? `${progress.current} of ${progress.total}` : "Resizing"}
+                progress={progress && progress.total > 1 ? (progress.current - 0.5) / progress.total : undefined}
                 dragging={dragging}
               />
             )}
@@ -778,7 +779,14 @@ export function ResizeCropStudio() {
                   };
                 })}
               />
-            ) : null}
+            ) : (
+              <div className="app-desk-edge flex shrink-0 gap-2 px-3 pb-3 lg:hidden [&>*]:flex-1">
+                <SecondaryAction onClick={() => openPicker()} icon={<ImagePlus size={16} strokeWidth={1.9} aria-hidden />}>
+                  Add images
+                </SecondaryAction>
+                <StartOverAction onClick={handleClearAll} />
+              </div>
+            )}
           </div>
         )}
 
@@ -823,13 +831,15 @@ export function ResizeCropStudio() {
                 }
                 onClick={downloadOutput}
                 hint={
-                  readyResults.length === 1
-                    ? `${firstResult.width} × ${firstResult.height} px · ${formatBytes(firstResult.bytes)}`
-                    : `${formatBytes(totalInputBytes)} → ${formatBytes(totalOutputBytes)}`
+                  <SizeMeter
+                    before={readyResults.reduce((sum, result) => sum + result.originalBytes, 0)}
+                    after={totalOutputBytes}
+                    note={failedCount ? `${failedCount} could not be done` : undefined}
+                  />
                 }
               />
               <ActionRow>
-                <SecondaryAction onClick={() => setDone(false)} icon={<Pencil size={13} aria-hidden />}>
+                <SecondaryAction onClick={() => setDone(false)} icon={<Pencil size={15} strokeWidth={1.9} aria-hidden />}>
                   Keep editing
                 </SecondaryAction>
                 {readyResults.length > 1 ? <StartOverAction onClick={handleClearAll} /> : null}
@@ -846,7 +856,7 @@ export function ResizeCropStudio() {
                     ? "Cropping…"
                     : "Resizing…"
               }
-              icon={isCrop ? <Crop size={16} aria-hidden /> : <Scaling size={16} aria-hidden />}
+              icon={isCrop ? <Crop size={16} aria-hidden /> : <MoveDiagonal2 size={16} aria-hidden />}
               busy={busy}
               progress={
                 progress && progress.total > 1 ? (progress.current - 1) / progress.total : undefined

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Reorder, motion } from "motion/react";
-import { ArrowDownUp, FilePlus2, Layers3, X } from "lucide-react";
+import { ArrowDownUp, Combine, FilePlus2, Plus, X } from "lucide-react";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import {
   ActionRow,
@@ -20,7 +20,7 @@ import {
 import { DropOver } from "@/components/tool/viewer/DropOver";
 import { PdfReader } from "@/components/tool/viewer/PdfReader";
 import { PdfJobCancelled, runMerge, type PdfJobRun } from "../jobs/pdf-jobs";
-import { StageProblem, StageWait } from "../DocumentKit";
+import { COLUMN, DoneLine, StageProblem, StageWait } from "../DocumentKit";
 import { PdfDropzone } from "../PdfDropzone";
 import { usePdfDocument } from "../PdfPages";
 import { everyFew, fileStem, formatBytes } from "../model";
@@ -46,11 +46,13 @@ type MergeResult = {
   blob: Blob;
 };
 
-/** A stage-bar button without its outline, next to the one that matters more. */
 const VIEWS = [
   { value: "files", label: "Files" },
   { value: "merged", label: "Merged PDF" },
 ] as const;
+
+/** From this many files on, the "Add PDFs" card at the end is out of view, so the bar offers it too. */
+const LONG_LIST = 6;
 
 function plural(count: number, noun: string) {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -254,18 +256,21 @@ export function MergePdfStudio() {
               <StageBar
                 end={
                   showMerged ? null : (
-                    <>
-                      <ToolText
-                        onClick={() => queue.openPicker()}
-                        disabled={busy}
-                        icon={<FilePlus2 size={14} aria-hidden />}
-                      >
-                        Add PDFs
-                      </ToolText>
+                    <span className="flex gap-0.5">
+                      {fileCount >= LONG_LIST ? (
+                        <ToolText
+                          onClick={() => queue.openPicker()}
+                          disabled={busy}
+                          icon={<FilePlus2 size={16} aria-hidden />}
+                          quiet
+                        >
+                          Add PDFs
+                        </ToolText>
+                      ) : null}
                       <ToolText
                         onClick={() => queue.reverse()}
                         disabled={busy || fileCount < 2}
-                        icon={<ArrowDownUp size={14} aria-hidden />}
+                        icon={<ArrowDownUp size={16} aria-hidden />}
                         title="Reverse the order"
                         quiet
                       >
@@ -276,27 +281,25 @@ export function MergePdfStudio() {
                           Clear
                         </ToolText>
                       )}
-                    </>
+                    </span>
                   )
                 }
               >
                 {fresh ? <ToolTabs label="Stage view" options={VIEWS} value={view} onChange={setView} /> : null}
-                {showMerged ? null : (
-                  <span className="fb-num pl-1 text-[13px] text-muted">
-                    {plural(fileCount, "file")} · {plural(queue.totalPages, "page")} · {formatBytes(queue.totalSize)}
+                {showMerged && fresh ? (
+                  <span className="min-w-0 pl-1.5 max-sm:hidden">
+                    <DoneLine title={fresh.name} />
+                  </span>
+                ) : (
+                  <span className="flex items-baseline gap-2 pl-1">
+                    <span className={`fb-num text-[14px] font-semibold ${fresh ? "max-sm:hidden" : ""}`}>{plural(fileCount, "file")}</span>
+                    <span className="fb-num text-[13px] text-muted">
+                      {plural(queue.totalPages, "page")}
+                      <span className="max-sm:hidden"> · {formatBytes(queue.totalSize)}</span>
+                    </span>
                   </span>
                 )}
               </StageBar>
-
-              {result && !fresh ? (
-                <Note tone="warn" className="m-3 shrink-0">
-                  The order or settings changed after the last merge. Merge again to update the file, or{" "}
-                  <a href={result.url} download={result.name} className="font-medium underline underline-offset-2">
-                    download the earlier version
-                  </a>
-                  .
-                </Note>
-              ) : null}
 
               {showMerged && fresh ? (
                 <div className="flex min-h-[60svh] flex-1 flex-col lg:min-h-0">
@@ -316,9 +319,26 @@ export function MergePdfStudio() {
               ) : (
                 <motion.div
                   layoutScroll
-                  className="studio-main min-h-0 flex-1 lg:overflow-y-auto lg:overflow-x-hidden"
+                  className="studio-main app-desk-edge min-h-0 flex-1 px-3 py-3 sm:px-6 sm:py-6 lg:overflow-y-auto lg:overflow-x-hidden"
                 >
-                  <Reorder.Group axis="y" values={queue.items} onReorder={queue.reorder}>
+                  {result && !fresh ? (
+                    <div className={`${COLUMN} mb-3`}>
+                      <Note tone="warn">
+                        Something changed after the last merge. Merge again, or{" "}
+                        <a href={result.url} download={result.name} className="font-medium underline underline-offset-2">
+                          download the earlier version
+                        </a>
+                        .
+                      </Note>
+                    </div>
+                  ) : null}
+
+                  <Reorder.Group
+                    axis="y"
+                    values={queue.items}
+                    onReorder={queue.reorder}
+                    className={`${COLUMN} flex flex-col gap-2.5`}
+                  >
                     {queue.items.map((item, index) => (
                       <MergeDocRow
                         key={item.id}
@@ -326,6 +346,7 @@ export function MergePdfStudio() {
                         index={index}
                         total={fileCount}
                         locked={busy}
+                        blankAfter={settings.blankPages && index < fileCount - 1}
                         onRangeChange={queue.setRange}
                         onRotationChange={queue.setRotation}
                         onMove={queue.move}
@@ -333,6 +354,17 @@ export function MergePdfStudio() {
                       />
                     ))}
                   </Reorder.Group>
+
+                  <button
+                    type="button"
+                    onClick={() => queue.openPicker()}
+                    disabled={busy}
+                    data-light
+                    className={`${COLUMN} app-light mt-2.5 flex min-h-[64px] items-center justify-center gap-2.5 rounded-xl border border-dashed border-line-strong text-[14px] font-medium text-muted transition-colors hover:border-faint hover:bg-panel hover:text-ink disabled:pointer-events-none disabled:opacity-45`}
+                  >
+                    <Plus size={17} strokeWidth={2} aria-hidden />
+                    Add PDFs
+                  </button>
                 </motion.div>
               )}
 
@@ -391,7 +423,7 @@ export function MergePdfStudio() {
                 <PrimaryAction
                   label={mergeLabel}
                   busyLabel="Merging…"
-                  icon={<Layers3 size={16} aria-hidden />}
+                  icon={<Combine size={17} aria-hidden />}
                   busy={busy}
                   progress={progress.value}
                   disabled={!canRun}

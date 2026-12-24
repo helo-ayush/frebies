@@ -1,11 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { ImageIcon } from "lucide-react";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import { useImageQueue } from "@/components/tool/studio/useImageQueue";
 import { FileRow, Note, StudioFrame, StudioStage } from "@/components/tool/kit";
 import { Dropzone } from "@/components/tool/kit/Dropzone";
+import { FileThumb } from "@/components/tool/viewer/Filmstrip";
 import { ImageViewer } from "@/components/tool/viewer/ImageViewer";
 import { PreviewAction } from "@/components/tool/paid/PreviewAction";
 import { RemoverControls } from "./RemoverControls";
@@ -63,7 +63,7 @@ export function RemoveBackgroundStudio({ maxSizeMB = 25 }: { maxSizeMB?: number 
             <FileRow
               flush
               className="border-b border-line"
-              icon={<ImageIcon size={17} aria-hidden />}
+              icon={<FileThumb src={activeItem.preview} />}
               name={activeItem.file.name}
               meta={`${formatBytes(activeItem.file.size)}${
                 activeItem.width ? ` · ${activeItem.width} × ${activeItem.height} px` : ""

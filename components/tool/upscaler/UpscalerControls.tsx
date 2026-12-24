@@ -54,6 +54,21 @@ const MODEL_BENEFITS: Record<UpscaleEngineModel, string> = {
   seedvr2_3b: "Best detail",
 };
 
+/** Short names and one line for the five image types; the full name stays in the tooltip. */
+const PROFILE_COPY: Record<UpscaleContentProfile, { label: string; note: string }> = {
+  natural: { label: "Photo", note: "Balanced detail for everyday photos." },
+  portrait: { label: "Portrait", note: "Gentle on skin, clearer eyes and hair." },
+  illustration: { label: "Illustration", note: "Flat colors and clean lines stay crisp." },
+  product: { label: "Product & text", note: "Sharper labels, lettering and edges." },
+  cinema: { label: "Film still", note: "Rebuilds texture in small or grainy frames." },
+};
+
+const FORMAT_NOTE: Record<UpscaleFormat, string> = {
+  png: "Lossless, with transparency.",
+  jpg: "Opens everywhere. Clear areas get a solid color.",
+  webp: "Small files, with transparency.",
+};
+
 const CLEANUP_LABELS: Record<string, string> = {
   clean: "Remove noise",
   raw: "No clean-up",
@@ -163,7 +178,7 @@ export function UpscalerControls({
                   ) : null}
                 </span>
               }
-              detail="Sharp, clean result in a few seconds."
+              detail="Sharp and clean in a few seconds."
               onClick={() => selectTier("free")}
             />
             <OptionCard
@@ -178,7 +193,7 @@ export function UpscalerControls({
                   ) : null}
                 </span>
               }
-              detail="Rebuilds faces, skin and fine texture. Slower."
+              detail="Rebuilds faces and fine texture. Slower."
               onClick={() => selectTier("pro")}
             />
           </div>
@@ -199,7 +214,7 @@ export function UpscalerControls({
           />
         </Field>
 
-        <Field label="Limit the longest side" hint={`Max ~4K (${UPSCALE_MAX_OUTPUT_LONG_EDGE} px)`}>
+        <Field label="Limit the longest side" hint={`Up to ${UPSCALE_MAX_OUTPUT_LONG_EDGE} px`}>
           <Segmented
             label="Limit the longest side"
             options={UPSCALE_TARGET_PRESETS.map((preset) => ({
@@ -245,12 +260,17 @@ export function UpscalerControls({
         <Field label="Image type">
           <RailPick
             label="Image type"
-            columns={2}
+            columns={6}
+            className="[&>*]:col-span-2 [&>:nth-child(n+4)]:col-span-3"
             value={settings.profile}
-            options={UPSCALE_PROFILES.map((profile) => ({ value: profile.value, label: profile.label }))}
+            options={UPSCALE_PROFILES.map((profile) => ({
+              value: profile.value,
+              label: PROFILE_COPY[profile.value].label,
+              title: profile.label,
+            }))}
             onChange={selectProfile}
           />
-          {activeProfile ? <RailHint>{activeProfile.hint}</RailHint> : null}
+          {activeProfile ? <RailHint>{PROFILE_COPY[activeProfile.value].note}</RailHint> : null}
         </Field>
       </div>
 
@@ -341,7 +361,7 @@ export function UpscalerControls({
                 value={settings.format}
                 onChange={(format: UpscaleFormat) => onPatch({ format })}
               />
-              {activeFormat ? <RailHint>{activeFormat.hint}</RailHint> : null}
+              {activeFormat ? <RailHint>{FORMAT_NOTE[activeFormat.value]}</RailHint> : null}
             </div>
 
             {settings.format !== "png" ? (

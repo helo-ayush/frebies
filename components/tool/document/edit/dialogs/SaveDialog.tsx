@@ -14,7 +14,7 @@ export type SaveChoice = {
   options: SaveOptions;
 };
 
-const ICON = { size: 20, strokeWidth: 1.5, "aria-hidden": true } as const;
+const ICON = { size: 18, strokeWidth: 1.9, "aria-hidden": true } as const;
 
 const FORMATS: { value: Format; label: string; hint: string; icon: ReactNode }[] = [
   { value: "pdf", label: "PDF", hint: "Exactly as you see it", icon: <FileType {...ICON} /> },
@@ -23,9 +23,9 @@ const FORMATS: { value: Format; label: string; hint: string; icon: ReactNode }[]
   { value: "rtf", label: "Rich text", hint: ".rtf", icon: <FileText {...ICON} /> },
   { value: "pptx", label: "PowerPoint", hint: ".pptx, as slides", icon: <Presentation {...ICON} /> },
   { value: "xlsx", label: "Excel", hint: ".xlsx, the tables", icon: <FileSpreadsheet {...ICON} /> },
-  { value: "png", label: "PNG", hint: "Pictures of the pages", icon: <FileImage {...ICON} /> },
+  { value: "png", label: "PNG", hint: "One per page", icon: <FileImage {...ICON} /> },
   { value: "jpg", label: "JPG", hint: "Smaller pictures", icon: <FileImage {...ICON} /> },
-  { value: "webp", label: "WebP", hint: "The smallest pictures", icon: <FileImage {...ICON} /> },
+  { value: "webp", label: "WebP", hint: "Smallest pictures", icon: <FileImage {...ICON} /> },
   { value: "html", label: "Web page", hint: ".html", icon: <FileCode {...ICON} /> },
   { value: "md", label: "Markdown", hint: ".md", icon: <FileCode {...ICON} /> },
   { value: "txt", label: "Plain text", hint: ".txt", icon: <FileText {...ICON} /> },
@@ -116,7 +116,7 @@ export function SaveDialog({
               },
             });
           }}
-          className="fb-btn ml-auto !flex w-fit min-w-[180px] max-sm:w-full"
+          className="fb-btn ml-auto !flex w-fit min-w-[112px] max-sm:w-full"
         >
           {picture && count > 1
             ? `Save ${count} pictures in a zip`
@@ -137,10 +137,10 @@ export function SaveDialog({
                 format === item.value ? "fb-ed-tile-on" : "border-line-strong bg-raised hover:bg-hover"
               }`}
             >
-              {item.icon}
+              <span className={`shrink-0 ${format === item.value ? "" : "text-muted"}`}>{item.icon}</span>
               <span className="min-w-0">
-                <span className="block text-[14px] leading-tight">{item.label}</span>
-                <span className="mt-0.5 block truncate text-[12px] leading-tight text-muted">{item.hint}</span>
+                <span className="block text-[13.5px] font-medium leading-[18px]">{item.label}</span>
+                <span className="block truncate text-[12px] leading-4 text-muted">{item.hint}</span>
               </span>
             </button>
           ))}
@@ -209,7 +209,7 @@ export function SaveDialog({
               Lock it with a password
             </Tick>
             {lock ? (
-              <div className="mt-2 rounded-lg bg-hover p-4">
+              <div className="mt-2.5 rounded-xl bg-hover p-4">
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="text-[13px] text-muted">
                     Password to open it
@@ -245,7 +245,7 @@ export function SaveDialog({
                   ))}
                 </div>
                 <p className="mt-2 text-[13px] leading-snug text-muted">
-                  Keep the password safe: without it nobody can open the file again, and it is not stored anywhere.
+                  Keep it safe: it is not stored, and nobody can open the file without it.
                 </p>
               </div>
             ) : null}
@@ -258,7 +258,7 @@ export function SaveDialog({
       format === "html" ||
       format === "md" ||
       format === "txt" ? (
-        <p className="px-5 pb-5 text-[13px] leading-snug text-muted">
+        <p className="px-6 pb-6 text-[13px] leading-snug text-muted">
           Words, lists, tables and pictures come along as text that flows. Drawings and exact places are kept as far as
           the kind of file allows.
         </p>

@@ -144,6 +144,7 @@ export function ImageLightbox({
                 name: item.name,
                 src: item.src,
                 badge: String(at + 1),
+                whole: item.height > item.width,
               }))}
             />
           ) : null}

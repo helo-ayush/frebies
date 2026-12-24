@@ -156,7 +156,7 @@ export function PdfReader({
     const node = scroller.current;
     const target = node?.querySelector<HTMLElement>(`[data-page="${number}"]`);
     if (!node || !target) return;
-    node.scrollTo({ top: target.offsetTop - 18, behavior: smooth ? "smooth" : "auto" });
+    node.scrollTo({ top: target.offsetTop - 16, behavior: smooth ? "smooth" : "auto" });
   }, []);
 
   useEffect(() => {
@@ -240,12 +240,12 @@ export function PdfReader({
             else return;
             event.preventDefault();
           }}
-          className="fb-stage studio-main absolute inset-0 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink"
+          className="fb-stage app-desk-edge studio-main absolute inset-0 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink"
         >
           <p id={help} className="sr-only">
             Left and right arrows change page, plus and minus zoom, zero fits the width.
           </p>
-          <div className="mx-auto flex w-max min-w-full flex-col items-center px-3" style={{ gap: GAP, paddingTop: 22, paddingBottom: 76 }}>
+          <div className="mx-auto flex w-max min-w-full flex-col items-center px-3" style={{ gap: GAP, paddingTop: 16, paddingBottom: 76 }}>
             {box.w > 0
               ? sizes.map((size, index) => (
                   <ReaderPage
@@ -297,7 +297,7 @@ export function PdfReader({
         {/* Zoom */}
         <div role="group" aria-label="Zoom" className={`${bar} right-3`}>
           <button type="button" aria-label="Zoom out" onClick={() => zoomTo(scale / PT_TO_PX / 1.2)} className={`${key} ${narrow ? "hidden" : ""}`}>
-            <Minus size={14} aria-hidden />
+            <Minus size={16} aria-hidden />
           </button>
           <button
             type="button"
@@ -309,8 +309,9 @@ export function PdfReader({
             {percent}%
           </button>
           <button type="button" aria-label="Zoom in" onClick={() => zoomTo((scale / PT_TO_PX) * 1.2)} className={`${key} ${narrow ? "hidden" : ""}`}>
-            <Plus size={14} aria-hidden />
+            <Plus size={16} aria-hidden />
           </button>
+          {narrow ? null : <span aria-hidden className="mx-1 h-4 w-px bg-line-strong" />}
           {(["width", "page"] as const).map((option) => (
             <button
               key={option}
@@ -334,7 +335,7 @@ export function PdfReader({
               onClick={() => setFull(true)}
               className={key}
             >
-              <Maximize size={14} aria-hidden />
+              <Maximize size={16} strokeWidth={1.9} aria-hidden />
             </button>
           ) : null}
         </div>
@@ -416,13 +417,16 @@ function ReaderPage({
     <div
       ref={holder}
       data-page={number}
-      className="relative shrink-0 overflow-hidden rounded-sm bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.09),0_2px_10px_rgb(0_0_0/0.06)]"
+      className="relative shrink-0 overflow-hidden rounded-[4px] bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.1),0_12px_28px_-14px_rgb(0_0_0/0.3)]"
       style={{ width, height }}
     >
       <canvas ref={canvas} role="img" aria-label={`Page ${number}`} className="block h-full w-full" />
       {!drawn ? (
-        <span className="absolute inset-0 grid place-items-center text-neutral-500">
-          <span className="fb-num text-[13px]">{number}</span>
+        <span className="absolute inset-0 flex animate-pulse flex-col gap-[2.2%] p-[11%] motion-reduce:animate-none">
+          <span className="fb-num sr-only">{number}</span>
+          {[44, 0, 92, 84, 96, 71, 88].map((line, index) => (
+            <span key={index} aria-hidden className="block h-[1.4%] shrink-0 rounded-full bg-neutral-200" style={{ width: `${line}%` }} />
+          ))}
         </span>
       ) : null}
     </div>
@@ -506,7 +510,7 @@ export function PdfBytesReader({
   return (
     <div className="fb-stage grid min-h-[260px] flex-1 place-items-center p-6 text-[14px] text-muted">
       {doc.error ? (
-        <p role="alert" className="max-w-[420px] text-center">
+        <p role="alert" className="max-w-[400px] text-center text-[15px] font-medium leading-relaxed text-ink">
           {doc.error}
         </p>
       ) : (

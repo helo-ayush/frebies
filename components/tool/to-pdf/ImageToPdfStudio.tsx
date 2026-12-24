@@ -14,6 +14,7 @@ import {
   Square,
   Trash2,
 } from "lucide-react";
+import { DoneLine } from "@/components/tool/compress/SizeMeter";
 import { StudioDropzone } from "@/components/tool/studio/StudioDropzone";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import { stripSource, useImageQueue } from "@/components/tool/studio/useImageQueue";
@@ -45,6 +46,7 @@ import {
   marginMeta,
   pageAspect,
   pageLabel,
+  pageSizeMeta,
   pdfFilename,
   type PdfSettings,
 } from "./model";
@@ -56,9 +58,9 @@ const VIEW_OPTIONS: { value: StageView; label: string }[] = [
   { value: "single", label: "Preview" },
 ];
 
-/** One cell of the key row under a page. */
-const CARD_BUTTON =
-  "grid h-9 flex-1 place-items-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink disabled:pointer-events-none disabled:opacity-30 [@media(hover:none)]:h-10";
+/** One of the keys under a page. */
+const PAGE_KEY =
+  "grid h-8 w-8 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink active:bg-active disabled:pointer-events-none disabled:opacity-30 [@media(hover:none)]:h-10 [@media(hover:none)]:w-auto [@media(hover:none)]:flex-1";
 
 /**
  * One image laid on its page. Quarter turns swap the box so a rotated image
@@ -499,13 +501,18 @@ export function ImageToPdfStudio() {
             {/* The light table: page order, or one page at full size */}
             <div
               ref={setStageEl}
-              className={`relative flex-1 lg:min-h-0 lg:overflow-hidden ${
+              className={`app-desk relative flex-1 lg:min-h-0 lg:overflow-hidden ${
                 stageView === "single" ? "min-h-[max(360px,56svh)] overflow-hidden" : ""
               }`}
             >
               {stageView === "grid" && (
                 <div className="studio-main lg:absolute lg:inset-0 lg:overflow-y-auto">
-                  <ul className="grid grid-cols-2 gap-3 p-3 sm:grid-cols-[repeat(auto-fill,minmax(212px,1fr))] sm:gap-4 sm:p-4">
+                  {/* Sheets on a desk: a few lie in the middle, many fill it in rows. */}
+                  <ul
+                    className={`grid grid-cols-2 gap-x-3 gap-y-5 p-4 sm:justify-center sm:gap-x-5 sm:gap-y-6 sm:p-6 lg:min-h-full lg:content-center ${
+                      items.length <= 2 ? "sm:grid-cols-[repeat(auto-fit,232px)]" : "sm:grid-cols-[repeat(auto-fit,182px)]"
+                    }`}
+                  >
                     {items.map((item, index) => {
                       const pageRot = pageRotations[item.id] || 0;
                       const isDragging = dragId === item.id;
@@ -527,12 +534,12 @@ export function ImageToPdfStudio() {
                           onDragOver={(e) => handleItemDragOver(e, item.id)}
                           onDrop={handleItemDrop}
                           onDragEnd={handleItemDragEnd}
-                          className={`group relative flex cursor-grab flex-col rounded-xl border bg-panel transition-[border-color,opacity] active:cursor-grabbing ${
+                          className={`group relative flex min-w-0 cursor-grab flex-col transition-opacity active:cursor-grabbing ${
                             isDragging ? "opacity-40" : ""
-                          } ${isDragOver ? "border-accent" : "border-line hover:border-line-strong"}`}
+                          }`}
                         >
                           {isDragOver ? (
-                            <span aria-hidden className="absolute -left-[11px] bottom-2 top-2 w-1 rounded-full bg-accent max-sm:-left-[9px]" />
+                            <span aria-hidden className="absolute -left-3 bottom-10 top-1 w-1 rounded-full bg-accent max-sm:-left-2" />
                           ) : null}
                           {/* A div, not a button: Firefox will not start a drag from a button. */}
                           <div
@@ -552,11 +559,11 @@ export function ImageToPdfStudio() {
                             data-slot="page-item"
                             aria-label={`Preview page ${index + 1}: ${item.file.name}`}
                             title={`${item.file.name} · click to preview, drag to reorder`}
-                            className="relative block w-full rounded-t-xl"
+                            className="relative block w-full rounded-lg"
                           >
-                            <span className="grid aspect-square w-full place-items-center px-5 pb-3 pt-5">
+                            <span className="grid aspect-square w-full items-end justify-items-center">
                               <span
-                                className={`relative block overflow-hidden shadow-[0_0_0_1px_rgb(0_0_0/0.12),0_2px_8px_rgb(0_0_0/0.12)] ${
+                                className={`app-lift relative block overflow-hidden rounded-[3px] transition-transform duration-200 group-hover:-translate-y-0.5 motion-reduce:transform-none ${
                                   cardAspect >= 1 ? "w-full" : "h-full"
                                 }`}
                                 style={{ aspectRatio: String(cardAspect), background }}
@@ -585,64 +592,79 @@ export function ImageToPdfStudio() {
                                 )}
                               </span>
                             </span>
-                            <span className="fb-num absolute left-2.5 top-2.5 grid h-6 min-w-6 place-items-center rounded-full bg-raised px-1.5 text-[12.5px] font-medium shadow-[0_0_0_1px_rgb(var(--c-ink)/0.08),0_2px_8px_rgb(0_0_0/0.14)]">
-                              {index + 1}
-                            </span>
                           </div>
 
-                          <div className="mt-auto flex gap-0.5 p-1.5 pt-0">
-                            <button
-                              type="button"
-                              onClick={() => moveItem(item.id, -1)}
-                              disabled={index === 0}
-                              aria-label={`Move page ${index + 1} earlier`}
-                              title="Move earlier"
-                              className={CARD_BUTTON}
-                            >
-                              <ArrowLeft size={15} aria-hidden />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => moveItem(item.id, 1)}
-                              disabled={index === items.length - 1}
-                              aria-label={`Move page ${index + 1} later`}
-                              title="Move later"
-                              className={CARD_BUTTON}
-                            >
-                              <ArrowRight size={15} aria-hidden />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => rotatePage(item.id)}
-                              aria-label={`Rotate page ${index + 1} 90° clockwise`}
-                              title="Rotate 90°"
-                              className={CARD_BUTTON}
-                            >
-                              <RotateCw size={15} aria-hidden />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleRemovePage(item.id)}
-                              data-slot="page-remove"
-                              aria-label={`Remove page ${index + 1}`}
-                              title="Remove page"
-                              className={CARD_BUTTON}
-                            >
-                              <Trash2 size={15} aria-hidden />
-                            </button>
+                          {/* The page's name; on hover or focus its keys take the same place, so nothing moves. */}
+                          <div className="relative mt-2.5 h-9 [@media(hover:none)]:h-auto">
+                            <p className="flex h-9 items-center justify-center gap-1.5 text-[13px] transition-opacity duration-150 [@media(hover:hover)]:group-focus-within:opacity-0 [@media(hover:hover)]:group-hover:opacity-0 [@media(hover:none)]:h-5">
+                              <span className="fb-num font-semibold">{index + 1}</span>
+                              <span className="min-w-0 truncate text-faint">{item.file.name}</span>
+                            </p>
+                            <div className="flex items-center transition-opacity duration-150 [@media(hover:hover)]:absolute [@media(hover:hover)]:inset-0 [@media(hover:hover)]:justify-center [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-hover:opacity-100">
+                              <div className="flex rounded-lg app-keys [@media(hover:hover)]:bg-raised [@media(hover:hover)]:p-0.5 [@media(hover:none)]:w-full">
+                                  <button
+                                    type="button"
+                                    onClick={() => moveItem(item.id, -1)}
+                                    disabled={index === 0}
+                                    aria-label={`Move page ${index + 1} earlier`}
+                                    title="Move earlier"
+                                    className={PAGE_KEY}
+                                  >
+                                    <ArrowLeft size={16} strokeWidth={1.9} aria-hidden />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => moveItem(item.id, 1)}
+                                    disabled={index === items.length - 1}
+                                    aria-label={`Move page ${index + 1} later`}
+                                    title="Move later"
+                                    className={PAGE_KEY}
+                                  >
+                                    <ArrowRight size={16} strokeWidth={1.9} aria-hidden />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => rotatePage(item.id)}
+                                    aria-label={`Rotate page ${index + 1} 90° clockwise`}
+                                    title="Rotate 90°"
+                                    className={PAGE_KEY}
+                                  >
+                                    <RotateCw size={16} strokeWidth={1.9} aria-hidden />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemovePage(item.id)}
+                                    data-slot="page-remove"
+                                    aria-label={`Remove page ${index + 1}`}
+                                    title="Remove page"
+                                    className={PAGE_KEY}
+                                  >
+                                    <Trash2 size={16} strokeWidth={1.9} aria-hidden />
+                                  </button>
+                              </div>
+                            </div>
                           </div>
                         </li>
                       );
                     })}
 
-                    <li className="flex">
+                    <li className="min-w-0">
                       <button
                         type="button"
                         onClick={() => openPicker()}
-                        className="flex min-h-[150px] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line-strong text-[13.5px] font-medium text-muted transition-colors hover:bg-hover hover:text-ink"
+                        className="group block w-full rounded-lg text-[13px] font-medium text-muted transition-colors hover:text-ink"
                       >
-                        <Plus size={20} aria-hidden />
-                        Add images
+                        <span className="grid aspect-square w-full items-end justify-items-center">
+                          <span
+                            className={`grid place-items-center rounded-md border border-dashed border-line-strong transition-colors group-hover:border-faint group-hover:bg-raised ${
+                              aspect >= 1 ? "w-full" : "h-full"
+                            }`}
+                            style={{ aspectRatio: String(aspect) }}
+                          >
+                            <Plus size={20} strokeWidth={1.9} aria-hidden />
+                          </span>
+                        </span>
+                        <span className="mt-2.5 flex h-9 items-center justify-center [@media(hover:none)]:h-5">Add images</span>
                       </button>
                     </li>
                   </ul>
@@ -653,7 +675,7 @@ export function ImageToPdfStudio() {
                 <div className="absolute inset-0 flex items-center justify-center overflow-hidden p-6 pb-16">
                   {/* The page as it will print */}
                   <div
-                    className="relative shrink-0 overflow-hidden shadow-[0_0_0_1px_rgb(0_0_0/0.12),0_4px_20px_rgb(0_0_0/0.14)]"
+                    className="relative app-lift shrink-0 overflow-hidden rounded-[3px]"
                     style={{
                       width: `${sheetW}px`,
                       height: `${sheetH}px`,
@@ -688,15 +710,14 @@ export function ImageToPdfStudio() {
                     )}
                   </div>
 
-
                   {/* Page keys */}
-                  <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-0.5 rounded-xl bg-raised p-1 shadow-[0_0_0_1px_rgb(var(--c-ink)/0.08),0_2px_8px_rgb(0_0_0/0.14)]">
+                  <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-0.5 app-float rounded-xl bg-raised p-1">
                     <ToolIcon
                       label="Previous page"
                       disabled={activeIndex === 0}
                       onClick={() => activeIndex > 0 && setActiveId(items[activeIndex - 1].id)}
                     >
-                      <ChevronLeft size={16} aria-hidden />
+                      <ChevronLeft size={17} strokeWidth={1.9} aria-hidden />
                     </ToolIcon>
                     <span className="fb-num min-w-[52px] text-center text-[13px]">
                       <span className="sr-only">Page </span>
@@ -707,20 +728,20 @@ export function ImageToPdfStudio() {
                       disabled={activeIndex === items.length - 1}
                       onClick={() => activeIndex < items.length - 1 && setActiveId(items[activeIndex + 1].id)}
                     >
-                      <ChevronRight size={16} aria-hidden />
+                      <ChevronRight size={17} strokeWidth={1.9} aria-hidden />
                     </ToolIcon>
                     <ToolIcon
                       label={`Rotate page ${activeIndex + 1} 90° clockwise`}
                       onClick={() => rotatePage(activeItem.id)}
                     >
-                      <RotateCw size={15} aria-hidden />
+                      <RotateCw size={16} strokeWidth={1.9} aria-hidden />
                     </ToolIcon>
                     <ToolIcon
                       label={`Remove page ${activeIndex + 1}`}
                       slot="page-remove"
                       onClick={() => handleRemovePage(activeItem.id)}
                     >
-                      <Trash2 size={15} aria-hidden />
+                      <Trash2 size={16} strokeWidth={1.9} aria-hidden />
                     </ToolIcon>
                   </div>
                 </div>
@@ -780,7 +801,11 @@ export function ImageToPdfStudio() {
               <DownloadAction
                 label="Download PDF"
                 onClick={() => downloadBlob(result.blob, result.name)}
-                hint={`${result.name} · ${items.length} ${pageWord} · ${formatBytes(result.bytes)}`}
+                hint={
+                  <DoneLine>
+                    {items.length} {pageWord} · {formatBytes(result.bytes)} · {result.name}
+                  </DoneLine>
+                }
               />
               <ActionRow>
                 <SecondaryAction
@@ -788,7 +813,7 @@ export function ImageToPdfStudio() {
                     setResult(null);
                     setNotice(null);
                   }}
-                  icon={<Pencil size={13} aria-hidden />}
+                  icon={<Pencil size={15} strokeWidth={1.9} aria-hidden />}
                 >
                   Keep editing
                 </SecondaryAction>
@@ -814,7 +839,11 @@ export function ImageToPdfStudio() {
               onClick={handleCreate}
               hint={
                 items.length > 0
-                  ? `${pageLabel(settings, aspect)} · about ${formatBytes(estimate)}`
+                  ? `${
+                      settings.orientation === "auto" && settings.pageSize !== "fit" && items.length > 1
+                        ? pageSizeMeta(settings.pageSize).label
+                        : pageLabel(settings, aspect)
+                    } · about ${formatBytes(estimate)}`
                   : "Add images to get started"
               }
             />

@@ -12,6 +12,7 @@ import {
   useRunCredits,
 } from "@/components/billing/RunCredits";
 import { CREDITS_LIVE } from "@/lib/site/business";
+import { VoiceFace } from "@/components/tool/audio/SoundStage";
 import { formatTime } from "@/components/tool/audio/format";
 import { Note, ToolIcon } from "@/components/tool/kit";
 import { buttonClasses } from "@/components/ui/Button";
@@ -154,18 +155,25 @@ export function DubLineEditor({
         </div>
 
         <div className="studio-main overflow-y-auto">
-          <p className="px-5 pb-1 pt-4 text-[13px] leading-normal text-muted sm:px-6">
-            Only the lines you change are voiced again. Words in [brackets] set how a line is said. A much longer line is spoken a little faster to fit its place.
+          <p className="px-5 pb-2 pt-4 text-[13px] leading-normal text-muted sm:px-6">
+            Only the lines you change are voiced again. Words in [brackets] set how a line is said.
           </p>
           <ol aria-label="Lines" className="pb-3">
             {lines.map((seg) => {
               const value = drafts[seg.id] ?? seg.translatedText;
               const isChanged = changed.some((c) => c.id === seg.id);
               return (
-                <li key={seg.id} className={`grid gap-x-3 gap-y-1 px-5 py-3 sm:grid-cols-[88px_1fr] sm:px-6 ${isChanged ? "bg-hover" : ""}`}>
+                <li key={seg.id} className={`grid gap-x-3 gap-y-1 px-5 py-3 sm:grid-cols-[104px_1fr] sm:px-6 ${isChanged ? "bg-hover" : ""}`}>
                   <div className="fb-num flex items-start gap-2 text-[13px] text-muted sm:flex-col sm:gap-0.5">
                     <span>{formatTime(seg.alignedStartSec, false)}</span>
-                    {seg.speakerLabel ? <span className="truncate">{seg.speakerLabel}</span> : null}
+                    {seg.speakerLabel ? (
+                      <span className="flex min-w-0 max-w-full items-center gap-1.5 text-[12.5px]">
+                        <VoiceFace name={seg.speakerLabel} className="h-[18px] w-[18px] text-[10px]">
+                          {/\d+/.exec(seg.speakerLabel)?.[0]}
+                        </VoiceFace>
+                        <span className="truncate">{seg.speakerLabel}</span>
+                      </span>
+                    ) : null}
                   </div>
                   <div className="min-w-0 space-y-1.5">
                     <p className="text-[13px] text-muted" lang="und">

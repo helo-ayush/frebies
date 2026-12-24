@@ -2,11 +2,12 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Clock, FileText } from "lucide-react";
+import { ChevronRight } from "lucide-react";
+import { AppIcon } from "@/components/icons/AppIcon";
 import { RailSection } from "@/components/tool/studio/RailSection";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import { FileRow, Note, StudioFrame, StudioStage, ToolText } from "@/components/tool/kit";
-import { SelectRow, StageProblem, StageWait, ToggleRow } from "../DocumentKit";
+import { FileBadge, SelectRow, StageProblem, StageWait, ToggleRow } from "../DocumentKit";
 import { PdfDropzone } from "../PdfDropzone";
 import { usePdfDocument } from "../PdfPages";
 import { PreviewAction } from "@/components/tool/paid/PreviewAction";
@@ -89,7 +90,7 @@ export function AiEditorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
             <FileRow
               flush
               className="border-b border-line"
-              icon={<FileText size={17} aria-hidden />}
+              icon={<FileBadge />}
               name={activeItem.name}
               meta={`${formatBytes(activeItem.size)} · ${pagesLabel}`}
               onReplace={() => openPicker(activeItem.id)}
@@ -107,39 +108,44 @@ export function AiEditorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                 )}
               </div>
 
-              <div className="studio-main min-w-0 border-line bg-panel p-4 max-md:border-b sm:p-5 md:overflow-y-auto md:border-l">
-                <div className="rounded-xl bg-hover p-4">
-                  <p className="text-[14px] font-semibold">Coming soon</p>
-                  <p className="mt-1 text-[13.5px] leading-relaxed text-muted">
-                    This is a preview, so changes cannot be made yet. To edit this PDF today, use{" "}
-                    <Link href="/document/edit-pdf" className="font-medium text-ink underline underline-offset-2">
-                      Edit PDF
-                    </Link>
-                    .
-                  </p>
+              <div className="app-desk-edge studio-main min-w-0 p-3 sm:p-4 md:overflow-y-auto md:pl-0">
+                <div className="rounded-xl border border-line bg-panel transition-colors has-[textarea:focus]:border-faint">
+                  <label htmlFor="pdf-prompt" className="block px-4 pt-4 text-[15px] font-semibold sm:px-5">
+                    What should change?
+                  </label>
+                  <textarea
+                    id="pdf-prompt"
+                    rows={5}
+                    value={prompt}
+                    onChange={(event) => setPrompt(event.target.value)}
+                    placeholder="For example: update the payment terms to 14 days and mention the late fee."
+                    className="block w-full resize-none bg-transparent px-4 pb-3 pt-2 text-[14.5px] leading-relaxed outline-none placeholder:text-faint focus-visible:outline-none sm:px-5"
+                  />
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-line p-3 sm:px-4">
+                    {SUGGESTIONS.map((suggestion) => (
+                      <ToolText key={suggestion} onClick={() => setPrompt(suggestion)} className="!rounded-full !px-2.5 lg:!h-8">
+                        {suggestion}
+                      </ToolText>
+                    ))}
+                  </div>
                 </div>
 
-                <label htmlFor="pdf-prompt" className="mt-6 block text-[15px] font-semibold">
-                  What should change?
-                </label>
-                <textarea
-                  id="pdf-prompt"
-                  rows={5}
-                  value={prompt}
-                  onChange={(event) => setPrompt(event.target.value)}
-                  placeholder="For example: update the payment terms to 14 days and mention the late fee."
-                  className="fb-input mt-2.5 block resize-none leading-relaxed"
-                />
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  {SUGGESTIONS.map((suggestion) => (
-                    <ToolText key={suggestion} onClick={() => setPrompt(suggestion)} className="!h-9 !rounded-full !px-3.5">
-                      {suggestion}
-                    </ToolText>
-                  ))}
-                </div>
-                <p className="mt-6 text-[13.5px] leading-relaxed text-muted">
-                  Each change will be shown next to the original text, and saved as a separate PDF.
-                </p>
+                <Link
+                  href="/document/edit-pdf"
+                  data-light
+                  className="app-light group mt-3 flex items-center gap-3.5 rounded-xl border border-line bg-panel p-3.5 transition-colors hover:border-line-strong sm:px-4"
+                >
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-hover text-ink">
+                    <AppIcon path="/document/edit-pdf" size={19} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[14px] font-semibold">Need the change today?</span>
+                    <span className="mt-0.5 block text-[13px] leading-snug text-muted">
+                      Edit PDF works now and is free.
+                    </span>
+                  </span>
+                  <ChevronRight size={16} aria-hidden className="shrink-0 text-faint transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-ink motion-reduce:transform-none" />
+                </Link>
               </div>
             </div>
 
@@ -178,13 +184,13 @@ export function AiEditorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
           <div className="space-y-5">
             <ToggleRow
               label="Preserve layout"
-              description="Keeps fonts, spacing and page structure where possible."
+              description="Keeps fonts and spacing in place."
               checked={preserveLayout}
               onChange={setPreserveLayout}
             />
             <ToggleRow
               label="Review changes first"
-              description="Shows a before and after to approve."
+              description="You approve a before and after."
               checked={reviewFirst}
               onChange={setReviewFirst}
             />

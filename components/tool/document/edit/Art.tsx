@@ -233,7 +233,7 @@ function FieldArt({ object }: { object: FieldObject }) {
   const round = object.kind === "radio";
   return (
     <span
-      className={`grid place-items-center overflow-hidden border ${object.kind === "sign" ? "border-accent-deep bg-[#fdeee8]" : "border-[#8fb3c9] bg-[#eef6fa]"}`}
+      className={`grid place-items-center overflow-hidden border ${object.kind === "sign" ? "border-[#d08a72] bg-[#fdf3ee]" : "border-[#8fb3c9] bg-[#eef6fa]"}`}
       style={{ width: object.w, height: object.h, borderRadius: round ? "50%" : undefined }}
     >
       {object.kind === "check" || round ? null : (

@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState, useRef, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowRightLeft, Download, Image as ImageIcon, ImagePlus, Loader2, Square } from "lucide-react";
+import { ArrowRightLeft, Download, ImagePlus, Loader2, Square } from "lucide-react";
 import {
   ActionRow,
   DownloadAction,
@@ -10,18 +10,18 @@ import {
   Note,
   PrimaryAction,
   QuickPick,
-  STUDIO_HEIGHT,
   SecondaryAction,
   StartOverAction,
   StudioFrame,
   StudioStage,
   ToolIcon,
 } from "@/components/tool/kit";
-import { Filmstrip } from "@/components/tool/viewer/Filmstrip";
+import { FileThumb, Filmstrip } from "@/components/tool/viewer/Filmstrip";
 import { ImageViewer, ViewTabs, type ViewMode } from "@/components/tool/viewer/ImageViewer";
 import { StudioDropzone } from "@/components/tool/studio/StudioDropzone";
 import { stripSource, useImageQueue } from "@/components/tool/studio/useImageQueue";
 import type { StudioImage } from "@/components/tool/studio/types";
+import { SizeMeter } from "@/components/tool/compress/SizeMeter";
 import {
   ImageConvertSettings,
   type ConvertSettings,
@@ -256,7 +256,6 @@ function ImageConvertStudioInner() {
     });
   }
 
-  const totalInputBytes = items.reduce((sum, item) => sum + item.file.size, 0);
   const settledItems = items.filter((item) => currentResult(item.id));
   const failedItems = items.filter((item) => !currentResult(item.id) && currentFailure(item.id));
   /** Every image is either converted or known not to fit on this device. */
@@ -742,7 +741,7 @@ function ImageConvertStudioInner() {
     <>
       {/* A batch has its own add key at the end of the strip. */}
       {isBatch ? null : (
-        <SecondaryAction onClick={() => openPicker()} icon={<ImagePlus size={13} aria-hidden />}>
+        <SecondaryAction onClick={() => openPicker()} icon={<ImagePlus size={16} strokeWidth={1.9} aria-hidden />}>
           Add images
         </SecondaryAction>
       )}
@@ -782,13 +781,19 @@ function ImageConvertStudioInner() {
           label={
             isBatch || !activeResult
               ? `Download ${settledItems.length} images (ZIP)`
-              : `Download ${FORMAT_LABEL[activeResult.format]} · ${formatBytes(activeResult.bytes)}`
+              : `Download ${FORMAT_LABEL[activeResult.format]}`
           }
           onClick={isBatch ? handleDownloadZip : handleConvertAll}
           hint={
-            isBatch || !activeResult
-              ? `${settledItems.length} converted${failedItems.length ? ` · ${failedItems.length} could not be` : ""} · ${formatBytes(totalInputBytes)} → ${formatBytes(totalOutputBytes)}`
-              : `Was ${formatBytes(activeResult.originalBytes)} · ${sizeChange(activeResult.originalBytes, activeResult.bytes)}`
+            isBatch || !activeResult ? (
+              <SizeMeter
+                before={settledItems.reduce((sum, item) => sum + item.file.size, 0)}
+                after={totalOutputBytes}
+                note={failedItems.length ? `${settledItems.length} converted · ${failedItems.length} could not be` : undefined}
+              />
+            ) : (
+              <SizeMeter before={activeResult.originalBytes} after={activeResult.bytes} />
+            )
           }
         />
         {fileActions}
@@ -849,7 +854,7 @@ function ImageConvertStudioInner() {
             <FileRow
               flush
               className="border-b border-line"
-              icon={<ImageIcon size={17} aria-hidden />}
+              icon={<FileThumb src={stripSource(activeItem)} />}
               name={activeItem.file.name}
               meta={
                 <>
@@ -900,6 +905,7 @@ function ImageConvertStudioInner() {
               onModeChange={setViewMode}
               busy={previewBusy || busy}
               busyLabel={busy && progress ? `${progress.current} of ${progress.total}` : "Converting"}
+              progress={busy && progress && progress.total > 1 ? (progress.current - 0.5) / progress.total : undefined}
               dragging={dragging}
             />
 
@@ -927,7 +933,7 @@ function ImageConvertStudioInner() {
               />
             ) : null}
 
-            <div className="flex shrink-0 gap-2 border-t border-line bg-panel p-3 lg:hidden [&>*]:flex-1">{fileButtons}</div>
+            <div className="app-desk-edge flex shrink-0 gap-2 px-3 pb-3 lg:hidden [&>*]:flex-1">{fileButtons}</div>
           </div>
         )}
 
@@ -982,25 +988,20 @@ function ImageConvertStudioInner() {
   );
 }
 
-function sizeChange(original: number, output: number): string {
-  if (original <= 0) return "same size";
-  const percent = Math.round((1 - output / original) * 100);
-  if (percent > 0) return `${percent}% smaller`;
-  if (percent < 0) return `${Math.abs(percent)}% larger`;
-  return "same size";
-}
-
 function ImageConvertStudioSkeleton() {
   return (
-    <div
-      role="status"
-      className={`fb-stage grid h-[520px] place-items-center ${STUDIO_HEIGHT}`}
-    >
-      <span className="flex items-center gap-2 text-[13px] text-muted">
-        <Loader2 size={15} className="animate-spin" aria-hidden />
-        Loading the converter…
-      </span>
-    </div>
+    <StudioFrame label="Image conversion studio">
+      <StudioStage flush>
+        <div
+          role="status"
+          className="m-3 flex min-h-[440px] flex-1 items-center justify-center gap-2 rounded-2xl border border-dashed border-line-strong text-[13.5px] text-muted sm:m-5"
+        >
+          <Loader2 size={16} className="animate-spin" aria-hidden />
+          Opening the converter…
+        </div>
+      </StudioStage>
+      <div aria-hidden className="border-line bg-panel max-lg:hidden lg:border-l" />
+    </StudioFrame>
   );
 }
 

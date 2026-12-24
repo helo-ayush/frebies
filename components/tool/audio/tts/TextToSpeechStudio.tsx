@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthContext";
 import { AudioPlayer } from "@/components/tool/audio/AudioPlayer";
+import { HISTORY_CARDS, SOUND_COLUMN, VoiceFace } from "@/components/tool/audio/SoundStage";
 import { formatBytes, formatTime } from "@/components/tool/audio/format";
 import { GenerationExpiryBadge } from "@/components/tool/GenerationRetentionBadge";
 import {
@@ -169,7 +170,7 @@ function friendlyJobError(raw: string | null | undefined): string {
 const DRAFT_SCRIPT_STORAGE_KEY = "frebies.tts.draftScript.v1";
 
 /** The script keeps a readable line length on wide screens, and everything under it lines up with it. */
-const WRITING_PAD = "px-[max(clamp(16px,3.2vw,44px),calc((100%-860px)/2))]";
+const WRITING_PAD = "px-[max(clamp(16px,3.2vw,44px),calc((100%-760px)/2))]";
 
 /** Both left-hand blocks (script, history) share the column beside the sticky rail. */
 const LEFT_COLUMN = "lg:col-start-1 lg:self-stretch";
@@ -744,6 +745,7 @@ export function TextToSpeechStudio() {
           )}
 
           {latestJob && (latestJob.status !== "completed" || latestJob.id === lastRun?.id) && (
+            <div className={`shrink-0 pt-3 sm:pt-6 ${WRITING_PAD}`}>
             <LatestJob
               job={latestJob}
               elapsedMs={
@@ -756,9 +758,10 @@ export function TextToSpeechStudio() {
               retryBack={creditsBackFor(latestJob)}
               onRetry={() => handleRetry(latestJob.id, ceilingFor(ttsJobCredits(latestJob)))}
             />
+            </div>
           )}
 
-          <div className="flex min-h-[280px] flex-1 flex-col lg:min-h-0">
+          <div className="relative flex min-h-[260px] flex-1 flex-col lg:min-h-0">
             <textarea
               id="tts-script-input"
               ref={textareaRef}
@@ -771,32 +774,23 @@ export function TextToSpeechStudio() {
               aria-invalid={overLimit || undefined}
               className={`studio-main block w-full flex-1 resize-none bg-transparent pb-4 pt-6 text-[17px] leading-[1.7] outline-none placeholder:text-faint focus-visible:!outline-none sm:pt-10 lg:text-[18px] ${WRITING_PAD}`}
             />
-            <div className={`flex min-h-[52px] shrink-0 items-center justify-between gap-3 pb-2 ${WRITING_PAD}`}>
-              <span className="fb-num flex min-w-0 flex-wrap items-baseline gap-x-2.5 text-[13px] text-muted">
-                <span className={overLimit ? "font-semibold text-danger" : "font-medium text-ink"}>
-                  {charCount.toLocaleString()} / {TTS_MAX_CHARS.toLocaleString()}
-                </span>
-                {wordCount > 0 ? (
-                  <span>
-                    {wordCount.toLocaleString()} {wordCount === 1 ? "word" : "words"}, about {formatTime(estSeconds)} of
-                    audio
-                  </span>
-                ) : (
-                  <span>characters</span>
-                )}
-              </span>
-              <span className="flex shrink-0 items-center gap-3">
-                {hasText ? <span className="hidden text-[13px] text-faint xl:block">Ctrl + Enter to generate</span> : null}
+            {/* The next step sits under the empty line, where the eye already is. */}
+            {hasText ? null : (
+              <div className={`pointer-events-none absolute inset-x-0 top-[68px] sm:top-[86px] ${WRITING_PAD}`}>
                 <ToolText
-                  className="max-lg:!h-10"
+                  className="pointer-events-auto"
+                  icon={<Play size={14} aria-hidden />}
                   onClick={() => {
-                    setText(hasText ? "" : SAMPLE_SCRIPT);
+                    setText(SAMPLE_SCRIPT);
                     setSubmitError(null);
                   }}
                 >
-                  {hasText ? "Clear" : "Try a sample"}
+                  Try a sample
                 </ToolText>
-              </span>
+              </div>
+            )}
+            <div className={`shrink-0 pb-3 pt-1 ${WRITING_PAD}`}>
+              <CueBar onInsertTag={insertExpressionTag} />
             </div>
           </div>
 
@@ -806,8 +800,35 @@ export function TextToSpeechStudio() {
             </Note>
           )}
 
-          <StageFoot className={`py-3 ${WRITING_PAD}`}>
-            <CueBar onInsertTag={insertExpressionTag} />
+          <StageFoot className={`flex min-h-[56px] items-center justify-between gap-3 py-2 ${WRITING_PAD}`}>
+            <span className="fb-num flex min-w-0 flex-wrap items-baseline gap-x-2.5 text-[13px] text-muted">
+              <span className={overLimit ? "font-semibold text-danger" : "font-medium text-ink"}>
+                {charCount.toLocaleString()} / {TTS_MAX_CHARS.toLocaleString()}
+              </span>
+              {wordCount > 0 ? (
+                <span>
+                  {wordCount.toLocaleString()} {wordCount === 1 ? "word" : "words"}, about {formatTime(estSeconds)} of
+                  audio
+                </span>
+              ) : (
+                <span>characters</span>
+              )}
+            </span>
+            {hasText ? (
+              <span className="flex shrink-0 items-center gap-3">
+                <span className="hidden text-[13px] text-faint xl:block">Ctrl + Enter to generate</span>
+                <ToolText
+                  quiet
+                  className="-mr-2.5"
+                  onClick={() => {
+                    setText("");
+                    setSubmitError(null);
+                  }}
+                >
+                  Clear
+                </ToolText>
+              </span>
+            ) : null}
           </StageFoot>
 
           {/* Phones: the settings sit below the script, so offer a jump to them. */}
@@ -816,6 +837,9 @@ export function TextToSpeechStudio() {
             onClick={() => openSettings("voice")}
             className="flex min-h-[60px] shrink-0 items-center gap-3 border-t border-line bg-panel px-4 py-2.5 text-left transition-colors hover:bg-hover lg:hidden"
           >
+            <VoiceFace name={voiceLabel} className="h-10 w-10 text-[14px]">
+              {voiceLabel.slice(0, 1).toUpperCase()}
+            </VoiceFace>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[14px] font-semibold">
                 {voiceLabel}
@@ -986,6 +1010,7 @@ export function TextToSpeechStudio() {
         {/* ============================================================ */}
         <div className={`min-w-0 border-t border-line lg:row-start-2 ${LEFT_COLUMN}`}>
           <HistorySection
+            className={`${SOUND_COLUMN} ${HISTORY_CARDS}`}
             title="Your audio"
             label="Your generated audio"
             count={jobs.length}
@@ -1031,6 +1056,11 @@ export function TextToSpeechStudio() {
                   return (
                     <HistoryRow
                       key={job.id}
+                      thumb={
+                        <VoiceFace name={job.voiceName} className="h-9 w-9 self-start text-[13px]">
+                          {job.voiceName.slice(0, 1).toUpperCase()}
+                        </VoiceFace>
+                      }
                       title={job.textPreview}
                       badge={
                         <>
@@ -1074,14 +1104,15 @@ export function TextToSpeechStudio() {
                       }
                     >
                       {job.status === "completed" && job.audioUrl ? (
-                        <div className="px-4 pb-4">
+                        <div className="-mt-2 px-1.5 pb-1.5">
                           <AudioPlayer
                             src={job.audioUrl}
                             duration={Math.max(1, job.durationSeconds ?? 1)}
                             peaks={job.peaks}
                             fileName={job.fileName}
                             compact
-                            tone="light"
+                            flush
+                            quiet
                           />
                         </div>
                       ) : null}
@@ -1187,7 +1218,7 @@ function LatestJob({
   if (job.status === "failed") {
     return (
       <FailedNote
-        className="m-3 shrink-0"
+        className="shrink-0"
         message={friendlyJobError(job.error)}
         retrying={retrying}
         retryCost={retryCost}
@@ -1200,38 +1231,55 @@ function LatestJob({
   if (job.status === "completed") {
     if (!job.audioUrl) return null;
     return (
-      <div className="shrink-0">
+      <div className="fb-unfold rounded-2xl border border-line-strong bg-raised">
+        <div className="flex items-center gap-3 pl-3 pr-3.5 pt-3">
+          <VoiceFace name={job.voiceName} className="h-9 w-9 text-[13px]">
+            {job.voiceName.slice(0, 1).toUpperCase()}
+          </VoiceFace>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[14px] font-semibold">{job.voiceName}</p>
+            <p className="fb-num truncate text-[13px] text-muted">
+              {[
+                job.format.toUpperCase(),
+                job.durationSeconds ? formatTime(job.durationSeconds) : null,
+                job.byteLength ? formatBytes(job.byteLength) : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          </div>
+          {/* Speech the AI made says so, here and in the file's details. */}
+          <AiLabel />
+        </div>
         <AudioPlayer
           src={job.audioUrl}
           duration={Math.max(1, job.durationSeconds ?? 1)}
           peaks={job.peaks}
           fileName={job.fileName}
-          formatLabel={job.voiceName}
           compact
-          tone="light"
-          className="!rounded-none !border-x-0 !border-t-0"
+          flush
+          className="pb-1"
         />
-        {/* Speech the AI made says so, here and in the file's details. */}
-        <p className="flex items-center gap-2 border-b border-line bg-panel px-4 py-2 text-[12.5px] text-muted sm:px-5">
-          <AiLabel />
-          {/* The player shows the voice on wider screens. */}
-          <span className="min-w-0 truncate md:hidden">{job.voiceName}</span>
-        </p>
       </div>
     );
   }
 
   return (
-    <div className="shrink-0 border-b border-line bg-panel px-4 py-4 sm:px-5">
-      <div className="mb-1 flex items-center justify-between gap-3">
-        <p className="min-w-0 truncate text-[14px] font-medium">{job.textPreview}</p>
-        <span className="fb-num shrink-0 text-[13px] text-faint">{formatElapsedClock(elapsedMs)}</span>
+    <div className="flex items-start gap-3 rounded-2xl border border-line-strong bg-raised p-3 pr-4">
+      <VoiceFace name={job.voiceName} className="h-9 w-9 text-[13px] motion-safe:animate-pulse">
+        {job.voiceName.slice(0, 1).toUpperCase()}
+      </VoiceFace>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline justify-between gap-3">
+          <p className="min-w-0 truncate text-[14px] font-medium">{job.textPreview}</p>
+          <span className="fb-num shrink-0 text-[13px] text-faint">{formatElapsedClock(elapsedMs)}</span>
+        </div>
+        <div className="mb-2 mt-0.5 flex items-baseline justify-between gap-3 text-[13px] text-muted">
+          <span className="min-w-0 truncate">{friendlyJobStage(job)}</span>
+          <span className="fb-num shrink-0">{Math.round(job.progress)}%</span>
+        </div>
+        <JobBar value={job.progress} label={friendlyJobStage(job)} />
       </div>
-      <div className="mb-2 flex items-center justify-between gap-3 text-[13px] text-muted">
-        <span className="min-w-0 truncate">{friendlyJobStage(job)}</span>
-        <span className="fb-num shrink-0">{Math.round(job.progress)}%</span>
-      </div>
-      <JobBar value={job.progress} label={friendlyJobStage(job)} />
     </div>
   );
 }

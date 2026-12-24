@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Scissors, X } from "lucide-react";
+import { Check, Scissors, X } from "lucide-react";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import { RailSlider } from "@/components/tool/studio/RailSlider";
 import {
@@ -18,10 +18,10 @@ import {
 } from "@/components/tool/kit";
 import { RailHint, RailLabel, RailPick, RailReset } from "@/components/tool/studio/RailControls";
 import { RailSwitch } from "@/components/tool/studio/RailSwitch";
-import { DropOver } from "@/components/tool/viewer/DropOver";
 import { AudioDropzone } from "@/components/tool/audio/AudioDropzone";
 import { AudioFileMeta } from "@/components/tool/audio/AudioFileMeta";
 import { AudioPlayer, type AudioSelection } from "@/components/tool/audio/AudioPlayer";
+import { SOUND_CARD, SoundStage } from "@/components/tool/audio/SoundStage";
 import {
   estimateEncodedBytes,
   estimatePcmBytes,
@@ -294,25 +294,39 @@ export function AudioTrimmerStudio() {
             onDrop={onDrop}
           />
         ) : (
-          <div
-            className="studio-main relative flex min-h-0 flex-1 flex-col lg:overflow-y-auto lg:overflow-x-hidden"
-            onDragOver={onDragOver}
-            onDragLeave={onDragLeave}
-            onDrop={onDrop}
-          >
-            <AudioFileMeta
-              item={item}
-              formatLabel={sourceFormat}
-              onReplace={() => openPicker()}
-              onRemove={startOver}
-            />
-
-            {notices("p-3")}
+          <SoundStage dragging={dragging} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+            {notices("")}
+            <div className={SOUND_CARD}>
+              <AudioFileMeta
+                item={item}
+                formatLabel={sourceFormat}
+                onReplace={() => openPicker()}
+                onRemove={startOver}
+              />
+              <AudioPlayer
+                src={item.url}
+                duration={item.duration}
+                peaks={item.peaks}
+                fileName={item.name}
+                selection={selection ?? undefined}
+                onSelectionChange={updateSelection}
+                loopSelection
+              />
+            </div>
 
             {result ? (
-              <div className="shrink-0 border-b border-line bg-panel">
-                <div className="-mb-1.5 flex items-center justify-between pl-3 pr-2 pt-1 sm:pl-4">
-                  <span className="text-[13px] font-medium">Trimmed file</span>
+              <section aria-label="Trimmed file" className={`fb-unfold pb-1 ${SOUND_CARD}`}>
+                <div className="flex items-center gap-3 pl-4 pr-2 pt-3 sm:pl-5 sm:pr-3">
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-success-soft text-success">
+                    <Check size={16} strokeWidth={2.4} aria-hidden />
+                  </span>
+                  <p className="fb-num min-w-0 flex-1 truncate text-[14px] font-medium">
+                    Trimmed to {formatTime(result.duration, true)}
+                    <span className="font-normal text-muted">
+                      {" "}
+                      · {trimFormatName(result.format)} · {formatBytes(result.size)}
+                    </span>
+                  </p>
                   <ToolIcon label="Discard the trimmed file" slot="file-remove" onClick={discardResult}>
                     <X size={16} aria-hidden />
                   </ToolIcon>
@@ -324,24 +338,12 @@ export function AudioTrimmerStudio() {
                   fileName="Trimmed audio"
                   compact
                   flush
+                  quiet
                   className="sm:px-1.5"
                 />
-              </div>
+              </section>
             ) : null}
-
-            <AudioPlayer
-              src={item.url}
-              duration={item.duration}
-              peaks={item.peaks}
-              fileName={item.name}
-              selection={selection ?? undefined}
-              onSelectionChange={updateSelection}
-              loopSelection
-              className="min-h-[340px] shrink-0 lg:shrink"
-            />
-
-            {dragging ? <DropOver label="Drop to replace" /> : null}
-          </div>
+          </SoundStage>
         )}
 
         <input
@@ -482,7 +484,7 @@ export function AudioTrimmerStudio() {
           />
 
           <p className="text-[13px] leading-[1.5] text-faint">
-            The first trim downloads the audio engine once (about 32 MB).
+            The audio engine downloads once, about 32 MB.
           </p>
         </div>
       </StudioRail>

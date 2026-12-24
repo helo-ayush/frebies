@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthContext";
 import { AudioPlayer } from "@/components/tool/audio/AudioPlayer";
+import { HISTORY_CARDS, SOUND_CARD, SOUND_COLUMN, VoiceFace } from "@/components/tool/audio/SoundStage";
 import { formatBytes, formatTime } from "@/components/tool/audio/format";
 import { computePeaks } from "@/components/tool/audio/useAudioFile";
 import type { SavedCustomVoice } from "@/components/tool/audio/tts/model";
@@ -206,7 +207,7 @@ const LEFT_COLUMN = "lg:col-start-1 lg:self-stretch";
 const STAGE_FILL = "lg:min-h-[max(540px,calc(100dvh-var(--fb-bar)-var(--fb-head)))]";
 
 /** Everything on the stage sits in one of these: player, progress, script. */
-const CARD = "rounded-xl border border-line bg-panel";
+const CARD = SOUND_CARD;
 /** Small keys grow to a thumb's size on phones. */
 const KEY = "max-lg:!h-10";
 /** Time, original, translation, remove. */
@@ -1419,23 +1420,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
             </>
           ) : (
             <div className="relative flex min-h-0 flex-1 flex-col">
-              <FileRow
-                flush
-                className="border-b border-line"
-                icon={media.kind === "video" ? <Film size={17} aria-hidden /> : <FileAudio size={17} aria-hidden />}
-                name={media.name}
-                meta={[
-                  media.duration ? durationText(media.duration) : null,
-                  media.kind === "video" && media.width > 0 ? `${media.width} × ${media.height}` : null,
-                  formatBytes(media.size),
-                  detectedLangLabel ? `${detectedLangLabel} detected` : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-                onReplace={() => fileInputRef.current?.click()}
-              />
-
-              <div className="flex min-h-0 flex-1 flex-col gap-3 p-3 sm:gap-4 sm:p-4">
+              <div className={`flex min-h-0 flex-1 flex-col gap-3 py-3 sm:py-6 ${SOUND_COLUMN}`}>
 
               <StageNotes
                 failed={failedJob ? `${failedJob.error || "The dub failed."} You can try again.` : null}
@@ -1445,13 +1430,13 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
               />
 
               {!activeDubJobId && !runningJob && !dubPickerDismissed && pickerCandidateDubs.length > 0 ? (
-                <div className={`shrink-0 p-3 sm:px-4 ${CARD}`}>
+                <div className={`shrink-0 py-3 pl-4 pr-3 sm:pl-5 ${CARD}`}>
                   <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                    <p className="text-[14px] font-medium">Attach a previous dub to preview with this file?</p>
+                    <p className="text-[14px] font-medium">Preview an earlier dub with this file?</p>
                     <button
                       type="button"
                       onClick={() => setDubPickerDismissed(true)}
-                      className="-mr-2 h-9 rounded-md px-2.5 max-sm:-ml-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-hover hover:text-ink"
+                      className="h-9 rounded-md px-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-hover hover:text-ink"
                     >
                       Start fresh
                     </button>
@@ -1471,7 +1456,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                               setSegments(cand.segments);
                             }
                           }}
-                          className="inline-flex min-h-[36px] max-w-full items-center gap-2 rounded-lg bg-hover px-3 py-1.5 text-left text-[13px] transition-colors hover:bg-active max-lg:min-h-[40px]"
+                          className="inline-flex min-h-[36px] max-w-full items-center gap-2 rounded-full bg-hover px-3.5 py-1.5 text-left text-[13px] transition-colors hover:bg-active max-lg:min-h-[40px]"
                         >
                           <span className="shrink-0 font-medium">{getDubLanguageLabel(cand.targetLanguage)}</span>
                           <span className="truncate text-muted">{sameFile ? "Same file" : cand.sourceVideoName}</span>
@@ -1482,6 +1467,28 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                 </div>
               ) : null}
 
+              <div className={`shrink-0 overflow-hidden ${CARD}`}>
+              <FileRow
+                flush
+                className="py-0.5 sm:px-1"
+                icon={
+                  media.kind === "video" ? (
+                    <Film size={18} strokeWidth={1.9} aria-hidden />
+                  ) : (
+                    <FileAudio size={18} strokeWidth={1.9} aria-hidden />
+                  )
+                }
+                name={media.name}
+                meta={[
+                  media.duration ? durationText(media.duration) : null,
+                  media.kind === "video" && media.width > 0 ? `${media.width} × ${media.height}` : null,
+                  formatBytes(media.size),
+                  detectedLangLabel ? `${detectedLangLabel} detected` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                onReplace={() => fileInputRef.current?.click()}
+              />
               <VideoDeck
                 videoRef={videoElRef}
                 src={media.url}
@@ -1495,7 +1502,6 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                   if (syncedAudioRef.current) syncedAudioRef.current.volume = value;
                 }}
                 ratio={media.width > 0 && media.height > 0 ? media.width / media.height : undefined}
-                className={`shrink-0 overflow-hidden ${CARD}`}
                 controls={
                   hasPreviewControls ? (
                     <>
@@ -1577,6 +1583,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
               >
                 {activeDubAudioUrl ? <audio ref={syncedAudioRef} src={activeDubAudioUrl} preload="auto" /> : null}
               </VideoDeck>
+              </div>
 
               {/* The steps only matter while something is happening. */}
               {runningJob || browserStage || transcribing || translating || submitting ? (
@@ -1593,9 +1600,12 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
               {segments.length === 0 ? (
                 <section
                   aria-label="Script"
-                  className={`flex shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-3 p-4 ${CARD}`}
+                  className={`flex shrink-0 flex-wrap items-center gap-x-3 gap-y-3 p-4 sm:pl-5 ${CARD}`}
                 >
-                  <div className="min-w-0 flex-1 basis-[260px]">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-hover text-muted">
+                    <Captions size={18} strokeWidth={1.9} aria-hidden />
+                  </span>
+                  <div className="min-w-0 flex-1 basis-[220px]">
                     <h3 className="text-[14px] font-semibold">
                       Script <span className="font-normal text-faint">optional</span>
                     </h3>
@@ -1636,7 +1646,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                 </section>
               ) : (
                 <section aria-label="Script" className={`flex shrink-0 flex-col overflow-hidden ${CARD}`}>
-                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 pb-1 pt-3">
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 pb-1 pt-3.5 sm:px-5">
                     <h3 className="text-[15px] font-semibold">
                       Script{" "}
                       <span className="fb-num pl-1 text-[13px] font-normal text-faint">
@@ -1690,7 +1700,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                   <div
                     role="group"
                     aria-label="Add a delivery cue"
-                    className="flex items-center gap-1.5 border-b border-line px-4 pb-3 pt-2 max-lg:overflow-x-auto max-lg:[scrollbar-width:none] lg:flex-wrap"
+                    className="flex items-center gap-1.5 border-b border-line px-4 pb-3.5 pt-2 sm:px-5 max-lg:overflow-x-auto max-lg:[scrollbar-width:none] lg:flex-wrap"
                   >
                     <span
                       className="mr-1.5 shrink-0 text-[13px] text-muted"
@@ -1704,7 +1714,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                         type="button"
                         onClick={() => insertExpressionTagIntoFocused(t.tag)}
                         title={`Insert ${t.tag} into the selected line`}
-                        className={CUE_PILL}
+                        className={`${CUE_PILL} lg:!h-7 lg:!px-2.5 lg:!text-[12.5px]`}
                       >
                         {t.label}
                       </button>
@@ -1713,7 +1723,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
 
                   <div
                     aria-hidden
-                    className={`hidden px-4 pb-1.5 pt-3 text-[12.5px] text-faint sm:grid ${LINE_GRID}`}
+                    className={`hidden px-5 pb-1.5 pt-3 text-[12.5px] text-faint sm:grid ${LINE_GRID}`}
                   >
                     <span className="pl-2.5">Time</span>
                     <span className="pl-3">Original</span>
@@ -1726,7 +1736,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                       return (
                         <li
                           key={seg.id}
-                          className={`relative grid gap-x-2 gap-y-1 px-4 py-1.5 transition-colors max-sm:border-b max-sm:border-line max-sm:py-3 max-sm:last:border-b-0 ${LINE_GRID} ${
+                          className={`relative grid gap-x-2 gap-y-1 px-4 py-1.5 transition-colors sm:px-5 max-sm:border-b max-sm:border-line max-sm:py-3 max-sm:last:border-b-0 ${LINE_GRID} ${
                             live ? "bg-hover" : ""
                           }`}
                         >
@@ -1749,7 +1759,12 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                               {formatTime(seg.startSec, true)}–{formatTime(seg.endSec, true)}
                             </button>
                             {typeof seg.speaker === "number" && (
-                              <span className="truncate text-[12.5px] text-faint sm:pl-2.5">Speaker {seg.speaker + 1}</span>
+                              <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted sm:pl-2">
+                                <VoiceFace name={`Speaker ${seg.speaker + 1}`} className="h-[18px] w-[18px] text-[10px]">
+                                  {seg.speaker + 1}
+                                </VoiceFace>
+                                <span className="truncate">Speaker {seg.speaker + 1}</span>
+                              </span>
                             )}
                           </div>
 
@@ -1793,7 +1808,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                     })}
                   </ol>
 
-                  <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line px-4 py-3 text-[13px] text-muted">
+                  <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line px-4 py-3 text-[13px] text-muted sm:px-5">
                     <span className="flex flex-wrap items-center gap-2">
                       <span className="mr-0.5">Download subtitles</span>
                       <ToolText
@@ -1880,6 +1895,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
         {/* 3 · Everything dubbed in the last 24 hours */}
         <div className={`min-w-0 border-t border-line lg:row-start-2 ${LEFT_COLUMN}`}>
           <HistorySection
+            className={`${SOUND_COLUMN} ${HISTORY_CARDS}`}
             title="Your dubs"
             label="Your dubbed audio"
             count={jobs.length}
@@ -2046,13 +2062,13 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                       {job.status === "completed" && job.audioUrl ? (
                         <div className="space-y-3 px-4 pb-4">
                           <AudioPlayer
+                            quiet
                             src={job.audioUrl}
                             duration={Math.max(1, job.durationSeconds)}
                             peaks={job.peaks}
                             fileName={job.fileName}
                             formatLabel={`MP3${job.byteLength ? ` · ${formatBytes(job.byteLength)}` : ""}`}
                             compact
-                            tone="light"
                           />
                           <LineEditState job={job} />
                           <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
@@ -2234,26 +2250,26 @@ function DubStepper({
   title?: string;
 }) {
   return (
-    <div className={`shrink-0 p-4 ${CARD}`}>
+    <div className={`shrink-0 px-4 pb-4 pt-4 sm:px-5 ${CARD}`}>
       {label ? (
         <div role="status" title={title}>
-          <div className="flex items-center justify-between gap-3 text-[14px]">
-            <span className="min-w-0 truncate font-medium">
+          <div className="flex items-baseline justify-between gap-3 text-[14px]">
+            <span className="min-w-0 truncate font-semibold">
               {label}
               {detail ? <span className="font-normal text-muted"> · {detail}</span> : null}
             </span>
-            {percent !== null ? <span className="fb-num shrink-0 text-muted">{Math.round(percent)}%</span> : null}
+            {percent !== null ? <span className="fb-num shrink-0 font-medium">{Math.round(percent)}%</span> : null}
           </div>
-          <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-active">
+          <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-active">
             <div
-              className={`h-full rounded-full bg-accent transition-[width] duration-[1200ms] ease-linear ${percent === null ? "animate-pulse" : ""}`}
+              className={`h-full rounded-full bg-accent transition-[width] duration-[1200ms] ease-linear motion-reduce:transition-none ${percent === null ? "motion-safe:animate-pulse" : ""}`}
               style={{ width: percent === null ? "100%" : `${Math.max(4, Math.min(100, percent))}%` }}
             />
           </div>
         </div>
       ) : null}
 
-      <ol className={`flex flex-wrap items-center gap-x-4 gap-y-1.5 ${label ? "mt-3" : ""}`} aria-label="Dubbing steps">
+      <ol className={`grid grid-cols-6 ${label ? "mt-5" : ""}`} aria-label="Dubbing steps">
         {DUB_STEPS.map((name, index) => {
           const active = activeStep === index;
           const done = !active && ((activeStep !== null && index < activeStep) || index < stepsDone);
@@ -2261,18 +2277,37 @@ function DubStepper({
             <li
               key={name}
               aria-current={active ? "step" : undefined}
-              className={`inline-flex items-center gap-1.5 text-[13px] ${
+              className={`relative flex min-w-0 flex-col items-center gap-1.5 text-center text-[12.5px] leading-[17px] ${
                 active ? "font-medium text-ink" : done ? "text-muted" : "text-faint"
               }`}
             >
-              {done ? (
-                <Check size={14} strokeWidth={2.4} aria-hidden />
-              ) : active ? (
-                <Loader2 size={14} className="animate-spin" aria-hidden />
-              ) : (
-                <span aria-hidden className="mx-[4px] h-1.5 w-1.5 rounded-full bg-line-strong" />
-              )}
-              {name}
+              {/* The way here from the step before. */}
+              {index > 0 ? (
+                <span
+                  aria-hidden
+                  className={`absolute right-[calc(50%+17px)] top-[11px] h-0.5 w-[calc(100%-34px)] rounded-full ${done || active ? "bg-ink" : "bg-line-strong"}`}
+                />
+              ) : null}
+              <span
+                aria-hidden
+                className={`fb-num grid h-6 w-6 place-items-center rounded-full text-[12px] font-semibold ${
+                  done
+                    ? "bg-ink text-on-ink"
+                    : active
+                      ? "text-ink ring-2 ring-inset ring-ink"
+                      : "text-faint ring-1 ring-inset ring-line-strong"
+                }`}
+              >
+                {done ? (
+                  <Check size={13} strokeWidth={3} />
+                ) : active ? (
+                  <Loader2 size={13} strokeWidth={2.6} className="animate-spin" />
+                ) : (
+                  index + 1
+                )}
+              </span>
+              {/* On phones the line above names the step it is on. */}
+              <span className="max-sm:sr-only">{name}</span>
               {done ? <span className="sr-only"> (done)</span> : null}
             </li>
           );

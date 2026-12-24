@@ -27,11 +27,13 @@ import { groupSelection, lineUp, sameSize, spread, ungroupSelection, type EdgeNa
 import { setSelection } from "./engine/text-dom";
 import type { EditObject } from "./model";
 import type { EditorStore } from "./store";
-import { BarButton, Caret, MenuRow, Pop, Rule, Slider, TRACK, segment } from "./ui";
+import { BarButton, Caret, MenuRow, Pop, PopHead, Rule, Slider, TRACK, segment } from "./ui";
+
+export { Head } from "./ui";
 
 /** Parts shared by the bars of every kind of object. */
 
-export const ICON = { size: 17, strokeWidth: 1.8, "aria-hidden": true } as const;
+export const ICON = { size: 17, strokeWidth: 1.9, "aria-hidden": true } as const;
 export const WIDTHS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12];
 
 /** Puts the caret back in the text being edited, after a control had to take it. */
@@ -58,9 +60,12 @@ export function Drop({
   align,
   disabled,
   active,
+  head,
   children,
 }: {
   label: string;
+  /** A title over what is in the panel. */
+  head?: string;
   icon?: ReactNode;
   text?: ReactNode;
   width?: number;
@@ -88,22 +93,21 @@ export function Drop({
             active ? "fb-ed-on" : open ? "bg-hover" : "hover:bg-hover"
           }`}
         >
-          {icon}
+          {icon ? <span className={active ? "" : "text-muted"}>{icon}</span> : null}
           {text ? <span>{text}</span> : null}
           <Caret open={open} />
         </button>
       )}
     >
-      {children}
+      {(close) => (
+        <>
+          {head ? <PopHead>{head}</PopHead> : null}
+          {children(close)}
+        </>
+      )}
     </Pop>
   );
 }
-
-export const Head = ({ children }: { children: ReactNode }) => (
-  <p className="mt-1.5 border-t border-line px-4 pb-1 pt-2.5 text-[12.5px] text-faint first:mt-0 first:border-t-0">
-    {children}
-  </p>
-);
 
 /** Two faces of one selection: the thing itself, and the words in it. */
 export function Faces<T extends string>({
@@ -160,7 +164,7 @@ function Opacity({ store, objects }: { store: EditorStore; objects: EditObject[]
           onClick={toggle}
           className="fb-num flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2 text-[13px] hover:bg-hover [@media(pointer:coarse)]:h-10"
         >
-          <Layers2 size={16} strokeWidth={1.8} aria-hidden />
+          <Layers2 size={16} strokeWidth={1.9} className="text-muted" aria-hidden />
           {Math.round(value * 100)}%
         </button>
       )}
@@ -211,7 +215,8 @@ function Arrange({ store, objects }: { store: EditorStore; objects: EditObject[]
     <Drop label="Position" text="Position" width={246} align="right">
       {(close) => (
         <>
-          <div className="grid grid-cols-6 border-b border-line p-1.5 [&>button]:min-w-0">
+          <PopHead>{one ? "On the page" : "Line up"}</PopHead>
+          <div className="grid grid-cols-6 border-b border-line px-1.5 pb-2 [&>button]:min-w-0">
             {edges.map(({ edge, label, icon }) => (
               <BarButton key={edge} label={label} onClick={() => lineUp(store, edge)}>
                 {icon}
@@ -302,7 +307,7 @@ export function Ends({
         </>
       )}
       {/* Always in reach, however long the bar gets. */}
-      <span className="sticky right-0 z-[1] ml-auto flex shrink-0 items-center self-stretch bg-panel pr-2">
+      <span className="sticky right-0 z-[1] ml-auto flex shrink-0 items-center self-stretch bg-panel pr-2.5 before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:w-8 before:bg-gradient-to-l before:from-panel before:to-transparent">
         <Rule />
         <BarButton label="Duplicate" hint="Ctrl D" onClick={() => store.duplicate(ids)}>
           <CopyPlus {...ICON} />

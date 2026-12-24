@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CaseSensitive, ChevronDown, ChevronUp, Loader2, WholeWord, X } from "lucide-react";
+import { CaseSensitive, ChevronDown, ChevronUp, Loader2, Search, WholeWord, X } from "lucide-react";
 import type { FindHow } from "./engine/find";
 import { useEditor, type EditorStore } from "./store";
 import { BarButton, QUIET } from "./ui";
@@ -64,9 +64,10 @@ export function FindBar({ store }: { store: EditorStore }) {
     <div
       role="search"
       aria-label="Find and replace"
-      className="absolute right-3 top-3 z-[6] w-[min(420px,calc(100%-24px))] rounded-xl border border-line bg-raised p-1.5 shadow-pop fb-ed-pop"
+      className="absolute right-4 top-4 z-[6] w-[min(436px,calc(100%-24px))] rounded-xl bg-raised p-2 max-sm:right-3 max-sm:top-3 shadow-pop fb-ed-pop"
     >
       <div className="flex items-center">
+        <Search size={16} strokeWidth={1.9} className="ml-2.5 shrink-0 text-faint max-sm:hidden" aria-hidden />
         <input
           ref={input}
           value={text}
@@ -82,7 +83,7 @@ export function FindBar({ store }: { store: EditorStore }) {
           }}
           placeholder="Find"
           aria-label="Find"
-          className="h-10 min-w-0 flex-1 rounded-md bg-transparent px-2.5 text-[14px] outline-none focus-visible:outline-none"
+          className="h-9 min-w-0 flex-1 rounded-md bg-transparent px-2 text-[14px] outline-none focus-visible:outline-none"
         />
         <span role="status" className="fb-num shrink-0 px-2 text-[13px] text-muted">
           {find.searching ? (
@@ -133,7 +134,7 @@ export function FindBar({ store }: { store: EditorStore }) {
           <X size={16} aria-hidden />
         </BarButton>
       </div>
-      <div className="mt-1 flex items-center gap-1.5">
+      <div className="mt-1.5 flex items-center gap-1.5">
         <input
           value={swap}
           onChange={(event) => setSwap(event.target.value)}
@@ -145,13 +146,13 @@ export function FindBar({ store }: { store: EditorStore }) {
           }}
           placeholder="Replace with"
           aria-label="Replace with"
-          className="h-9 min-w-0 flex-1 rounded-md border border-line-strong bg-raised px-2.5 text-[14px] outline-none focus:border-ink focus-visible:outline-none"
+          className="h-9 min-w-0 flex-1 rounded-md border border-line-strong bg-raised px-2.5 text-[13.5px] outline-none transition-colors hover:border-faint/70 focus:border-ink focus-visible:outline-none"
         />
         <button
           type="button"
           disabled={count === 0}
           onClick={() => void replace(false)}
-          className={`${QUIET} !h-9 shrink-0 !px-3 !text-[13px]`}
+          className={`${QUIET} shrink-0 !px-3 !text-[13px]`}
         >
           Replace
         </button>
@@ -159,7 +160,7 @@ export function FindBar({ store }: { store: EditorStore }) {
           type="button"
           disabled={count === 0}
           onClick={() => void replace(true)}
-          className={`${QUIET} !h-9 shrink-0 !px-3 !text-[13px]`}
+          className={`${QUIET} shrink-0 !px-3 !text-[13px]`}
         >
           All
         </button>

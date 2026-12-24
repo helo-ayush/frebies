@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Languages, Plus, X } from "lucide-react";
+import { ArrowRight, Plus, X } from "lucide-react";
 import type { SavedCustomVoice } from "@/components/tool/audio/tts/model";
 import { PaidSlider, PaidToggle } from "@/components/tool/paid/PaidControls";
 import { RailPick } from "@/components/tool/studio/RailControls";
@@ -95,7 +95,7 @@ export function DubControls({
         title="Languages"
         aside={pickedCount > 1 ? `${pickedCount} languages` : undefined}
       >
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2">
           <label className="block min-w-0">
             <span className="mb-1.5 block text-[13px] text-muted">From</span>
             <select
@@ -112,6 +112,7 @@ export function DubControls({
               ))}
             </select>
           </label>
+          <ArrowRight size={16} className="mb-3 text-faint" aria-hidden />
           <label className="block min-w-0">
             <span className="mb-1.5 block text-[13px] text-muted">To</span>
             <select
@@ -157,14 +158,14 @@ export function DubControls({
               return (
                 <li
                   key={code}
-                  className="inline-flex h-9 items-center rounded-lg bg-active pl-3 text-[13px] font-medium max-lg:h-10"
+                  className="inline-flex h-8 items-center rounded-full bg-active pl-3 text-[13px] font-medium max-lg:h-10"
                 >
                   {lang?.label ?? code}
                   <button
                     type="button"
                     aria-label={`Remove ${lang?.label ?? code}`}
                     onClick={() => onChange({ extraTargetLanguages: extras.filter((c) => c !== code) })}
-                    className="grid h-full w-9 place-items-center rounded-lg text-muted transition-colors hover:text-ink"
+                    className="grid h-full w-8 place-items-center rounded-full text-muted transition-colors hover:text-ink max-lg:w-10"
                   >
                     <X size={14} aria-hidden />
                   </button>
@@ -225,7 +226,7 @@ export function DubControls({
         <div className="space-y-5">
           <PaidToggle
             title="Retain background audio"
-            description="Keeps music and effects behind the voice. Turn off for the voice alone, which is faster."
+            description="Keeps music and effects behind the voice."
             checked={settings.keepBackground}
             onChange={(checked) => onChange({ keepBackground: checked })}
           />

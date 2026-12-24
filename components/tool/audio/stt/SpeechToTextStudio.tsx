@@ -1,14 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AudioLines,
   Check,
   Clipboard,
-  Loader2,
   Lock,
   Mic,
   RotateCcw,
+  TriangleAlert,
 } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthContext";
 import { CreditGate } from "@/components/tool/paid/CreditGate";
@@ -36,17 +36,19 @@ import {
   Note,
   PrimaryAction,
   ResultButton,
-  ResultCard,
   SecondaryAction,
   StudioFrame,
   StudioStage,
+  ToolTabs,
 } from "@/components/tool/kit";
 import { Dropzone } from "@/components/tool/kit/Dropzone";
 import { DropOver } from "@/components/tool/viewer/DropOver";
 import { AudioPlayer } from "@/components/tool/audio/AudioPlayer";
 import { useAudioFile } from "@/components/tool/audio/useAudioFile";
 import { formatBytes } from "@/components/tool/audio/format";
+import { SOUND_CARD, TranscriptGhost } from "@/components/tool/audio/SoundStage";
 import { SttControls } from "./SttControls";
+import { TranscriptView } from "./TranscriptView";
 import { apiFetch, newIdempotencyKey } from "@/lib/worker/client";
 import { creditShortfall, errorText, isAbort, isAuthRequired, readWorkerJson, type CreditShortfall } from "@/lib/worker/errors";
 import { sttRequest } from "@/lib/worker/paid-requests";
@@ -58,6 +60,14 @@ import {
   type SttResult,
   type SttSettings,
 } from "./model";
+
+/** Reading the transcript by speaker, or changing the text that will be saved. */
+type TranscriptMode = "read" | "edit";
+
+const MODES = [
+  { value: "read", label: "Read" },
+  { value: "edit", label: "Edit" },
+] as const;
 
 /** How long after a failed run its credits are surely back on the ledger (the server gives them back as it answers). */
 const FAILED_RUN_SETTLE_MS = 1000;
@@ -102,6 +112,10 @@ export function SpeechToTextStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
   const [status, setStatus] = useState<SttStatus>({ phase: "idle" });
   const [editedText, setEditedText] = useState("");
   const [copied, setCopied] = useState(false);
+  const [mode, setMode] = useState<TranscriptMode>("read");
+  /** Which line is being spoken, for the reading view. */
+  const [spoken, setSpoken] = useState(-1);
+  const seekRef = useRef<((seconds: number) => void) | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const copyTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -131,6 +145,7 @@ export function SpeechToTextStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
     setStatus({ phase: "idle" });
     setEditedText("");
     setFailedAt(null);
+    setMode("read");
   }, [item?.id]);
 
   const isEdited = status.phase === "done" && editedText !== formattedText;
@@ -266,7 +281,6 @@ export function SpeechToTextStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
       ? [
           settings.format.toUpperCase(),
           status.result.detectedLanguage ? status.result.detectedLanguage.toUpperCase() : language,
-          isEdited ? "Edited" : null,
         ]
           .filter(Boolean)
           .join(" · ")
@@ -303,104 +317,141 @@ export function SpeechToTextStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
               onDragLeave={onDragLeave}
               onDrop={onDrop}
             >
-              <FileRow
-                flush
-                className="shrink-0 border-b border-line"
-                icon={<AudioLines size={17} aria-hidden />}
-                name={item.name}
-                meta={fileMeta}
-                onReplace={() => openPicker()}
-                onRemove={handleStartOver}
-              />
+              <div className="mx-auto flex min-h-0 w-full max-w-[920px] flex-1 flex-col gap-3 p-3 sm:p-6">
+                {/* The recording */}
+                <div className={`shrink-0 pb-1.5 ${SOUND_CARD}`}>
+                  <FileRow
+                    flush
+                    className="rounded-t-2xl pt-1.5 sm:px-1"
+                    icon={<AudioLines size={18} strokeWidth={1.9} aria-hidden />}
+                    name={item.name}
+                    meta={fileMeta}
+                    onReplace={() => openPicker()}
+                    onRemove={handleStartOver}
+                  />
+                  <AudioPlayer
+                    src={item.url}
+                    duration={item.duration}
+                    peaks={item.peaks}
+                    fileName={item.name}
+                    compact
+                    flush
+                    seekRef={seekRef}
+                    onTime={(seconds) =>
+                      setSpoken(
+                        status.phase === "done" && seconds > 0
+                          ? status.result.utterances.findIndex((line) => seconds >= line.start && seconds <= line.end)
+                          : -1,
+                      )
+                    }
+                    className="sm:px-1.5"
+                  />
+                </div>
 
-              <AudioPlayer
-                src={item.url}
-                duration={item.duration}
-                peaks={item.peaks}
-                fileName={item.name}
-                compact
-                flush
-                className="shrink-0 border-b border-line sm:px-1.5"
-              />
+                {/* The words */}
+                <div className={`relative flex min-h-[320px] flex-1 flex-col overflow-hidden lg:min-h-0 ${SOUND_CARD}`}>
+                  {status.phase === "idle" && (
+                    <StageMessage
+                      picture={<TranscriptGhost />}
+                      title="Your transcript appears here"
+                      detail="Split by speaker, with times. You can edit it before you save it."
+                    />
+                  )}
 
-              <div className="relative flex min-h-[260px] flex-1 flex-col">
-                {status.phase === "idle" && (
-                  <div className="flex flex-1 items-center justify-center px-6 py-10 text-center">
-                    <p className="max-w-[300px] text-[14.5px] leading-relaxed text-faint">
-                      Your transcript will appear here. You can edit it before you save it.
-                    </p>
-                  </div>
-                )}
+                  {isRunning && (
+                    <StageMessage
+                      role="status"
+                      picture={<TranscriptGhost live />}
+                      title="Transcribing audio…"
+                      detail="You can listen to the recording while you wait."
+                    />
+                  )}
 
-                {isRunning && (
-                  <div role="status" className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-10 text-center">
-                    <Loader2 size={24} className="animate-spin text-muted" aria-hidden />
-                    <p className="text-[14.5px] font-medium">Transcribing audio…</p>
-                  </div>
-                )}
-
-                {isError && (
-                  <div className="flex flex-1 flex-col items-center justify-center gap-5 px-6 py-10 text-center">
-                    <div role="alert">
-                      <p className="text-[15px] font-semibold">Transcription failed</p>
-                      <p className="mt-1.5 max-w-[340px] text-[13.5px] leading-relaxed text-muted">{status.message}</p>
-                    </div>
-                    <ResultButton onClick={() => void handleRun()} disabled={runCredits.blocked}>
-                      {againLabel("Try again", cost, runCredits, true)}
-                    </ResultButton>
-                  </div>
-                )}
-
-                {isDone && (
-                  <div className="flex min-h-0 flex-1 flex-col">
-                    <ResultCard
-                      className="!border-t-0 border-b"
-                      title={
-                        status.result.utterances.length
-                          ? `${status.result.utterances.length} segment${status.result.utterances.length === 1 ? "" : "s"} transcribed`
-                          : "Transcript ready"
+                  {isError && (
+                    <StageMessage
+                      role="alert"
+                      picture={
+                        <span className="grid h-11 w-11 place-items-center rounded-full bg-danger-soft text-danger">
+                          <TriangleAlert size={20} aria-hidden />
+                        </span>
                       }
-                      meta={resultMeta}
+                      title="Transcription failed"
+                      detail={status.message}
                     >
-                      {isEdited && (
-                        <ResultButton
-                          onClick={() => setEditedText(formattedText)}
-                          icon={<RotateCcw size={14} aria-hidden />}
-                          label="Reset edits"
-                        >
-                          Reset
-                        </ResultButton>
-                      )}
-                      {(editedText || formattedText) && (
-                        <ResultButton
-                          onClick={handleCopy}
-                          disabled={!editedText}
-                          icon={copied ? <Check size={15} aria-hidden /> : <Clipboard size={15} aria-hidden />}
-                          label={copied ? "Copied!" : "Copy transcript"}
-                        >
-                          {copied ? "Copied" : "Copy"}
-                        </ResultButton>
-                      )}
-                    </ResultCard>
+                      <ResultButton onClick={() => void handleRun()} disabled={runCredits.blocked}>
+                        {againLabel("Try again", cost, runCredits, true)}
+                      </ResultButton>
+                    </StageMessage>
+                  )}
 
-                    {formattedText || editedText ? (
-                      <div className="relative flex min-h-0 flex-1 flex-col">
+                  {isDone && (
+                    <>
+                      <div className="fb-result flex min-h-[60px] shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-2.5 sm:px-5">
+                        <div role="status" className="min-w-[92px] flex-1">
+                          <p className="flex items-center gap-2 text-[14px] font-semibold">
+                            Transcript
+                            <span className="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full bg-success-soft text-success">
+                              <Check size={12} strokeWidth={3} aria-hidden />
+                            </span>
+                          </p>
+                          <p className="fb-num mt-0.5 truncate text-[13px] text-muted">
+                            {[
+                              isEdited
+                                ? "Edited"
+                                : status.result.utterances.length
+                                ? `${status.result.utterances.length} ${status.result.utterances.length === 1 ? "line" : "lines"}`
+                                : null,
+                              resultMeta,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
+                        </div>
+                        {editedText || formattedText ? (
+                          <div className="flex items-center gap-2">
+                            {isEdited && (
+                              <ResultButton
+                                onClick={() => setEditedText(formattedText)}
+                                icon={<RotateCcw size={15} aria-hidden />}
+                                label="Reset edits"
+                              />
+                            )}
+                            <ToolTabs label="Transcript view" options={MODES} value={mode} onChange={setMode} />
+                            <ResultButton
+                              onClick={handleCopy}
+                              disabled={!editedText}
+                              icon={copied ? <Check size={15} aria-hidden /> : <Clipboard size={15} aria-hidden />}
+                              label={copied ? "Copied!" : "Copy transcript"}
+                            >
+                              {copied ? "Copied" : "Copy"}
+                            </ResultButton>
+                          </div>
+                        ) : null}
+                      </div>
+
+                      {!formattedText && !editedText ? (
+                        <StageMessage title="No speech found" detail="No speech was detected in this audio file." />
+                      ) : mode === "edit" ? (
                         <textarea
                           value={editedText}
                           onChange={(e) => setEditedText(e.target.value)}
                           aria-label="Transcript text"
                           spellCheck={false}
                           placeholder="Edit transcript before copying or saving…"
-                          className="fb-num min-h-[320px] w-full flex-1 resize-none bg-transparent px-5 py-5 text-[14.5px] leading-[1.7] text-ink !outline-none focus-visible:shadow-[inset_0_0_0_2px_rgb(var(--c-line-strong))] sm:px-6 lg:min-h-0"
+                          className="studio-main fb-num min-h-[320px] w-full flex-1 resize-none bg-transparent px-5 py-5 text-[14.5px] leading-[1.7] text-ink !outline-none focus-visible:shadow-[inset_0_0_0_2px_rgb(var(--c-line-strong))] max-sm:text-[16px] sm:px-7 lg:min-h-0"
                         />
-                      </div>
-                    ) : (
-                      <div className="flex flex-1 items-center justify-center p-6 text-center">
-                        <p className="text-[14px] text-muted">No speech was detected in this audio file.</p>
-                      </div>
-                    )}
-                  </div>
-                )}
+                      ) : (
+                        <TranscriptView
+                          result={status.result}
+                          speakers={settings.speakers}
+                          text={isEdited || !status.result.utterances.length ? editedText : null}
+                          spoken={spoken}
+                          onSeek={(seconds) => seekRef.current?.(seconds)}
+                        />
+                      )}
+                    </>
+                  )}
+                </div>
               </div>
 
               {dragging ? <DropOver label="Drop to replace" /> : null}
@@ -493,5 +544,31 @@ export function SpeechToTextStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
         settings={settings}
       />
     </>
+  );
+}
+
+/** The middle of the transcript card while there are no words in it. */
+function StageMessage({
+  picture,
+  title,
+  detail,
+  role,
+  children,
+}: {
+  picture?: ReactNode;
+  title: string;
+  detail: string;
+  role?: "status" | "alert";
+  children?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center">
+      {picture ? <div className="mb-6 flex w-full justify-center">{picture}</div> : null}
+      <div role={role}>
+        <p className="text-[15px] font-semibold">{title}</p>
+        <p className="mx-auto mt-1.5 max-w-[360px] text-[13.5px] leading-relaxed text-muted [text-wrap:balance]">{detail}</p>
+      </div>
+      {children ? <div className="mt-5">{children}</div> : null}
+    </div>
   );
 }

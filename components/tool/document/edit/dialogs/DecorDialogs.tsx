@@ -79,9 +79,9 @@ function Preview({ store, decor, height = 250 }: { store: EditorStore; decor: De
   const m = shownMatrix(page).map((value) => value * k);
   const drawn = store.canvases.get(page.id)?.canvas;
   return (
-    <div className="grid place-items-center rounded-lg bg-hover p-4">
+    <div className="grid place-items-center rounded-xl bg-hover p-4">
       <div
-        className="fb-ed-paper relative overflow-hidden shadow-[0_0_0_1px_rgb(0_0_0/0.14)]"
+        className="fb-ed-paper relative overflow-hidden rounded-[2px] shadow-[0_0_0_1px_rgb(0_0_0/0.07),0_6px_16px_-6px_rgb(0_0_0/0.25)]"
         style={{ width: size.w * k, height: size.h * k, background: page.paper ?? "#fff" }}
       >
         <div
@@ -143,7 +143,7 @@ function StyleFields({
   size?: boolean;
 }) {
   return (
-    <span className="flex flex-wrap items-center gap-2">
+    <span className="flex flex-wrap items-center gap-2 max-sm:gap-1">
       <FontPick store={store} value={style.font} onChange={(font) => onChange({ ...style, font })} />
       {size ? (
         <NumberBox
@@ -160,7 +160,7 @@ function StyleFields({
         type="button"
         aria-pressed={style.bold}
         onClick={() => onChange({ ...style, bold: !style.bold })}
-        className={`h-9 w-9 rounded-md text-[14px] font-bold ${style.bold ? "fb-ed-on" : "hover:bg-hover"}`}
+        className={`h-9 w-9 rounded-md text-[14px] font-bold transition-colors ${style.bold ? "fb-ed-on" : "hover:bg-hover"}`}
       >
         B
       </button>
@@ -168,7 +168,7 @@ function StyleFields({
         type="button"
         aria-pressed={style.italic}
         onClick={() => onChange({ ...style, italic: !style.italic })}
-        className={`h-9 w-9 rounded-md text-[14px] italic ${style.italic ? "fb-ed-on" : "hover:bg-hover"}`}
+        className={`h-9 w-9 rounded-md text-[14px] italic transition-colors ${style.italic ? "fb-ed-on" : "hover:bg-hover"}`}
       >
         I
       </button>
@@ -252,7 +252,7 @@ export function BandsDialog({ store, open, onClose }: { store: EditorStore; open
               }));
               onClose();
             }}
-            className="h-10 rounded-md px-3 text-[14px] font-medium text-muted transition-colors hover:bg-danger-soft hover:text-danger disabled:pointer-events-none disabled:opacity-35"
+            className="-ml-3 h-9 rounded-md px-3 text-[13.5px] font-medium text-muted transition-colors hover:bg-danger-soft hover:text-danger disabled:invisible"
           >
             Remove
           </button>
@@ -262,7 +262,7 @@ export function BandsDialog({ store, open, onClose }: { store: EditorStore; open
               store.commit((now) => ({ ...now, decor: { ...decor, watermark: now.decor?.watermark } }));
               onClose();
             }}
-            className="fb-btn min-w-[180px]"
+            className="fb-btn min-w-[112px]"
           >
             Apply
           </button>
@@ -273,7 +273,7 @@ export function BandsDialog({ store, open, onClose }: { store: EditorStore; open
         <div>
           {band("header", "Header")}
           {band("footer", "Footer")}
-          <Part title="Put in the box you last clicked">
+          <Part title="Put in the picked box">
             <div className="flex flex-wrap gap-1.5">
               {NUMBERS.map((text) => (
                 <button
@@ -350,7 +350,7 @@ export function BandsDialog({ store, open, onClose }: { store: EditorStore; open
             />
           </Part>
         </div>
-        <div className="hidden pb-5 pr-5 pt-1 sm:block">{open ? <Preview store={store} decor={decor} height={320} /> : null}</div>
+        <div className="hidden pb-6 pr-6 pt-1 sm:block">{open ? <Preview store={store} decor={decor} height={320} /> : null}</div>
       </div>
     </Sheet>
   );
@@ -438,7 +438,7 @@ export function WatermarkDialog({ store, open, onClose }: { store: EditorStore; 
               }));
               onClose();
             }}
-            className="h-10 rounded-md px-3 text-[14px] font-medium text-muted transition-colors hover:bg-danger-soft hover:text-danger disabled:pointer-events-none disabled:opacity-35"
+            className="-ml-3 h-9 rounded-md px-3 text-[13.5px] font-medium text-muted transition-colors hover:bg-danger-soft hover:text-danger disabled:invisible"
           >
             Remove
           </button>
@@ -449,7 +449,7 @@ export function WatermarkDialog({ store, open, onClose }: { store: EditorStore; 
               store.commit((now) => ({ ...now, decor: { ...(now.decor ?? FRESH_DECOR), watermark: mark } }));
               onClose();
             }}
-            className="fb-btn min-w-[180px]"
+            className="fb-btn min-w-[112px]"
           >
             Apply
           </button>
@@ -479,15 +479,15 @@ export function WatermarkDialog({ store, open, onClose }: { store: EditorStore; 
                     aria-label="Words of the watermark"
                     maxLength={120}
                     onChange={(event) => set({ text: event.target.value })}
-                    className="fb-input mt-3 !h-11"
+                    className="fb-input mt-3"
                   />
-                  <div className="mt-2 flex flex-wrap gap-1.5">
+                  <div className="mt-2 flex flex-wrap gap-1">
                     {READY.map((text) => (
                       <button
                         key={text}
                         type="button"
                         onClick={() => set({ text })}
-                        className="h-8 max-lg:h-10 rounded-md bg-hover px-2.5 text-[12.5px] transition-colors hover:bg-active"
+                        className="h-8 max-lg:h-10 rounded-md bg-hover px-1.5 text-[12px] font-medium text-muted transition-colors hover:text-ink hover:bg-active"
                       >
                         {text}
                       </button>
@@ -542,7 +542,7 @@ export function WatermarkDialog({ store, open, onClose }: { store: EditorStore; 
           )}
           {section(
             "How it looks",
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-x-5 gap-y-4 sm:grid-cols-3">
               <Range
                 label="Opacity"
                 min={0.03}
@@ -570,7 +570,7 @@ export function WatermarkDialog({ store, open, onClose }: { store: EditorStore; 
                 show={`${mark.angle}°`}
                 onChange={(angle) => set({ angle })}
               />
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-3">
                 <Choice
                   label="Place"
                   value={mark.tile ? "tile" : mark.place}
@@ -596,7 +596,7 @@ export function WatermarkDialog({ store, open, onClose }: { store: EditorStore; 
             <PagesFields value={mark.pages} count={doc.pages.length} onChange={(pages) => set({ pages })} />,
           )}
         </div>
-        <div className="hidden pb-5 pr-5 pt-1 sm:block">{open ? <Preview store={store} decor={decor} height={320} /> : null}</div>
+        <div className="hidden pb-6 pr-6 pt-1 sm:block">{open ? <Preview store={store} decor={decor} height={320} /> : null}</div>
       </div>
     </Sheet>
   );
@@ -660,7 +660,7 @@ export function PaperDialog({ store, open, onClose }: { store: EditorStore; open
         ) : null}
       </Part>
       <Part title="Colour">
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5 max-sm:grid max-sm:grid-cols-5 max-sm:gap-y-3">
           {PAPER_COLORS.map((color) => (
             <button
               key={color}
@@ -669,14 +669,14 @@ export function PaperDialog({ store, open, onClose }: { store: EditorStore; open
               aria-pressed={now === color}
               data-sound="select"
               onClick={() => set(color)}
-              className={`h-9 w-9 rounded-md border border-ink/15 transition-transform hover:scale-105 ${now === color ? "ring-2 ring-ink ring-offset-2 ring-offset-panel" : ""}`}
+              className={`h-9 w-9 rounded-full border border-ink/15 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 transition-transform duration-150 hover:scale-105 motion-reduce:transition-none ${now === color ? "ring-2 ring-ink ring-offset-2 ring-offset-panel" : ""}`}
               style={{ background: color }}
             />
           ))}
           <ColorPick label="Any colour" value={now} onChange={set} />
         </div>
         <p className="mt-3 text-[13px] leading-snug text-muted">
-          The page lies on it. Pages that paint their own white over everything stay white.
+          Pages that paint their own white stay white.
         </p>
       </Part>
     </Sheet>

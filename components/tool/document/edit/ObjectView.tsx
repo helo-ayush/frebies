@@ -258,7 +258,7 @@ export const ObjectView = memo(function ObjectView({
       className={`group/move ${reachable && !outline ? "pointer-events-auto" : "pointer-events-none"} ${selected ? "touch-none" : ""} ${
         editing
           ? ""
-          : `${object.lock ? "cursor-default" : "cursor-move"} ${reachable && !selected && !outline ? "hover:shadow-[0_0_0_calc(1.5px/var(--z))_#f2552c]" : ""}`
+          : `${object.lock ? "cursor-default" : "cursor-move"} ${reachable && !selected && !outline ? "hover:shadow-[0_0_0_calc(1.5px/var(--z))_rgb(var(--c-accent))]" : ""}`
       }`}
     >
       {object.type === "text" && reachable && tool === "select" && !selected && !editing && !object.lock ? (

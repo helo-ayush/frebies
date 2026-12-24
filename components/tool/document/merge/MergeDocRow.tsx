@@ -1,27 +1,33 @@
 "use client";
 
 import { useState } from "react";
-import { Reorder, useDragControls } from "motion/react";
+import { Reorder, motion, useDragControls } from "motion/react";
 import {
   ArrowDown,
   ArrowUp,
   ChevronDown,
-  FileText,
   GripVertical,
-  Loader2,
   X,
 } from "lucide-react";
 import { ToolIcon, ToolText, Segmented } from "@/components/tool/kit";
+import { PaperThumb } from "../DocumentKit";
 import { formatBytes, pagesOf, parseRanges, rangeLabel } from "../model";
 import type { MergeQueueItem } from "./useMergeQueue";
 
 const ROTATIONS = [0, 90, 180, 270];
+
+/** A card comes up off the stage while it is dragged. */
+const LIFT = {
+  rest: { boxShadow: "0px 0px 0px 0px rgba(0, 0, 0, 0)" },
+  lifted: { boxShadow: "0px 18px 40px -12px rgba(0, 0, 0, 0.45)" },
+};
 
 export function MergeDocRow({
   item,
   index,
   total,
   locked,
+  blankAfter,
   onRangeChange,
   onRotationChange,
   onMove,
@@ -31,6 +37,8 @@ export function MergeDocRow({
   index: number;
   total: number;
   locked: boolean;
+  /** A blank page goes in after this file. */
+  blankAfter: boolean;
   onRangeChange: (id: string, value: string) => void;
   onRotationChange: (id: string, rotation: number) => void;
   onMove: (id: string, delta: number) => void;
@@ -63,71 +71,68 @@ export function MergeDocRow({
       value={item}
       dragListener={false}
       dragControls={controls}
-      whileDrag={{ zIndex: 5, boxShadow: "0 12px 32px rgba(0, 0, 0, 0.22)" }}
-      className="relative list-none border-b border-line bg-panel"
+      initial={false}
+      animate="rest"
+      whileDrag="lifted"
+      variants={{ rest: { zIndex: 0 }, lifted: { zIndex: 5 } }}
+      className="relative list-none"
     >
-      <div className="flex items-center gap-3 py-2.5 pl-1.5 pr-2 sm:gap-4 sm:pl-2 sm:pr-3">
-        <button
-          type="button"
-          aria-label={`Drag ${item.name} to reorder`}
-          title="Drag to reorder"
-          disabled={locked}
-          onPointerDown={(event) => {
-            if (!locked) controls.start(event);
-          }}
-          className="-mr-2 flex h-14 w-9 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-faint transition-colors hover:bg-hover hover:text-ink active:cursor-grabbing disabled:pointer-events-none disabled:opacity-40 sm:-mr-2.5"
-        >
-          <GripVertical size={16} aria-hidden />
-        </button>
+      <motion.div
+        variants={LIFT}
+        transition={{ duration: 0.16 }}
+        className="group rounded-xl border border-line bg-panel transition-colors hover:border-line-strong"
+      >
+        <div className="flex items-center gap-3 py-3 pl-1.5 pr-2 sm:gap-4 sm:pl-2 sm:pr-3">
+          <button
+            type="button"
+            aria-label={`Drag ${item.name} to reorder`}
+            title="Drag to reorder"
+            disabled={locked}
+            onPointerDown={(event) => {
+              if (!locked) controls.start(event);
+            }}
+            className="-mr-2 flex h-14 w-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-faint transition-colors hover:bg-hover hover:text-ink active:cursor-grabbing disabled:pointer-events-none disabled:opacity-40 max-sm:w-10 max-sm:-mx-1.5"
+          >
+            <GripVertical size={16} aria-hidden />
+          </button>
 
-        <span className="fb-num w-4 shrink-0 text-center text-[13px] text-faint max-sm:hidden">{index + 1}</span>
-
-        <span className="relative grid h-[58px] w-[44px] shrink-0 place-items-center">
-          {item.thumbnail ? (
-            <img
-              src={item.thumbnail.dataUrl}
-              alt=""
-              draggable={false}
-              className="block max-h-[58px] max-w-[44px] rounded-[4px] bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.14)]"
+          <span className="relative">
+            <PaperThumb
+              src={item.thumbnail?.dataUrl}
+              pages={item.pages.length}
+              busy={reading || item.thumbnailState === "loading"}
             />
-          ) : (
-            <span className="grid h-full w-full place-items-center rounded-[4px] bg-hover text-faint">
-              {reading || item.thumbnailState === "loading" ? null : <FileText size={18} aria-hidden />}
+            <span className="fb-num absolute -left-1 bottom-0 grid h-[19px] min-w-[19px] place-items-center rounded-full bg-ink px-1 text-[11.5px] font-semibold leading-none text-on-ink shadow-[0_0_0_2px_rgb(var(--c-panel))]">
+              {index + 1}
             </span>
-          )}
-          {reading || item.thumbnailState === "loading" ? (
-            <span className="absolute inset-0 grid place-items-center">
-              <Loader2 size={16} className={`animate-spin ${item.thumbnail ? "text-neutral-600" : "text-muted"}`} aria-hidden />
-            </span>
-          ) : null}
-        </span>
-
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-[14.5px] font-medium" title={item.name}>
-            {item.name}
-          </p>
-          <p className="fb-num mt-0.5 truncate text-[13px] text-muted" title={summary}>
-            {summary}
-          </p>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-0.5">
-          <span className="flex gap-0.5 max-sm:hidden">
-            <ToolIcon
-              label={`Move ${item.name} earlier`}
-              onClick={() => onMove(item.id, -1)}
-              disabled={locked || reading || index === 0}
-            >
-              <ArrowUp size={16} aria-hidden />
-            </ToolIcon>
-            <ToolIcon
-              label={`Move ${item.name} later`}
-              onClick={() => onMove(item.id, 1)}
-              disabled={locked || reading || index === total - 1}
-            >
-              <ArrowDown size={16} aria-hidden />
-            </ToolIcon>
           </span>
+
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[14.5px] font-semibold tracking-[-0.012em]" title={item.name}>
+              {item.name}
+            </p>
+            <p className="fb-num mt-1 truncate text-[13px] text-muted" title={summary}>
+              {summary}
+            </p>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-0.5">
+            <span className="flex gap-0.5 transition-opacity duration-150 max-sm:hidden [@media(hover:hover)]:opacity-0 group-focus-within:!opacity-100 group-hover:!opacity-100">
+              <ToolIcon
+                label={`Move ${item.name} earlier`}
+                onClick={() => onMove(item.id, -1)}
+                disabled={locked || reading || index === 0}
+              >
+                <ArrowUp size={16} aria-hidden />
+              </ToolIcon>
+              <ToolIcon
+                label={`Move ${item.name} later`}
+                onClick={() => onMove(item.id, 1)}
+                disabled={locked || reading || index === total - 1}
+              >
+                <ArrowDown size={16} aria-hidden />
+              </ToolIcon>
+            </span>
           <button
             type="button"
             onClick={() => setExpanded((open) => !open)}
@@ -156,7 +161,7 @@ export function MergeDocRow({
       </div>
 
       {expanded && !reading && (
-        <div className="grid gap-x-8 gap-y-5 px-4 pb-5 pt-1.5 md:max-lg:grid-cols-[minmax(0,1fr)_240px] xl:grid-cols-[minmax(0,1fr)_240px] sm:pl-[142px] sm:pr-5">
+        <div className="fb-unfold grid gap-x-8 gap-y-5 border-t border-line px-4 pb-5 pt-4 md:grid-cols-[minmax(0,1fr)_232px] lg:max-xl:grid-cols-1 sm:px-5">
           <div className="flex gap-2 sm:hidden">
             <ToolText
               className="!h-10 flex-1 justify-center"
@@ -243,6 +248,15 @@ export function MergeDocRow({
           </div>
         </div>
       )}
+      </motion.div>
+
+      {blankAfter ? (
+        <p className="flex items-center justify-center gap-3 pt-2.5 text-[12.5px] text-faint">
+          <span aria-hidden className="h-px w-10 bg-line-strong" />
+          Blank page
+          <span aria-hidden className="h-px w-10 bg-line-strong" />
+        </p>
+      ) : null}
     </Reorder.Item>
   );
 }

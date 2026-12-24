@@ -8,7 +8,6 @@ import {
   AlignRight,
   ALargeSmall,
   Bold,
-  Check,
   Combine,
   Highlighter,
   IndentDecrease,
@@ -73,7 +72,7 @@ import {
   type TextObject,
 } from "./model";
 import { documentFonts, paraOfSelection, styleOfSelection, useEditor, type EditorStore } from "./store";
-import { BarButton, Caret, ColorPick, MenuRow, NumberBox, Pop, QUIET, Rule, Slider } from "./ui";
+import { BarButton, Caret, ColorPick, MenuRow, NumberBox, Pop, PopHead, QUIET, Rule, Slider, segment } from "./ui";
 
 const SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64, 72, 96];
 
@@ -111,7 +110,7 @@ export function FontPick({
               toggle();
             }}
             style={{ width: wide }}
-            className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-md border border-line-strong bg-raised px-2.5 text-left text-[14px] transition-colors hover:bg-hover [@media(pointer:coarse)]:h-10"
+            className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-md border border-line-strong bg-raised px-2.5 text-left text-[13.5px] transition-colors hover:border-faint/70 [@media(pointer:coarse)]:h-10"
           >
             <span className="truncate" style={labelCss(value)}>
               {fontLabel(value)}
@@ -193,7 +192,7 @@ function FontList({
     );
   };
   const head = (text: string) => (
-    <p className="sticky top-0 z-[1] bg-raised px-4 pb-1 pt-2.5 text-[12.5px] text-faint">
+    <p className="sticky top-0 z-[1] bg-raised px-4 pb-1 pt-3 text-[12px] font-medium text-faint">
       {text}
     </p>
   );
@@ -269,7 +268,8 @@ function ListPick({ store, type }: { store: EditorStore; type: "bullet" | "numbe
       >
         {(close) => (
           <div>
-            <div className="grid grid-cols-3 gap-0.5 p-1.5">
+            <PopHead>{label}</PopHead>
+            <div className="grid grid-cols-3 gap-0.5 px-1.5 pb-1.5">
               {marks.map((mark) => (
                 <button
                   key={mark}
@@ -278,7 +278,7 @@ function ListPick({ store, type }: { store: EditorStore; type: "bullet" | "numbe
                   data-sound="select"
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => (set(mark), close())}
-                  className={`h-11 rounded-md text-[16px] ${on && now?.mark === mark ? "fb-ed-on" : "hover:bg-hover"}`}
+                  className={`h-11 rounded-md text-[16px] transition-colors ${on && now?.mark === mark ? "fb-ed-on" : "hover:bg-hover"}`}
                   style={type === "bullet" ? { fontFamily: '"fb-symbols", "fb-arimo", sans-serif' } : undefined}
                 >
                   {type === "number" ? [1, 2, 3].map((n) => numberMark(mark, n)).join(" ") : mark}
@@ -286,7 +286,7 @@ function ListPick({ store, type }: { store: EditorStore; type: "bullet" | "numbe
               ))}
             </div>
             {type === "bullet" ? (
-              <label className="flex items-center gap-2 border-t border-line px-3 py-2 text-[13px]">
+              <label className="flex items-center gap-2 border-t border-line px-4 py-2.5 text-[13px]">
                 Your own
                 <input
                   value={typed}
@@ -300,7 +300,7 @@ function ListPick({ store, type }: { store: EditorStore; type: "bullet" | "numbe
                 />
               </label>
             ) : on ? (
-              <span className="flex items-center gap-2 border-t border-line px-3 py-2 text-[13px]">
+              <span className="flex items-center gap-2 border-t border-line px-4 py-2.5 text-[13px]">
                 Start at
                 <NumberBox
                   label="Start at"
@@ -334,7 +334,7 @@ export function LinkPick({ store, look }: { store: EditorStore; look: Style }) {
   return (
     <Pop
       label="Link"
-      width={290}
+      width={312}
       button={(open, toggle, ref) => (
         <button
           ref={ref}
@@ -355,7 +355,9 @@ export function LinkPick({ store, look }: { store: EditorStore; look: Style }) {
       )}
     >
       {(close) => (
-        <div className="p-3">
+        <>
+        <PopHead>Link</PopHead>
+        <div className="px-4 pb-4">
           <input
             autoFocus
             type="text"
@@ -370,10 +372,10 @@ export function LinkPick({ store, look }: { store: EditorStore; look: Style }) {
                 put(close);
               }
             }}
-            className="fb-input !h-9 w-full !px-2.5 !text-[13.5px]"
+            className="fb-input w-full !text-[13.5px]"
           />
           <div className="mt-2.5 grid grid-cols-2 gap-2">
-            <button type="button" onClick={() => put(close)} className="fb-btn !h-9 !px-3 !text-[13px]">
+            <button type="button" onClick={() => put(close)} className="fb-btn">
               {look.link ? "Change" : "Add link"}
             </button>
             <button
@@ -383,13 +385,14 @@ export function LinkPick({ store, look }: { store: EditorStore; look: Style }) {
                 linkSelection(store, null);
                 close();
               }}
-              className={`${QUIET} !h-9 !px-3 !text-[13px]`}
+              className={QUIET}
             >
               <Unlink size={14} aria-hidden />
               Remove
             </button>
           </div>
         </div>
+        </>
       )}
     </Pop>
   );
@@ -537,10 +540,10 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
       >
         <IndentIncrease {...ICON} />
       </BarButton>
-      <Drop label="Spacing between lines, paragraphs and letters" icon={<UnfoldVertical {...ICON} />} width={246}>
+      <Drop label="Spacing between lines, paragraphs and letters" head="Spacing" icon={<UnfoldVertical {...ICON} />} width={246}>
         {() => (
           <>
-            <div className="grid grid-cols-4 gap-0.5 border-b border-line p-1.5">
+            <div className="mx-4 mb-1.5 flex rounded-lg bg-active p-0.5">
               {[1, 1.15, 1.5, 2].map((value) => (
                 <button
                   key={value}
@@ -548,7 +551,7 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
                   data-sound="select"
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => spaceLines(store, value * 1.15)}
-                  className={`fb-num h-9 rounded-md text-[13px] ${Math.abs(spacing - value * 1.15) < 0.03 ? "fb-ed-on font-medium" : "hover:bg-hover"}`}
+                  className={`fb-num flex-1 !px-1 ${segment(Math.abs(spacing - value * 1.15) < 0.03)}`}
                 >
                   {value}
                 </button>
@@ -636,10 +639,10 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
         <Paintbrush {...ICON} />
       </BarButton>
       <LinkPick store={store} look={look} />
-      <Drop label="More for text" icon={<ALargeSmall size={18} strokeWidth={1.8} aria-hidden />} width={272}>
+      <Drop label="More for text" head="Letters" icon={<ALargeSmall size={18} strokeWidth={1.8} aria-hidden />} width={272}>
         {(close) => (
           <>
-            <div className="grid grid-cols-4 gap-0.5 border-b border-line p-1.5">
+            <div className="mx-4 mb-1.5 flex rounded-lg bg-active p-0.5">
               {(
                 [
                   ["upper", "ABC"],
@@ -656,7 +659,7 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
                   }
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={keep(() => setCase(store, how))}
-                  className="h-9 rounded-md text-[14px] hover:bg-hover"
+                  className={`flex-1 !px-1 ${segment(false)} !text-ink hover:bg-hover`}
                 >
                   {label}
                 </button>
@@ -700,7 +703,7 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
               <>
                 <MenuRow
                   label="Wrap inside the box"
-                  icon={boxes[0].wrap ? <Check {...ICON} /> : <span />}
+                  on={Boolean(boxes[0].wrap)}
                   onClick={() =>
                     textBoxes(store, (box) => ({ wrap: !boxes[0].wrap, w: Math.max(box.w, 20), max: undefined }))
                   }

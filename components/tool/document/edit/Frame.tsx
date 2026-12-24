@@ -198,9 +198,8 @@ export function Frame({
         <svg width="1" height="1" className="pointer-events-none absolute left-0 top-0 overflow-visible" aria-hidden>
           <path
             d={`M${ends[0].x} ${ends[0].y}L${ends[1].x} ${ends[1].y}`}
-            stroke="#f2552c"
             strokeOpacity={0.85}
-            style={{ strokeWidth: px(1.5) }}
+            style={{ stroke: "rgb(var(--c-accent))", strokeWidth: px(1.5) }}
             fill="none"
           />
         </svg>

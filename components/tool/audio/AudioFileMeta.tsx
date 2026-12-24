@@ -6,7 +6,7 @@ import { FileRow } from "@/components/tool/kit";
 import type { AudioItem } from "./useAudioFile";
 import { formatBytes, formatTime } from "./format";
 
-/** The loaded audio file: name, the facts about it, replace and remove. */
+/** The loaded audio file, as the head of its card: name, the facts about it, replace and remove. */
 export function AudioFileMeta({
   item,
   formatLabel,
@@ -33,8 +33,8 @@ export function AudioFileMeta({
   return (
     <FileRow
       flush
-      className="shrink-0 border-b border-line"
-      icon={<AudioLines size={17} aria-hidden />}
+      className="rounded-t-2xl pt-1.5 sm:px-1"
+      icon={<AudioLines size={18} strokeWidth={1.9} aria-hidden />}
       name={item.name}
       meta={details}
       onReplace={onReplace}

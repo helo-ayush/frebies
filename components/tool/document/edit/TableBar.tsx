@@ -173,9 +173,9 @@ function TableControls({ store, table }: { store: EditorStore; table: TableObjec
         onChange={(fill) => cellFill(store, fill)}
         onNone={() => cellFill(store, null)}
       />
-      <Drop label="Lines" icon={<Grid2x2 {...ICON} />} text="Lines" width={226}>
+      <Drop label="Lines" head="Lines" icon={<Grid2x2 {...ICON} />} text="Lines" width={226}>
         {() => (
-          <div className="p-2">
+          <div className="px-2 pb-3">
             <div className="grid grid-cols-4">
               {EDGES.map(({ id, label, art }) => (
                 <BarButton key={id} label={label} onClick={() => cellEdges(store, id, edge)} className="!h-11">
@@ -193,7 +193,7 @@ function TableControls({ store, table }: { store: EditorStore; table: TableObjec
                 </BarButton>
               ))}
             </div>
-            <div className="mt-2 flex items-center gap-1.5 border-t border-line pt-2">
+            <div className="-mx-2 mt-2 flex items-center gap-1.5 border-t border-line px-2.5 pt-2.5">
               <ColorPick label="Line colour" value={edge.color} onChange={(color) => setEdge({ ...edge, color })} />
               <NumberBox
                 label="Line thickness"
@@ -214,7 +214,7 @@ function TableControls({ store, table }: { store: EditorStore; table: TableObjec
                 <span className="block w-4 border-t-2 border-dashed border-current" />
               </BarButton>
             </div>
-            <p className="pt-2 text-[12.5px] text-muted">Set the line, then choose where it goes.</p>
+            <p className="px-2 pt-2.5 text-[12.5px] leading-snug text-faint">Set the line, then where it goes.</p>
           </div>
         )}
       </Drop>
@@ -236,9 +236,9 @@ function TableControls({ store, table }: { store: EditorStore; table: TableObjec
         </BarButton>
       ))}
       <Rule />
-      <Drop label="Table looks" text="Looks" width={316}>
+      <Drop label="Table looks" head="Looks" text="Looks" width={348}>
         {(close) => (
-          <div className="grid grid-cols-3 gap-1 p-2">
+          <div className="grid grid-cols-4 gap-0.5 px-2 pb-2">
             {LOOKS.map((look) => (
               <button
                 key={look.id}
@@ -247,7 +247,7 @@ function TableControls({ store, table }: { store: EditorStore; table: TableObjec
                 data-sound="select"
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => (tableLook(store, look.id), close())}
-                className="grid place-items-center gap-1.5 rounded-lg p-2 hover:bg-hover"
+                className="grid place-items-center gap-1.5 rounded-lg p-2 transition-colors hover:bg-hover"
               >
                 <LookArt id={look.id} />
                 <span className="max-w-full truncate text-[12px] leading-none">{look.label}</span>

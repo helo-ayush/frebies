@@ -51,12 +51,12 @@ export function RemoverControls({
           <div role="group" aria-label="Background" className="grid grid-cols-2 gap-1.5">
             {REMOVER_BACKGROUNDS.map((entry) => {
               const selected = settings.background === entry.value;
-              const cell = `relative flex h-10 items-center gap-2.5 rounded-md border px-3 text-left text-[13.5px] font-medium transition-colors ${
+              const cell = `relative flex h-9 items-center gap-2.5 rounded-md border px-3 text-left text-[13.5px] max-lg:h-10 font-medium transition-colors ${
                 selected
-                  ? "border-ink bg-raised shadow-[inset_0_0_0_1px_rgb(var(--c-ink))]"
-                  : "border-line-strong bg-raised hover:bg-hover"
+                  ? "border-ink bg-hover text-ink"
+                  : "border-line-strong bg-raised text-muted hover:border-faint/70 hover:text-ink"
               }`;
-              const swatch = "h-[18px] w-[18px] shrink-0 rounded-full border border-line-strong";
+              const swatch = "h-4 w-4 shrink-0 rounded-full border border-line-strong";
               if (entry.value === "color") {
                 return (
                   <label

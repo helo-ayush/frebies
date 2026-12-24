@@ -47,6 +47,9 @@ const MAX_Z = 32;
 /** Never blow a tiny image up past this just to fill the window. */
 const MAX_FIT = 8;
 
+/** Width of the mount around the picture. It lies outside the picture, so no pixel is covered or cut. */
+const MOUNT = 7;
+
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 type View = { z: number | null; x: number; y: number };
@@ -95,6 +98,7 @@ export function ImageViewer({
   onModeChange,
   busy = false,
   busyLabel,
+  progress,
   dragging = false,
   dropLabel = "Drop to add",
   title,
@@ -110,6 +114,8 @@ export function ImageViewer({
   /** Sweeps a scan line over the picture. */
   busy?: boolean;
   busyLabel?: string;
+  /** 0 to 1: a slim bar next to the busy label. */
+  progress?: number;
   /** A file is being held over the stage. */
   dragging?: boolean;
   dropLabel?: string;
@@ -152,9 +158,9 @@ export function ImageViewer({
   // A different picture starts from fit; a new render of the same one keeps its place.
   useEffect(() => setView(FIT), [before.src]);
 
-  const padX = box.w < 520 ? 14 : 40;
+  const padX = box.w < 520 ? 12 + MOUNT : 40;
   // Room for the note above the picture and the zoom keys below it.
-  const padY = box.w < 520 ? 52 : 62;
+  const padY = box.w < 520 ? 64 + MOUNT : 68;
   const narrow = box.w > 0 && box.w < 440;
   const fit =
     box.w > 0 && box.h > 0
@@ -390,7 +396,7 @@ export function ImageViewer({
   return (
     <div
       className={`flex min-h-0 min-w-0 flex-1 flex-col ${
-        full ? "fixed inset-0 z-[80] bg-canvas" : "relative max-lg:min-h-[max(320px,44svh)]"
+        full ? "fixed inset-0 z-[80] bg-canvas" : "relative max-lg:min-h-[max(330px,47svh)]"
       } ${className}`}
       role={full ? "dialog" : undefined}
       aria-modal={full || undefined}
@@ -421,7 +427,7 @@ export function ImageViewer({
         onPointerCancel={onPointerUp}
         onDoubleClick={onDoubleClick}
         onKeyDown={onKeyDown}
-        className="fb-stage relative min-h-0 min-w-0 flex-1 select-none overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink"
+        className="app-desk relative min-h-0 min-w-0 flex-1 select-none overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink"
         style={{
           touchAction: zoomed ? "none" : "pan-y",
           cursor: zoomed ? (grabbing ? "grabbing" : "grab") : shownMode === "compare" ? "ew-resize" : "default",
@@ -433,14 +439,11 @@ export function ImageViewer({
 
         {box.w > 0 && !blank ? (
           <div
-            className={`absolute left-0 top-0 ${backing}`}
-            style={{
-              width: w,
-              height: h,
-              transform: `translate(${left}px, ${top}px)`,
-              boxShadow: "0 0 0 1px rgb(var(--c-ink) / 0.1)",
-            }}
+            className="absolute left-0 top-0"
+            style={{ width: w, height: h, transform: `translate(${left}px, ${top}px)` }}
           >
+            <span aria-hidden className="app-lift absolute rounded-md bg-raised" style={{ inset: -MOUNT }} />
+            <span aria-hidden className={`absolute inset-0 shadow-[0_0_0_1px_rgb(var(--c-ink)/0.08)] ${backing}`} />
             {(shownMode !== "after" || !after) && !unreadable.includes(before.src) ? (
               <img
                 src={before.src}
@@ -481,8 +484,8 @@ export function ImageViewer({
 
         {blank ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center text-[14px] text-muted">
-            <span className="grid h-12 w-12 place-items-center rounded-xl bg-hover">
-              <ImageOff size={20} aria-hidden />
+            <span className="app-float grid h-12 w-12 place-items-center rounded-xl bg-raised">
+              <ImageOff size={20} strokeWidth={1.9} aria-hidden />
             </span>
             {busy ? "Opening the picture…" : "No preview for this file"}
           </div>
@@ -525,16 +528,27 @@ export function ImageViewer({
         {/* Tags */}
         {after && shownMode === "compare" ? (
           <>
-            <Tag source={before} className="left-3 top-3 max-w-[46%]" bare={narrow} />
-            <Tag source={after} className="right-3 top-3 max-w-[46%]" bare={narrow} />
+            <Tag source={before} className="left-3 top-3 max-w-[46%] sm:left-4 sm:top-4" bare={narrow} />
+            <Tag source={after} className="right-3 top-3 max-w-[46%] sm:right-4 sm:top-4" bare={narrow} />
           </>
         ) : inDialog ? null : (
-          <Tag source={current} className={`left-3 top-3 ${busy ? "max-w-[60%]" : "max-w-[calc(100%-24px)]"}`} />
+          <Tag source={current} className={`left-3 top-3 sm:left-4 sm:top-4 ${busy ? "max-w-[60%]" : "max-w-[calc(100%-24px)]"}`} />
         )}
         {busy ? (
-          <span role="status" className={`${PILL} right-3 ${after && shownMode === "compare" ? "top-12" : "top-3"}`}>
+          <span
+            role="status"
+            className={`${PILL} right-3 sm:right-4 ${after && shownMode === "compare" ? "top-12 sm:top-[52px]" : "top-3 sm:top-4"}`}
+          >
             <Loader2 size={14} aria-hidden className="animate-spin text-accent" />
-            {busyLabel ?? "Working"}
+            <span className="fb-num">{busyLabel ?? "Working"}</span>
+            {typeof progress === "number" ? (
+              <span aria-hidden className="block h-1 w-16 overflow-hidden rounded-full bg-active">
+                <span
+                  className="block h-full rounded-full bg-accent transition-[width] duration-300"
+                  style={{ width: `${clamp(progress, 0.04, 1) * 100}%` }}
+                />
+              </span>
+            ) : null}
           </span>
         ) : null}
 
@@ -543,28 +557,29 @@ export function ImageViewer({
           role="group"
           aria-label="Zoom"
           onPointerDown={(event) => event.stopPropagation()}
-          className={`absolute bottom-3 right-3 z-[3] items-center gap-0.5 rounded-xl bg-raised p-1 shadow-[0_0_0_1px_rgb(var(--c-ink)/0.08),0_2px_8px_rgb(0_0_0/0.14)] ${blank ? "hidden" : "flex"}`}
+          className={`app-float absolute bottom-3 right-3 z-[3] cursor-default items-center gap-0.5 rounded-xl bg-raised p-1 sm:bottom-4 sm:right-4 ${blank ? "hidden" : "flex"}`}
         >
           <ZoomKey label="Zoom out" onClick={() => zoomTo(z / 1.25)} className={narrow ? "hidden" : ""}>
-            <Minus size={14} aria-hidden />
+            <Minus size={16} strokeWidth={1.9} aria-hidden />
           </ZoomKey>
           <button
             type="button"
             onClick={() => zoomTo(actual)}
             title="Show actual pixels"
             aria-label={`Zoom ${percent}%. Show actual pixels`}
-            className="fb-num h-9 min-w-[54px] rounded-md px-1.5 text-[13px] font-medium transition-colors hover:bg-hover [@media(hover:none)]:h-10"
+            className="fb-num h-8 min-w-[50px] rounded-md px-1.5 text-[13px] font-medium transition-colors hover:bg-hover [@media(hover:none)]:h-10"
           >
             {percent}%
           </button>
           <ZoomKey label="Zoom in" onClick={() => zoomTo(z * 1.25)} className={narrow ? "hidden" : ""}>
-            <Plus size={14} aria-hidden />
+            <Plus size={16} strokeWidth={1.9} aria-hidden />
           </ZoomKey>
+          <span aria-hidden className="mx-1 h-4 w-px bg-line-strong" />
           <button
             type="button"
             onClick={() => setView(FIT)}
             aria-pressed={!zoomed}
-            className={`h-9 rounded-md px-3 text-[13px] font-medium transition-colors [@media(hover:none)]:h-10 ${
+            className={`h-8 rounded-md px-3 text-[13px] font-medium transition-colors [@media(hover:none)]:h-10 ${
               zoomed ? "text-muted hover:bg-hover hover:text-ink" : "bg-active text-ink"
             }`}
           >
@@ -575,11 +590,11 @@ export function ImageViewer({
             onClick={() => setChecker((value) => !value)}
             pressed={checker}
           >
-            <Grid2x2 size={15} aria-hidden />
+            <Grid2x2 size={16} strokeWidth={1.9} aria-hidden />
           </ZoomKey>
           {inDialog || full ? null : (
             <ZoomKey label="Open full window" onClick={() => setFull(true)} slot="viewer-open">
-              <Maximize size={14} aria-hidden />
+              <Maximize size={16} strokeWidth={1.9} aria-hidden />
             </ZoomKey>
           )}
         </div>
@@ -615,7 +630,7 @@ function ZoomKey({
       aria-pressed={pressed}
       title={label}
       data-slot={slot}
-      className={`grid h-9 w-9 place-items-center rounded-md transition-colors hover:bg-hover hover:text-ink [@media(hover:none)]:h-10 [@media(hover:none)]:w-10 ${
+      className={`grid h-8 w-8 place-items-center rounded-md transition-colors hover:bg-hover hover:text-ink [@media(hover:none)]:h-10 [@media(hover:none)]:w-10 ${
         pressed ? "text-ink" : pressed === false ? "text-faint" : "text-muted"
       } ${className}`}
     >
@@ -626,7 +641,7 @@ function ZoomKey({
 
 /** A quiet note floating on the stage. It can sit over the picture, so it carries its own ground. */
 const PILL =
-  "pointer-events-none absolute z-[3] inline-flex h-7 items-center gap-2 rounded-full bg-raised px-3 text-[12.5px] font-medium shadow-[0_0_0_1px_rgb(var(--c-ink)/0.08),0_2px_8px_rgb(0_0_0/0.14)]";
+  "app-float pointer-events-none absolute z-[3] inline-flex h-7 items-center gap-2 rounded-full bg-raised px-3 text-[12.5px] font-medium";
 
 function Tag({
   source,

@@ -86,10 +86,10 @@ export function MarginMenu({ store }: { store: EditorStore }) {
     ...(files > 1 ? [{ value: "all" as Reach, label: "All pages" }] : []),
   ];
   return (
-    <Drop label="Margins" icon={<SquareDashed {...ICON} />} text={`Margins: ${label}`} width={324}>
+    <Drop label="Margins" head="Margins" icon={<SquareDashed {...ICON} />} text={`Margins: ${label}`} width={372}>
       {(close) => (
         <div>
-          <div role="group" aria-label="Which pages" className={`m-2 ${TRACK}`}>
+          <div role="group" aria-label="Which pages" className={`mx-4 mb-2 ${TRACK}`}>
             {reaches.map((item) => (
               <button
                 key={item.value}
@@ -104,7 +104,7 @@ export function MarginMenu({ store }: { store: EditorStore }) {
             ))}
           </div>
           {mixed ? (
-            <p className="mx-2 mb-2 rounded-md bg-hover px-3 py-2 text-[13px] leading-snug text-muted">
+            <p className="mx-4 mb-2 rounded-md bg-hover px-3 py-2 text-[12.5px] leading-snug text-muted">
               Pages here have different margins: every file keeps its own until you change it.
             </p>
           ) : null}
@@ -121,13 +121,14 @@ export function MarginMenu({ store }: { store: EditorStore }) {
                   setMargin(store, item.margin, reach);
                   close();
                 }}
-                className={`mx-1.5 flex w-[calc(100%-0.75rem)] items-center gap-3 rounded-md px-2.5 py-1.5 text-left ${on ? "fb-ed-row-on" : "hover:bg-hover"}`}
+                className={`mx-1.5 flex w-[calc(100%-0.75rem)] items-center gap-3 rounded-md px-2.5 py-1.5 text-left transition-colors ${on ? "fb-ed-row-on" : "hover:bg-hover"}`}
               >
                 <MarginArt margin={item.margin} />
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[14px] leading-tight">{item.label}</span>
-                  <span className="mt-0.5 block truncate text-[12.5px] leading-tight text-muted">{item.hint}</span>
+                  <span className="block text-[13.5px] leading-5">{item.label}</span>
+                  <span className="fb-num block truncate text-[12.5px] leading-4 text-muted">{item.hint}</span>
                 </span>
+                {on ? <Check size={15} strokeWidth={2} className="shrink-0" aria-hidden /> : null}
               </button>
             );
           })}
@@ -145,7 +146,7 @@ export function MarginMenu({ store }: { store: EditorStore }) {
             aria-expanded={custom}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => setCustom((value) => !value)}
-            className={`mx-1.5 flex min-h-[36px] w-[calc(100%-0.75rem)] items-center gap-2 rounded-md px-2.5 text-left text-[14px] ${!preset && page.margin ? "fb-ed-row-on" : "hover:bg-hover"}`}
+            className={`mx-1.5 flex min-h-[36px] w-[calc(100%-0.75rem)] items-center gap-2 rounded-md px-2.5 text-left text-[13.5px] transition-colors ${!preset && page.margin ? "fb-ed-row-on" : "hover:bg-hover"}`}
           >
             Custom
             <span className="fb-num ml-auto truncate pl-3 text-[12.5px] text-muted">
@@ -167,7 +168,7 @@ export function MarginMenu({ store }: { store: EditorStore }) {
           <Head>On screen</Head>
           <MenuRow
             label="Show margin lines"
-            icon={show ? <Check {...ICON} /> : <span />}
+            on={show}
             onClick={() => store.setPrefs({ margins: !show })}
           />
         </div>
@@ -181,7 +182,7 @@ export function MarginArt({ margin }: { margin: Margin | null }) {
   const m = margin ?? { top: 0, right: 0, bottom: 0, left: 0 };
   return (
     <svg width="26" height="36" viewBox="0 0 26 36" className="shrink-0 rounded-[2px] bg-white text-[#171717]" aria-hidden>
-      <rect x="0.5" y="0.5" width="25" height="35" fill="none" stroke="currentColor" strokeOpacity="0.35" />
+      <rect x="0.5" y="0.5" width="25" height="35" fill="none" stroke="currentColor" strokeOpacity="0.28" />
       <rect
         x={Math.max(1.5, m.left * k)}
         y={Math.max(1.5, m.top * k)}

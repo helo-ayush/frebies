@@ -101,7 +101,7 @@ function ThumbArt({
   return (
     <span
       ref={holder}
-      className="fb-ed-paper relative block overflow-hidden rounded-[2px]"
+      className="fb-ed-paper relative block overflow-hidden rounded-[3px] shadow-[0_0_0_1px_rgb(0_0_0/0.07),0_1px_2px_rgb(0_0_0/0.08),0_6px_14px_-6px_rgb(0_0_0/0.2)]"
       style={{ width: size.w * scale, height: size.h * scale, background: paper ?? "#ffffff" }}
     >
       <span
@@ -191,7 +191,7 @@ function Between({
   className?: string;
 }) {
   const key =
-    "flex h-7 flex-1 items-center justify-center gap-1 rounded-sm border border-line-strong bg-raised text-[12px] font-medium leading-none transition-colors hover:bg-active";
+    "flex h-7 flex-1 items-center justify-center gap-1 rounded-sm border border-line-strong bg-raised text-[12px] font-medium leading-none transition-colors hover:bg-hover";
   return (
     <div data-between={at} className={`group/gap relative flex items-center ${className}`} style={{ width: WIDTH }}>
       {children}
@@ -312,14 +312,14 @@ const Thumb = memo(function Thumb({
               onPick(page.id, event);
             }
           }}
-          className={`relative block cursor-grab rounded-[3px] outline-offset-4 transition-shadow ${
+          className={`relative block cursor-grab rounded-[3px] outline-offset-4 transition-shadow duration-150 ${
             active || (many && marked)
-              ? "ring-2 ring-ink ring-offset-2 ring-offset-side"
-              : "shadow-[0_0_0_1px_rgb(0_0_0/0.12)] hover:ring-2 hover:ring-line-strong hover:ring-offset-2 hover:ring-offset-side"
+              ? "ring-2 ring-ink ring-offset-[3px] ring-offset-side"
+              : "hover:ring-2 hover:ring-line-strong hover:ring-offset-[3px] hover:ring-offset-side"
           }`}
         >
           <ThumbArt store={store} page={page} index={i} count={count} queue={queue} />
-          {many && marked ? <span aria-hidden className="pointer-events-none absolute inset-0 bg-[rgb(23_23_23/0.14)]" /> : null}
+          {many && marked ? <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[3px] bg-[rgb(23_23_23/0.14)]" /> : null}
         </button>
         <div
           className={`absolute right-1 top-1 flex flex-col rounded-md bg-raised p-0.5 shadow-pop transition-opacity ${
@@ -329,10 +329,10 @@ const Thumb = memo(function Thumb({
           }`}
         >
           <Tiny label={`Turn page ${i + 1}`} onClick={() => store.rotatePages([page.id], 90)}>
-            <RotateCw size={13} aria-hidden />
+            <RotateCw size={14} strokeWidth={1.9} aria-hidden />
           </Tiny>
           <Tiny label={`Duplicate page ${i + 1}`} onClick={() => store.duplicatePages([page.id])}>
-            <Copy size={13} aria-hidden />
+            <Copy size={14} strokeWidth={1.9} aria-hidden />
           </Tiny>
           <Tiny
             label={`Delete page ${i + 1}`}
@@ -341,15 +341,19 @@ const Thumb = memo(function Thumb({
             slot="page-remove"
             onClick={() => store.deletePages([page.id])}
           >
-            <Trash2 size={13} aria-hidden />
+            <Trash2 size={14} strokeWidth={1.9} aria-hidden />
           </Tiny>
         </div>
       </div>
       <Between store={store} at={i + 1} onAddFiles={onAddFiles} className="h-[42px]">
         <span
-          className={`fb-num w-full text-center text-[12.5px] leading-[20px] [@media(hover:none)]:w-auto ${active ? "font-semibold" : "text-muted"}`}
+          className="flex w-full justify-center [@media(hover:none)]:w-auto"
         >
-          {i + 1}
+          <span
+            className={`fb-num min-w-[24px] rounded-full px-2 text-center text-[12px] leading-5 transition-colors ${active ? "bg-active font-semibold text-ink" : "text-muted"}`}
+          >
+            {i + 1}
+          </span>
         </span>
         <span
           aria-hidden
@@ -490,7 +494,7 @@ export function PageRail({
   return (
     <aside
       aria-label="Pages"
-      className={`flex min-h-0 w-[164px] shrink-0 flex-col border-r border-line bg-side ${className}`}
+      className={`flex min-h-0 w-[176px] shrink-0 flex-col border-r border-line bg-side ${className}`}
       onDragOver={(event) => {
         if (!carries(event)) return;
         event.preventDefault();
@@ -508,7 +512,7 @@ export function PageRail({
         onDropFiles(files, at);
       }}
     >
-      <div className="flex h-12 shrink-0 items-center justify-between pl-4 pr-1 lg:hidden">
+      <div className="flex h-12 shrink-0 items-center justify-between border-b border-line pl-4 pr-1 lg:hidden">
         <span className="text-[14px] font-semibold">Pages</span>
         <button
           type="button"
@@ -520,7 +524,7 @@ export function PageRail({
           <X size={17} aria-hidden />
         </button>
       </div>
-      <div ref={list} className="studio-main relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-3">
+      <div ref={list} className="studio-main relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-8 pb-3">
         <Between store={store} at={0} onAddFiles={onAddFiles} className="h-[30px]" />
         <ol className="flex flex-col">
           {pages.map((page, i) => (
@@ -544,7 +548,7 @@ export function PageRail({
         </div>
       </div>
       {many ? (
-        <div className="shrink-0 border-t border-line p-1.5">
+        <div className="shrink-0 border-t border-line p-2">
           <p className="flex items-center justify-between pl-2 text-[13px]">
             <span className="fb-num font-medium">{marked.length} pages</span>
             <button
@@ -570,13 +574,13 @@ export function PageRail({
                 onClick={run}
                 className={`[@media(pointer:coarse)]:!min-w-9 ${label.startsWith("Delete") ? "hover:!bg-danger-soft hover:!text-danger" : ""}`}
               >
-                <Icon size={16} aria-hidden />
+                <Icon size={16} strokeWidth={1.9} aria-hidden />
               </BarButton>
             ))}
           </div>
         </div>
       ) : null}
-      <div className="shrink-0 border-t border-line p-1.5">
+      <div className="shrink-0 border-t border-line p-2">
         <Pop
           label="Add pages"
           width={220}
@@ -586,7 +590,7 @@ export function PageRail({
               type="button"
               aria-expanded={open}
               onClick={toggle}
-              className="flex h-9 w-full items-center justify-center gap-2 rounded-md text-[13.5px] font-medium transition-colors hover:bg-active [@media(pointer:coarse)]:h-10"
+              className="flex h-9 w-full items-center justify-center gap-2 rounded-md text-[13px] font-medium transition-colors hover:bg-active [@media(pointer:coarse)]:h-10"
             >
               <Plus size={16} aria-hidden />
               Add pages

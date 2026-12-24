@@ -45,7 +45,6 @@ import {
   Signature,
   SquareCheck,
   SquareDashed,
-  Stamp,
   Strikethrough,
   Table2,
   TextCursorInput,
@@ -63,10 +62,10 @@ import { sizeLabel } from "./pages";
 import type { Format } from "./store";
 import { STAMPS, addDate, addStamp } from "./stamps";
 import { useEditor, type EditorStore } from "./store";
-import { Caret, MenuRow, NumberBox, Pop, QUIET } from "./ui";
+import { BarButton, Caret, Head, MenuRow, NumberBox, Pop, PopHead, QUIET } from "./ui";
 
-const ICON = { size: 19, strokeWidth: 1.6, "aria-hidden": true } as const;
-const SMALL = { size: 17, strokeWidth: 1.7, "aria-hidden": true } as const;
+const ICON = { size: 18, strokeWidth: 1.9, "aria-hidden": true } as const;
+const SMALL = { size: 16, strokeWidth: 1.9, "aria-hidden": true } as const;
 
 export type DialogName =
   | "new"
@@ -152,15 +151,19 @@ function Key({
       data-slot={slot}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
-      className={`fb-ed-key flex h-12 shrink-0 flex-col items-center justify-center gap-[5px] self-center transition-colors focus-visible:-outline-offset-2 disabled:pointer-events-none disabled:opacity-30 ${
+      className={`fb-ed-key flex h-12 shrink-0 flex-col items-center justify-center gap-1.5 self-center transition-colors duration-150 focus-visible:-outline-offset-2 disabled:pointer-events-none disabled:opacity-30 ${
         active ? "bg-active text-ink" : expanded ? "bg-hover text-ink" : "text-muted hover:bg-hover hover:text-ink"
       }`}
     >
-      {icon}
-      <span className="fb-ed-word flex items-center gap-0.5 whitespace-nowrap text-[12px] font-medium leading-none">
-        {label}
-        {caret ? <Caret open={expanded} size={10} /> : null}
+      <span className="relative grid place-items-center">
+        {icon}
+        {caret ? (
+          <span className="fb-ed-caret absolute left-full top-1/2 ml-[3px] -translate-y-1/2">
+            <Caret open={expanded} size={10} />
+          </span>
+        ) : null}
       </span>
+      <span className="fb-ed-word whitespace-nowrap text-[12px] font-medium leading-none">{label}</span>
     </button>
   );
 }
@@ -202,12 +205,6 @@ function Menu({
   );
 }
 
-const Head = ({ children }: { children: ReactNode }) => (
-  <p className="mt-1.5 border-t border-line px-4 pb-1 pt-2.5 text-[12.5px] text-faint first:mt-0 first:border-t-0">
-    {children}
-  </p>
-);
-
 function Choices({ store, list, close }: { store: EditorStore; list: Choice[]; close: () => void }) {
   const tool = useEditor(store, (s) => s.view.tool);
   return (
@@ -229,7 +226,7 @@ function Choices({ store, list, close }: { store: EditorStore; list: Choice[]; c
   );
 }
 
-const big = (icon: ReactNode) => <span className="[&_svg]:h-[19px] [&_svg]:w-[19px]">{icon}</span>;
+const big = (icon: ReactNode) => <span className="grid place-items-center [&_svg]:h-[18px] [&_svg]:w-[18px]">{icon}</span>;
 
 /** So many rows, so many columns: drag over the squares, as in Word. */
 function TablePick({ onPick }: { onPick: (rows: number, cols: number) => void }) {
@@ -237,8 +234,10 @@ function TablePick({ onPick }: { onPick: (rows: number, cols: number) => void })
   const [rows, setRows] = useState(4);
   const [cols, setCols] = useState(3);
   return (
-    <div className="p-3">
-      <div className="grid grid-cols-10 gap-[3px]" onPointerLeave={() => setOver(null)}>
+    <>
+      <PopHead aside={over ? `${over.r + 1} rows, ${over.c + 1} columns` : "Choose a size"}>Table</PopHead>
+      <div className="px-4 pb-4">
+      <div className="grid grid-cols-10 gap-1" onPointerLeave={() => setOver(null)}>
         {Array.from({ length: 80 }, (_, i) => {
           const r = Math.floor(i / 10);
           const c = i % 10;
@@ -252,15 +251,12 @@ function TablePick({ onPick }: { onPick: (rows: number, cols: number) => void })
               onPointerEnter={() => setOver({ r, c })}
               onFocus={() => setOver({ r, c })}
               onClick={() => onPick(r + 1, c + 1)}
-              className={`h-[21px] rounded-[4px] border ${on ? "border-ink bg-active" : "border-line-strong bg-raised"}`}
+              className={`h-[21px] rounded-[5px] border transition-colors duration-75 ${on ? "border-ink bg-active" : "border-line-strong bg-raised"}`}
             />
           );
         })}
       </div>
-      <p className="fb-num mt-2 text-center text-[13px] font-medium">
-        {over ? `${over.r + 1} rows, ${over.c + 1} columns` : "Choose a size"}
-      </p>
-      <div className="mt-2.5 flex items-center gap-1.5 border-t border-line pt-2.5 text-[12.5px] text-muted">
+      <div className="mt-3.5 flex items-center gap-1.5 text-[13px] text-muted">
         <NumberBox label="Rows" value={rows} min={1} max={200} width={36} onChange={setRows} />
         rows
         <NumberBox label="Columns" value={cols} min={1} max={40} width={34} onChange={setCols} />
@@ -269,15 +265,14 @@ function TablePick({ onPick }: { onPick: (rows: number, cols: number) => void })
           type="button"
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => onPick(rows, cols)}
-          className="fb-btn ml-auto !h-9 !px-3.5 !text-[13px]"
+          className="fb-btn ml-auto"
         >
           Add
         </button>
       </div>
-      <p className="mt-2.5 text-[12.5px] leading-snug text-muted">
-        Cells copied from Excel or Sheets come in as a table when you paste them.
-      </p>
-    </div>
+      <p className="mt-3 text-[12.5px] leading-snug text-faint">You can also paste cells from Excel or Sheets.</p>
+      </div>
+    </>
   );
 }
 
@@ -319,7 +314,7 @@ export function Ribbon({
   const find = useEditor(store, (s) => s.view.find.open);
   const dirty = useEditor(store, (s) => s.view.dirty);
   const prefs = useEditor(store, (s) => s.view.prefs);
-  const line = <span aria-hidden className="fb-ed-gap w-px shrink-0 bg-line" />;
+  const line = <span aria-hidden className="fb-ed-gap w-px shrink-0 bg-line-strong/70" />;
   const on = (list: Choice[]) => list.find((choice) => choice.tool === tool);
   const drawing = on(DRAWING);
   const marking = on(MARKS);
@@ -328,7 +323,7 @@ export function Ribbon({
 
   return (
     <div data-slot="ribbon" className="fb-ed-bar flex h-[60px] shrink-0 items-stretch bg-panel">
-      <div className="fb-ed-file flex min-w-0 items-center pl-1.5">
+      <div className="fb-ed-file flex min-w-0 shrink-0 items-center gap-0.5 pl-2">
         <NameBox store={store} />
         <CloseFile dirty={dirty} onClose={onClose}>
           {(open, press, ref) => (
@@ -340,7 +335,7 @@ export function Ribbon({
               aria-expanded={open}
               data-slot="file-close"
               onClick={press}
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink"
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-faint transition-colors hover:bg-hover hover:text-ink"
             >
               <X size={16} aria-hidden />
             </button>
@@ -349,7 +344,7 @@ export function Ribbon({
       </div>
 
       <div className="flex min-w-0 flex-1 items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div className="mx-auto flex shrink-0 items-stretch gap-px px-1.5">
+        <div className="mx-auto flex shrink-0 items-stretch px-1.5">
           <Menu label="File" icon={<FileText {...ICON} />} width={250}>
             {(close) => {
               const go = (work: () => void) => () => {
@@ -403,7 +398,8 @@ export function Ribbon({
             active={tool === "text"}
             onClick={() => store.setTool("text")}
           />
-          <Menu label="Table" icon={<Table2 {...ICON} />} width={286}>
+          {line}
+          <Menu label="Table" icon={<Table2 {...ICON} />} width={300}>
             {(close) => (
               <TablePick
                 onPick={(rows, cols) => {
@@ -423,79 +419,6 @@ export function Ribbon({
                   close();
                 }}
               />
-            )}
-          </Menu>
-          <Menu
-            label="Draw"
-            icon={drawing ? big(drawing.icon) : <Pencil {...ICON} />}
-            active={Boolean(drawing)}
-            width={210}
-          >
-            {(close) => <Choices store={store} list={DRAWING} close={close} />}
-          </Menu>
-          <Menu
-            label="Mark"
-            icon={marking ? big(marking.icon) : <Highlighter {...ICON} />}
-            active={Boolean(marking)}
-            width={210}
-          >
-            {(close) => <Choices store={store} list={MARKS} close={close} />}
-          </Menu>
-          <Menu
-            label="Erase"
-            icon={erasing ? big(erasing.icon) : <Eraser {...ICON} />}
-            active={Boolean(erasing)}
-            width={220}
-          >
-            {(close) => <Choices store={store} list={ERASING} close={close} />}
-          </Menu>
-          <Menu label="Sign" icon={<Signature {...ICON} />} width={234}>
-            {(close) => (
-              <>
-                <MenuRow
-                  label="Signature"
-                  icon={<Signature {...SMALL} />}
-                  onClick={() => {
-                    close();
-                    onDialog("sign");
-                  }}
-                />
-                <MenuRow
-                  label="Today’s date"
-                  icon={<CalendarDays {...SMALL} />}
-                  onClick={() => {
-                    close();
-                    addDate(store, spot());
-                  }}
-                />
-                <Head>Stamps</Head>
-                <div className="grid grid-cols-2 gap-1.5 px-3 pb-3 pt-1">
-                  {STAMPS.map((stamp) => (
-                    <button
-                      key={stamp.text}
-                      type="button"
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => {
-                        close();
-                        addStamp(store, stamp, spot());
-                      }}
-                      className="truncate rounded-md border-2 bg-white px-1.5 py-2 text-[11.5px] font-bold leading-none hover:bg-[#f3f3f3]"
-                      style={{ color: stamp.color, borderColor: stamp.color }}
-                    >
-                      {stamp.text}
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-          </Menu>
-          <Menu label="Forms" icon={filling ? big(filling.icon) : <CheckSquare {...ICON} />} active={Boolean(filling)}>
-            {(close) => (
-              <>
-                <Choices store={store} list={TICKS} close={close} />
-                <Head>Fields to fill in</Head>
-                <Choices store={store} list={FIELDS} close={close} />
-              </>
             )}
           </Menu>
           <Menu label="Insert" icon={<Plus {...ICON} />} active={tool === "link"} width={226}>
@@ -522,8 +445,8 @@ export function Ribbon({
                   <MenuRow label="QR code" icon={<QrCode {...SMALL} />} onClick={go(() => onDialog("qr"))} />
                   <MenuRow label="Barcode" icon={<Barcode {...SMALL} />} onClick={go(() => onDialog("barcode"))} />
                   <MenuRow
-                    label="Stamp or date"
-                    icon={<Stamp {...SMALL} />}
+                    label="Today’s date"
+                    icon={<CalendarDays {...SMALL} />}
                     onClick={go(() => addDate(store, spot()))}
                   />
                   <MenuRow
@@ -536,6 +459,81 @@ export function Ribbon({
                 </>
               );
             }}
+          </Menu>
+          {line}
+          <Menu
+            label="Draw"
+            icon={drawing ? big(drawing.icon) : <Pencil {...ICON} />}
+            active={Boolean(drawing)}
+            width={210}
+          >
+            {(close) => <Choices store={store} list={DRAWING} close={close} />}
+          </Menu>
+          <Menu
+            label="Mark"
+            icon={marking ? big(marking.icon) : <Highlighter {...ICON} />}
+            active={Boolean(marking)}
+            width={210}
+          >
+            {(close) => <Choices store={store} list={MARKS} close={close} />}
+          </Menu>
+          <Menu
+            label="Erase"
+            icon={erasing ? big(erasing.icon) : <Eraser {...ICON} />}
+            active={Boolean(erasing)}
+            width={220}
+          >
+            {(close) => <Choices store={store} list={ERASING} close={close} />}
+          </Menu>
+          {line}
+          <Menu label="Sign" icon={<Signature {...ICON} />} width={234}>
+            {(close) => (
+              <>
+                <MenuRow
+                  label="Signature"
+                  icon={<Signature {...SMALL} />}
+                  onClick={() => {
+                    close();
+                    onDialog("sign");
+                  }}
+                />
+                <MenuRow
+                  label="Today’s date"
+                  icon={<CalendarDays {...SMALL} />}
+                  onClick={() => {
+                    close();
+                    addDate(store, spot());
+                  }}
+                />
+                <Head>Stamps</Head>
+                <div className="grid grid-cols-2 gap-2 px-4 pb-4 pt-1.5">
+                  {STAMPS.map((stamp) => (
+                    <button
+                      key={stamp.text}
+                      type="button"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => {
+                        close();
+                        addStamp(store, stamp, spot());
+                      }}
+                      className="truncate rounded-md border-[1.5px] bg-white px-1.5 py-2 text-[11.5px] tracking-[0.02em] transition-colors font-bold leading-none hover:bg-[#f3f3f3]"
+                      style={{ color: stamp.color, borderColor: stamp.color }}
+                    >
+                      {stamp.text}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </Menu>
+          <Menu label="Forms" icon={filling ? big(filling.icon) : <CheckSquare {...ICON} />} active={Boolean(filling)}>
+            {(close) => (
+              <>
+                <Choices store={store} list={TICKS} close={close} />
+                <Head>Fields to fill in</Head>
+                <Choices store={store} list={FIELDS} close={close} />
+              </>
+            )}
           </Menu>
           {line}
           <Menu label="Page" icon={<PanelTop {...ICON} />} active={tool === "crop"} width={276}>
@@ -564,19 +562,19 @@ export function Ribbon({
                   <MenuRow
                     label="Margin lines"
                     icon={<SquareDashed {...SMALL} />}
-                    hint={prefs.margins ? "On" : "Off"}
+                    on={prefs.margins}
                     onClick={() => store.setPrefs({ margins: !prefs.margins })}
                   />
                   <MenuRow
                     label="Rulers"
                     icon={<Ruler {...SMALL} />}
-                    hint={prefs.rulers ? "On" : "Off"}
+                    on={prefs.rulers}
                     onClick={() => store.setPrefs({ rulers: !prefs.rulers })}
                   />
                   <MenuRow
-                    label="Grid to line things up"
+                    label="Grid"
                     icon={<Grid3x3 {...SMALL} />}
-                    hint={prefs.grid ? "On" : "Off"}
+                    on={prefs.grid}
                     onClick={() => store.setPrefs({ grid: !prefs.grid })}
                   />
                 </>
@@ -602,14 +600,15 @@ export function Ribbon({
       </div>
 
       <div className="flex shrink-0 items-center gap-2 pl-1 pr-3 max-lg:hidden">
-        <Key
+        <BarButton
           label={full ? "Exit full" : "Full screen"}
-          icon={full ? <Minimize2 {...ICON} /> : <Maximize2 {...ICON} />}
           active={full}
           onClick={onFull}
           slot={full ? "viewer-close" : "viewer-open"}
-        />
-        <div className="fb-ed-give flex h-10">
+        >
+          {full ? <Minimize2 {...ICON} size={17} /> : <Maximize2 {...ICON} size={17} />}
+        </BarButton>
+        <div className="fb-ed-give flex h-9">
           <SaveKey store={store} onSave={onSave} onMore={() => onDialog("save")} />
         </div>
       </div>
@@ -630,17 +629,18 @@ function CloseFile({
   return (
     <Pop
       label="Close this file"
-      width={250}
+      width={272}
       button={(open, toggle, ref) => children(open, () => (dirty ? toggle() : onClose()), ref)}
     >
       {(close) => (
-        <div className="p-3.5">
-          <p className="text-[14px] leading-snug">Close without saving? The changes are only in this browser.</p>
-          <div className="mt-3 grid grid-cols-2 gap-2">
+        <div className="p-4">
+          <p className="text-[13.5px] font-semibold leading-5">Close without saving?</p>
+          <p className="mt-1 text-[13px] leading-snug text-muted">Your changes are only in this browser.</p>
+          <div className="mt-4 grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={close}
-              className={`${QUIET} !px-3 !text-[13.5px]`}
+              className={QUIET}
             >
               Keep editing
             </button>
@@ -651,7 +651,7 @@ function CloseFile({
                 close();
                 onClose();
               }}
-              className="fb-btn !h-10 !px-3 !text-[13.5px]"
+              className="fb-btn"
             >
               Close
             </button>
@@ -664,8 +664,13 @@ function CloseFile({
 
 function NameBox({ store }: { store: EditorStore }) {
   const name = useEditor(store, (s) => s.name);
+  const dirty = useEditor(store, (s) => s.view.dirty);
+  const saved = useEditor(store, (s) => s.view.saved > 0);
   return (
-    <label className="fb-ed-name flex h-full min-w-0 flex-1 items-center" title="File name">
+    <label
+      className="fb-ed-name flex h-11 min-w-0 flex-1 cursor-text flex-col justify-center rounded-md px-2.5 transition-colors hover:bg-hover focus-within:bg-raised focus-within:shadow-[inset_0_0_0_1px_rgb(var(--c-ink))]"
+      title={name}
+    >
       <span className="sr-only">File name</span>
       <input
         value={name}
@@ -674,8 +679,20 @@ function NameBox({ store }: { store: EditorStore }) {
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === "Escape") event.currentTarget.blur();
         }}
-        className="h-9 w-full min-w-0 truncate rounded-md border border-transparent bg-transparent px-2.5 text-[14px] font-medium outline-none transition-colors hover:bg-hover focus:border-ink focus:bg-raised focus-visible:outline-none"
+        className="h-5 w-full min-w-0 truncate border-0 bg-transparent p-0 text-[13.5px] font-semibold leading-5 outline-none focus-visible:outline-none"
       />
+      <span aria-hidden className="flex items-center gap-1 whitespace-nowrap text-[12px] leading-4 text-faint">
+        {dirty ? (
+          "Edited, not saved"
+        ) : saved ? (
+          <>
+            <Check size={12} strokeWidth={2.4} className="text-success" />
+            Saved
+          </>
+        ) : (
+          "No changes"
+        )}
+      </span>
     </label>
   );
 }

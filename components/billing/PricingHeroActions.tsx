@@ -18,11 +18,11 @@ export function PricingHeroActions() {
   if (isLoaded && isSignedIn) {
     const total = credits.balance?.total;
     return (
-      <div className="mt-6 flex flex-wrap items-center gap-2.5">
-        <Link href="/account" className={buttonClasses("primary", "lg")}>
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <Link href="/account" className={buttonClasses("secondary", "lg", "fb-num rounded-lg")}>
           {typeof total === "number" ? `You have ${creditWord(total)}` : "Your credits"}
         </Link>
-        <Link href="/dashboard" className={buttonClasses("secondary", "lg")}>
+        <Link href="/dashboard" className={buttonClasses("secondary", "lg", "rounded-lg")}>
           Open the tools
         </Link>
       </div>
@@ -30,12 +30,12 @@ export function PricingHeroActions() {
   }
 
   return (
-    <div className="mt-6 flex flex-wrap items-center gap-2.5">
+    <div className="flex shrink-0 flex-wrap items-center gap-2">
       <Link href={`/sign-up?redirect_url=${back}`} className="fb-run !w-auto">
         {/* While credits are off the offer is the free AI tools, not daily credits. */}
         <span className="fb-run-label">{CREDITS_LIVE ? "Get your free credits" : FREE_OFFER.button}</span>
       </Link>
-      <Link href={`/sign-in?redirect_url=${back}`} className={buttonClasses("secondary", "lg")}>
+      <Link href={`/sign-in?redirect_url=${back}`} className={buttonClasses("secondary", "lg", "rounded-lg")}>
         I have an account
       </Link>
     </div>

@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
-import { Frame, Image as ImageIcon, Lock, Percent, Scaling, Unlock } from "lucide-react";
+import { Frame, Image as ImageIcon, Lock, MoveHorizontal, Percent, Unlock } from "lucide-react";
 import { Segmented, ToolIcon } from "@/components/tool/kit";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import { RailSection } from "@/components/tool/studio/RailSection";
@@ -63,14 +63,14 @@ const ICO_SIZES = [
   { value: 128, usage: "App icon" },
   { value: 64, usage: "Hi-DPI web" },
   { value: 48, usage: "Windows" },
-  { value: 32, usage: "Retina favicon" },
+  { value: 32, usage: "Favicon" },
   { value: 16, usage: "Browser tab" },
 ];
 
 const RESIZE_MODES: { id: ResizeMode; label: string; icon: LucideIcon }[] = [
   { id: "original", label: "Keep original", icon: ImageIcon },
   { id: "scale", label: "Scale by %", icon: Percent },
-  { id: "maxEdge", label: "Fit long edge", icon: Scaling },
+  { id: "maxEdge", label: "Fit long edge", icon: MoveHorizontal },
   { id: "custom", label: "Exact size", icon: Frame },
 ];
 
@@ -79,6 +79,26 @@ const SHARPEN_OPTIONS = [
   { label: "Mild", value: 0.15 },
   { label: "Crisp", value: 0.3 },
 ];
+
+/** One line on what each format is for. */
+const FORMAT_NOTE: Record<EncodeFormat, string> = {
+  jpeg: "Opens everywhere. Best for photos.",
+  png: "Lossless, with transparency. Best for logos and screenshots.",
+  webp: "Small files for the web, with transparency.",
+  avif: "The smallest files. Older apps may not open it.",
+  svg: "Your image wrapped in an SVG file. It is not traced into shapes.",
+  tiff: "Uncompressed, for print and archives.",
+  bmp: "Uncompressed Windows bitmap.",
+  ico: "Icons for websites and Windows.",
+  tga: "Uncompressed textures for games and 3D.",
+  gif: "256 colors, opens everywhere.",
+  eps: "For Illustrator, InDesign and print shops.",
+};
+
+/** The widest grid whose last row is full, or nearly. */
+function gridColumns(count: number) {
+  return count % 5 === 0 ? 5 : count % 4 === 0 || count % 4 === 3 ? 4 : count % 3 === 0 ? 3 : 5;
+}
 
 function qualityBand(quality: number) {
   if (quality >= 95) return "Maximum detail";
@@ -151,7 +171,7 @@ export function ImageConvertSettings({
     <StudioRail label="Conversion settings" action={action}>
       <RailSection title="Convert to" aside={FORMAT_LABEL[settings.format]}>
         <RailPick
-          columns={4}
+          columns={gridColumns(available.length)}
           label="Output format"
           value={settings.format}
           options={available.map((option) => ({
@@ -162,10 +182,7 @@ export function ImageConvertSettings({
           onChange={(format) => onPatch({ format })}
         />
 
-        <RailHint>
-          <span className="font-medium text-ink">{formatInfo.fullName}</span>
-          {` (.${formatInfo.ext}). ${formatInfo.description}`}
-        </RailHint>
+        <RailHint>{FORMAT_NOTE[settings.format]}</RailHint>
 
         {settings.format === "ico" && (
           <div className="mt-4">
@@ -181,7 +198,7 @@ export function ImageConvertSettings({
               }))}
               onChange={(icoSize) => onPatch({ icoSize })}
             />
-            <RailHint>Artwork is centered on a transparent square, never stretched.</RailHint>
+            <RailHint>Centered on a square, never stretched.</RailHint>
           </div>
         )}
       </RailSection>
@@ -190,7 +207,7 @@ export function ImageConvertSettings({
         {formatInfo.supportsLosslessToggle ? (
           <RailSwitch
             label="Lossless"
-            description="Keeps every pixel exactly. The file will be larger."
+            description="Every pixel kept, larger file."
             checked={settings.losslessMode}
             onChange={(checked) => onPatch({ losslessMode: checked })}
           />
@@ -217,8 +234,8 @@ export function ImageConvertSettings({
           </div>
         ) : !formatInfo.lossy ? (
           <p className="text-[13px] leading-[1.5] text-muted">
-            {formatInfo.label} keeps every pixel exactly, so there is no quality to set. Resize the
-            image to make the file smaller.
+            {formatInfo.label} has no quality to set.{" "}
+            {settings.format === "ico" ? "Pick a smaller icon" : "Resize the image"} for a smaller file.
           </p>
         ) : null}
       </RailSection>
@@ -233,7 +250,7 @@ export function ImageConvertSettings({
             options={RESIZE_MODES.map(({ id, label, icon: Icon }) => ({
               value: id,
               label,
-              icon: <Icon size={15} strokeWidth={1.8} aria-hidden />,
+              icon: <Icon size={16} strokeWidth={1.9} aria-hidden />,
             }))}
             onChange={(resizeMode) => onPatch({ resizeMode })}
           />
@@ -307,7 +324,7 @@ export function ImageConvertSettings({
                   onClick={() => onPatch({ lockAspect: !settings.lockAspect })}
                   className="!h-10 !w-10"
                 >
-                  {settings.lockAspect ? <Lock size={15} aria-hidden /> : <Unlock size={15} aria-hidden />}
+                  {settings.lockAspect ? <Lock size={16} strokeWidth={1.9} aria-hidden /> : <Unlock size={16} strokeWidth={1.9} aria-hidden />}
                 </ToolIcon>
                 <RailNumber
                   label="Height"
@@ -318,8 +335,7 @@ export function ImageConvertSettings({
                 />
               </div>
               <RailHint>
-                Up to {dimensions?.width ?? 1} × {dimensions?.height ?? 1} px. This tool only makes
-                images smaller.
+                Up to {dimensions?.width ?? 1} × {dimensions?.height ?? 1} px, the size of the original.
               </RailHint>
             </div>
           ) : null}
@@ -352,7 +368,7 @@ export function ImageConvertSettings({
           />
         ) : (
           <p className="text-[13px] leading-[1.5] text-muted">
-            {formatInfo.label} cannot store transparency, so clear areas are filled with this color.
+            {formatInfo.label} has no transparency. Clear areas get this color.
           </p>
         )}
 

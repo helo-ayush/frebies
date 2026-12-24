@@ -432,6 +432,7 @@ export function BindVideoModal({
             <RailCards
               label="Subtitles"
               columns={2}
+              className="[&>button:last-child:nth-child(odd)]:col-span-2"
               value={subtitleMode}
               options={SUBTITLE_MODE_OPTIONS.map((opt) => ({
                 value: opt.id,

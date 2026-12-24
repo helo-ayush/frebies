@@ -118,25 +118,25 @@ export function LegalPage({
       <div className="mx-auto grid max-w-[592px] px-4 pb-24 pt-8 sm:pt-12 xl:max-w-[964px] xl:grid-cols-[minmax(0,556px)_240px] xl:justify-between xl:px-8">
         <article className="min-w-0">
           <header>
-            <h1 className="break-words text-[28px] font-semibold leading-[1.2] tracking-[-0.022em] sm:text-[32px]">{title}</h1>
-            <p className="mt-2 text-[14px] text-faint">
+            <h1 className="break-words text-[28px] font-semibold leading-[1.15] tracking-[-0.03em] sm:text-[34px]">{title}</h1>
+            <p className="fb-num mt-2.5 text-[13.5px] text-faint">
               Last updated <time dateTime={updated}>{longDate(updated)}</time>
             </p>
-            {intro ? <div className="mt-5 space-y-3 text-[16.5px] leading-[1.6] text-muted">{intro}</div> : null}
+            {intro ? <div className="mt-5 space-y-3 text-pretty text-[16.5px] leading-[1.6] text-muted">{intro}</div> : null}
             {notice ? (
-              <div role="note" className="mt-6 rounded-lg bg-hover px-4 py-3.5 text-[14.5px] leading-[1.55] text-muted">
+              <div role="note" className="mt-6 rounded-xl border border-line bg-panel px-4 py-3.5 text-[14.5px] leading-[1.55] text-muted">
                 {notice}
               </div>
             ) : null}
           </header>
 
           {/* Narrower screens: the contents fold away, so the first section is on the first screen. */}
-          <details className="group mt-6 rounded-lg border border-line bg-panel xl:hidden">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between rounded-lg px-4 text-[14px] font-medium transition-colors hover:bg-hover [&::-webkit-details-marker]:hidden">
+          <details className="group mt-6 rounded-xl border border-line bg-panel xl:hidden">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between rounded-xl px-4 text-[14px] font-medium transition-colors hover:bg-hover [&::-webkit-details-marker]:hidden">
               On this page
               <ChevronDown size={17} aria-hidden className="text-faint transition-transform duration-150 group-open:rotate-180" />
             </summary>
-            <nav aria-label="On this page" className="px-1.5 pb-1.5">
+            <nav aria-label="On this page" className="px-4 pb-4 pt-1">
               {contents}
             </nav>
           </details>
@@ -146,9 +146,9 @@ export function LegalPage({
               key={section.id}
               id={section.id}
               aria-labelledby={`${section.id}-title`}
-              className="scroll-mt-[calc(var(--fb-bar)+24px)] pt-10"
+              className="scroll-mt-[calc(var(--fb-bar)+12px)] pt-11"
             >
-              <h2 id={`${section.id}-title`} className="text-[19px] font-semibold leading-[1.3] tracking-[-0.014em]">
+              <h2 id={`${section.id}-title`} className="text-[20px] font-semibold leading-[1.3] tracking-[-0.02em]">
                 {section.title}
               </h2>
               <div className={`mt-3 ${PROSE}`}>{section.content}</div>
@@ -158,7 +158,7 @@ export function LegalPage({
 
         <nav aria-label="On this page" className="max-xl:hidden">
           <div className="studio-rail sticky top-[calc(var(--fb-bar)+32px)] max-h-[calc(100dvh-var(--fb-bar)-64px)] overflow-y-auto">
-            <p className="px-2.5 pb-2 text-[13px] font-medium text-faint">On this page</p>
+            <p className="pb-2.5 text-[13px] font-semibold">On this page</p>
             {contents}
           </div>
         </nav>
@@ -209,11 +209,11 @@ export function DetailList({
   const shown = rows.filter((row) => row.value);
   if (shown.length === 0) return null;
   return (
-    <dl className="divide-y divide-line border-y border-line">
+    <dl className="divide-y divide-line rounded-xl border border-line bg-panel">
       {shown.map((row) => (
-        <div key={row.label} className="grid gap-0.5 py-3 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-6">
-          <dt className="text-[14.5px] text-muted sm:leading-[1.76]">{row.label}</dt>
-          <dd className="min-w-0 break-words text-ink">
+        <div key={row.label} className="grid gap-0.5 px-4 py-3 text-[14.5px] leading-[1.55] sm:grid-cols-[128px_minmax(0,1fr)] sm:gap-6 sm:px-5">
+          <dt className="text-muted max-sm:text-[13px]">{row.label}</dt>
+          <dd className="fb-num min-w-0 break-words font-medium text-ink">
             <Detail value={row.value} href={row.href} />
           </dd>
         </div>
@@ -273,12 +273,12 @@ export function PriceTable() {
 export function LegalTable({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
   return (
     <>
-      <div className="max-sm:hidden">
-        <table className="w-full border-collapse text-left text-[14.5px] leading-[1.5]">
+      <div className="overflow-hidden rounded-xl border border-line bg-panel max-sm:hidden">
+        <table className="w-full border-collapse text-left text-[14px] leading-[1.5]">
           <thead>
-            <tr className="border-b border-line-strong">
+            <tr className="border-b border-line bg-canvas">
               {head.map((cell) => (
-                <th key={cell} scope="col" className="py-2.5 pr-5 align-bottom text-[13.5px] font-medium text-muted last:pr-0">
+                <th key={cell} scope="col" className="px-4 py-2.5 align-bottom text-[13px] font-medium text-muted">
                   {cell}
                 </th>
               ))}
@@ -286,9 +286,9 @@ export function LegalTable({ head, rows }: { head: string[]; rows: ReactNode[][]
           </thead>
           <tbody>
             {rows.map((row, index) => (
-              <tr key={index} className="border-b border-line align-top">
+              <tr key={index} className="border-line align-top [&+&]:border-t">
                 {row.map((cell, at) => (
-                  <td key={at} className={`py-3 pr-5 last:pr-0 ${at === 0 ? "font-medium text-ink" : ""}`}>
+                  <td key={at} className={`px-4 py-3 ${at === 0 ? "font-medium text-ink" : ""}`}>
                     {cell}
                   </td>
                 ))}
@@ -297,9 +297,9 @@ export function LegalTable({ head, rows }: { head: string[]; rows: ReactNode[][]
           </tbody>
         </table>
       </div>
-      <div className="divide-y divide-line border-y border-line sm:hidden">
+      <div className="divide-y divide-line rounded-xl border border-line bg-panel sm:hidden">
         {rows.map((row, index) => (
-          <div key={index} className="py-3.5 text-[15px] leading-[1.5]">
+          <div key={index} className="px-4 py-3.5 text-[14.5px] leading-[1.5]">
             <p className="font-medium text-ink">{row[0]}</p>
             <dl className="mt-2 space-y-1.5">
               {row.slice(1).map((cell, at) => (

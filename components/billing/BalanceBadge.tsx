@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Coins } from "lucide-react";
 import { useCredits } from "@/components/billing/CreditsProvider";
+import { DayMeter } from "@/components/billing/DayMeter";
 import { SUPPORT_HREF, creditWord, dailyLine, dailyNote, dayText } from "@/components/billing/format";
 import { TEXT_LINK } from "@/components/billing/styles";
 import { buttonClasses } from "@/components/ui/Button";
@@ -93,7 +94,7 @@ export function BalanceBadge({ className = "", size = "md" }: { className?: stri
           open ? "bg-active" : "bg-raised hover:bg-hover"
         }`}
       >
-        <Coins size={16} strokeWidth={1.7} aria-hidden className={`shrink-0 ${frozen ? "text-faint" : "text-muted"}`} />
+        <Coins size={16} strokeWidth={1.9} aria-hidden className={`shrink-0 ${frozen ? "text-faint" : "text-muted"}`} />
         {unread ? (
           <span className="text-[13.5px] font-medium">Credits</span>
         ) : (
@@ -109,9 +110,9 @@ export function BalanceBadge({ className = "", size = "md" }: { className?: stri
           id={panelId}
           className="fb-unfold absolute right-0 top-[calc(100%+8px)] z-[60] w-[min(320px,calc(100vw-24px))] overflow-hidden rounded-xl bg-raised text-ink shadow-pop"
         >
-          <div className="flex items-baseline justify-between gap-4 px-4 pb-1.5 pt-4">
+          <div className="flex items-baseline justify-between gap-4 px-4 pb-3.5 pt-4">
             <p className="flex items-baseline gap-2">
-              <span className="fb-num text-[26px] font-semibold leading-none tracking-[-0.02em]">
+              <span className="fb-num text-[28px] font-semibold leading-none tracking-[-0.03em]">
                 {total === null ? (unread ? "…" : shown) : total.toLocaleString("en-IN")}
               </span>
               <span className="text-[13.5px] text-muted">{total === 1 ? "credit" : "credits"} left</span>
@@ -120,24 +121,27 @@ export function BalanceBadge({ className = "", size = "md" }: { className?: stri
           </div>
 
           {balance ? (
-            <dl className="pb-2 pt-1 text-[14px]">
+            <dl className="divide-y divide-line border-t border-line text-[13.5px]">
               <Row
                 term="Daily"
                 value={daily?.eligible ? `${balance.daily} of ${daily.perDay}` : String(balance.daily)}
                 detail={dailyLine(daily, credits.dailyResetsAt, now)}
+                meter={daily?.eligible ? <DayMeter left={balance.daily} perDay={daily.perDay} className="mb-2 mt-2.5 h-1.5" /> : null}
               />
               {plan || balance.plan > 0 ? (
                 <Row
                   term={plan?.name ? `${plan.name} pass` : "Pass"}
-                  value={String(balance.plan)}
+                  value={balance.plan.toLocaleString("en-IN")}
                   detail={plan ? `Ends ${dayText(plan.expiresAt)}` : undefined}
                 />
               ) : null}
-              <Row term="Top-up" value={String(balance.topup)} detail={balance.topup > 0 ? "Never expire" : undefined} />
-              {balance.held > 0 ? <Row term="In use" value={String(balance.held)} detail="Held by runs still going" /> : null}
+              <Row term="Top-up" value={balance.topup.toLocaleString("en-IN")} detail={balance.topup > 0 ? "Never expire" : undefined} />
+              {balance.held > 0 ? (
+                <Row term="In use" value={balance.held.toLocaleString("en-IN")} detail="Held by runs still going" />
+              ) : null}
             </dl>
           ) : (
-            <div className="px-4 py-4 text-[14px] text-muted" aria-live="polite">
+            <div className="border-t border-line px-4 py-4 text-[14px] text-muted" aria-live="polite">
               {status === "loading" || unread ? (
                 "Loading…"
               ) : (
@@ -183,14 +187,15 @@ export function BalanceBadge({ className = "", size = "md" }: { className?: stri
   );
 }
 
-function Row({ term, value, detail }: { term: string; value: string; detail?: string }) {
+function Row({ term, value, detail, meter }: { term: string; value: string; detail?: string; meter?: ReactNode }) {
   return (
-    <div className="px-4 py-2">
+    <div className="px-4 py-3">
       <div className="flex items-baseline justify-between gap-3">
-        <dt>{term}</dt>
-        <dd className="fb-num font-medium">{value}</dd>
+        <dt className="font-medium">{term}</dt>
+        <dd className="fb-num font-semibold">{value}</dd>
       </div>
-      {detail ? <p className="mt-0.5 text-[13px] leading-[1.4] text-muted">{detail}</p> : null}
+      {meter}
+      {detail ? <p className="fb-num mt-0.5 text-[12.5px] leading-[1.4] text-muted">{detail}</p> : null}
     </div>
   );
 }

@@ -208,7 +208,7 @@ export function CropCanvas({
           maxWidth: "100%",
           maxHeight: "100%",
         }}
-        className="fb-checker relative shrink-0 touch-none select-none shadow-[0_0_0_1px_rgb(var(--c-ink)/0.1)]"
+        className="fb-checker relative shrink-0 touch-none select-none app-lift"
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}

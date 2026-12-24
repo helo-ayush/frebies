@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * The audio player: a thin waveform that fills in as it plays, a round play key, small times. Three looks
+ * The audio player: a waveform that fills in as it plays, a round play key, small times. Three looks
  * from the same props:
- *  - default: grows to fill a flex column, with its keys in a bar underneath;
- *  - `compact`: one strip, for results and lists;
+ *  - default: a tall waveform with its keys underneath, for the middle of a card;
+ *  - `compact`: one strip, for results and lists (`quiet` where many are listed);
  *  - with `selection` + `onSelectionChange`: a trim editor with two handles.
  *
  * Space plays and pauses, arrows seek, and only one player sounds at a time.
@@ -17,6 +17,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { Loader2, Volume2, VolumeX } from "lucide-react";
@@ -45,7 +46,10 @@ export function AudioPlayer({
   loopSelection = false,
   compact = false,
   flush = false,
+  quiet = false,
   keepPosition = false,
+  seekRef,
+  onTime,
   className = "",
 }: {
   src: string;
@@ -59,6 +63,12 @@ export function AudioPlayer({
   compact?: boolean;
   /** A compact strip without its frame, for a player that spans its container. */
   flush?: boolean;
+  /** A soft play key instead of the filled one, for players that are not the main thing on the screen. */
+  quiet?: boolean;
+  /** Filled with a function that moves the player to a moment, for a transcript's times. */
+  seekRef?: MutableRefObject<((seconds: number) => void) | null>;
+  /** Told the position as it changes. */
+  onTime?: (seconds: number) => void;
   /** No longer changes anything: the player follows the page's theme. */
   tone?: "ink" | "light";
   /** Carry on from the same moment when `src` changes, for A/B listening. */
@@ -133,6 +143,12 @@ export function AudioPlayer({
     if (audio) audio.currentTime = next;
     setCurrentTime(next);
   }
+
+  if (seekRef) seekRef.current = seekTo;
+  useEffect(() => {
+    onTime?.(currentTime);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentTime]);
 
   function beginSeek(event: ReactPointerEvent<HTMLDivElement>) {
     if (total <= 0 || event.button !== 0) return;
@@ -334,7 +350,7 @@ export function AudioPlayer({
       onPointerCancel={endDrag}
       onKeyDown={onTrackKeyDown}
       className={`group/track relative min-w-0 cursor-pointer select-none rounded-sm ${
-        compact ? "h-10 flex-1" : editing ? "mx-6 max-h-[280px] min-h-[140px] flex-1" : "mx-5 max-h-[240px] min-h-[120px] flex-1"
+        compact ? "h-9 flex-1" : "mx-6 h-[clamp(128px,20vh,232px)] lg:h-[clamp(128px,25vh,232px)] sm:mx-7"
       }`}
       style={{ touchAction: editing ? "none" : "pan-y" }}
     >
@@ -346,7 +362,7 @@ export function AudioPlayer({
       {editing && total > 0 ? (
         <span
           aria-hidden
-          className="pointer-events-none absolute -inset-y-3 bg-active"
+          className="pointer-events-none absolute -inset-y-3 border-y-2 border-ink bg-ink/[0.05]"
           style={{ left: `${selectionStart * 100}%`, right: `${(1 - selectionEnd) * 100}%` }}
         />
       ) : null}
@@ -356,7 +372,7 @@ export function AudioPlayer({
         <WaveLayer
           wave={wave}
           box={box}
-          className="stroke-faint"
+          className="stroke-ink/40"
           clip={`inset(0 ${(1 - selectionEnd) * 100}% 0 ${selectionStart * 100}%)`}
         />
       ) : null}
@@ -376,10 +392,9 @@ export function AudioPlayer({
         ref={hoverRef}
         aria-hidden
         data-time=""
-        className={`pointer-events-none absolute inset-y-0 left-0 w-px bg-ink/40 opacity-0 transition-opacity [@media(hover:hover)]:group-hover/track:opacity-100 ${
-          compact
-            ? ""
-            : "after:absolute after:bottom-full after:left-0 after:mb-1.5 after:-translate-x-1/2 after:whitespace-nowrap after:text-[12px] after:tabular-nums after:text-muted after:content-[attr(data-time)]"
+        className={`pointer-events-none absolute inset-y-0 left-0 z-10 w-px bg-ink/30 opacity-0 transition-opacity duration-150 after:absolute after:left-0 after:-translate-x-1/2 after:whitespace-nowrap after:rounded-sm after:bg-ink after:px-1.5 after:py-1 after:text-[12px] after:font-medium after:leading-none after:tabular-nums after:text-on-ink after:content-[attr(data-time)] [@media(hover:hover)]:group-hover/track:opacity-100 [[role=slider]:has(button:hover)>&]:!opacity-0 [[role=slider]:has(button:active)>&]:!opacity-0 ${
+          // The trim handles carry their times on top, so there this one goes underneath.
+          editing ? "after:top-full after:mt-5" : compact ? "after:bottom-full after:mb-0.5" : "after:bottom-full after:mb-2"
         }`}
       />
 
@@ -387,7 +402,7 @@ export function AudioPlayer({
       {progress > 0 ? (
         <span
           aria-hidden
-          className={`pointer-events-none absolute z-10 -ml-px w-0.5 rounded-full bg-ink ${editing ? "-inset-y-3" : compact ? "inset-y-0.5" : "-inset-y-2"}`}
+          className={`pointer-events-none absolute z-10 -ml-px w-0.5 rounded-full bg-accent ${editing ? "-inset-y-2.5" : compact ? "inset-y-0" : "-inset-y-2"}`}
           style={{ left: `${progress * 100}%` }}
         />
       ) : null}
@@ -398,7 +413,6 @@ export function AudioPlayer({
             side="start"
             label="Drag selection start"
             left={selectionStart}
-            time={selection.start}
             onPointerDown={(event) => beginSelection(event, "start")}
             onKeyDown={(event) => onHandleKeyDown(event, "start")}
           />
@@ -406,10 +420,10 @@ export function AudioPlayer({
             side="end"
             label="Drag selection end"
             left={selectionEnd}
-            time={selection.end}
             onPointerDown={(event) => beginSelection(event, "end")}
             onKeyDown={(event) => onHandleKeyDown(event, "end")}
           />
+          <HandleTimes selection={selection} total={total} width={box.w} />
         </>
       ) : null}
     </div>
@@ -422,7 +436,11 @@ export function AudioPlayer({
       aria-label={loading ? "Loading audio" : playing ? "Pause" : "Play"}
       aria-busy={loading || undefined}
       data-playing={playing || undefined}
-      className="fb-play shrink-0"
+      className={
+        quiet
+          ? "grid shrink-0 place-items-center rounded-full bg-active text-ink transition-colors hover:bg-ink hover:text-on-ink data-[playing]:bg-ink data-[playing]:text-on-ink"
+          : "fb-play shrink-0"
+      }
       style={{ width: size, height: size }}
     >
       {loading ? (
@@ -469,11 +487,11 @@ export function AudioPlayer({
   if (compact) {
     return (
       <div
-        className={`fb-deckrow min-w-0 bg-panel text-ink ${flush ? "" : "rounded-lg border border-line"} ${className}`}
+        className={`fb-deckrow min-w-0 text-ink ${flush ? "" : "rounded-xl border border-line bg-panel"} ${className}`}
       >
         {audioTag}
-        <div className="flex min-h-[60px] min-w-0 items-center gap-3 py-2 pl-2.5 pr-3.5">
-          {playKey(40)}
+        <div className="flex min-h-[56px] min-w-0 items-center gap-3 py-2 pl-2.5 pr-3.5">
+          {playKey(quiet ? 36 : 40)}
           {track}
           <span className="fb-num shrink-0 text-[13px]">
             <span className="font-medium">{formatTime(currentTime)}</span>
@@ -504,16 +522,16 @@ export function AudioPlayer({
   );
 
   return (
-    <div className={`flex min-w-0 flex-1 flex-col text-ink ${className}`}>
+    <div className={`min-w-0 text-ink ${className}`}>
       {audioTag}
-      <div className="flex min-h-0 flex-1 flex-col justify-center py-8">
+      <div className={editing ? "pt-14" : "pt-10"}>
         {track}
-        <TimeLabels total={total} className={editing ? "mx-6 mt-6" : "mx-5 mt-4"} />
+        <TimeLabels total={total} className={`mx-6 sm:mx-7 ${editing ? "mt-6" : "mt-4"}`} />
       </div>
 
-      <div className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-x-2 border-t border-line bg-panel px-3 py-2.5 sm:px-4">
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-x-2 px-4 pb-4 pt-4 sm:px-6 sm:pb-5">
         <span className="fb-num min-w-0 text-[14px] leading-snug max-sm:text-[13px]">
-          <span className="font-medium">{formatTime(currentTime, true)}</span>{" "}
+          <span className="font-semibold">{formatTime(currentTime, true)}</span>{" "}
           <span className="whitespace-nowrap text-faint">/ {formatTime(total, true)}</span>
           {formatLabel ? <span className="ml-3 text-[13px] text-faint max-xl:hidden">{formatLabel}</span> : null}
         </span>
@@ -522,7 +540,7 @@ export function AudioPlayer({
           {playKey(48)}
           {skipKey(5)}
         </span>
-        <span className="flex min-w-0 items-center justify-end">
+        <span className="-mr-2 flex min-w-0 items-center justify-end">
           {rateKey}
           {muteKey}
           <input
@@ -533,7 +551,7 @@ export function AudioPlayer({
             value={volume}
             aria-label="Volume"
             onChange={(event) => changeVolume(Number(event.target.value))}
-            className="range fb-deck-range ml-1.5 mr-1 hidden !w-[84px] xl:block"
+            className="range fb-deck-range ml-1.5 mr-3 hidden !w-[84px] xl:block"
             style={{ ["--fill" as string]: `${volume * 100}%` }}
           />
         </span>
@@ -596,24 +614,21 @@ function TimeLabels({ total, className }: { total: number; className: string }) 
 
 /**
  * One edge of the trim selection. The hit area is 44px wide for touch; the bar sits just outside the selection
- * so it never covers kept audio, and shows its time while it is held.
+ * so it never covers kept audio.
  */
 function SelectionHandle({
   side,
   label,
   left,
-  time,
   onPointerDown,
   onKeyDown,
 }: {
   side: "start" | "end";
   label: string;
   left: number;
-  time: number;
   onPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => void;
   onKeyDown: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
 }) {
-  const start = side === "start";
   return (
     <button
       type="button"
@@ -625,20 +640,45 @@ function SelectionHandle({
     >
       <span
         aria-hidden
-        className={`absolute inset-y-0 grid w-3 place-items-center bg-ink group-focus-visible:ring-2 group-focus-visible:ring-ink group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-canvas ${
-          start ? "right-1/2 rounded-l-md" : "left-1/2 rounded-r-md"
+        className={`absolute inset-y-0 grid w-2.5 place-items-center bg-ink group-focus-visible:ring-2 group-focus-visible:ring-ink group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-panel ${
+          side === "start" ? "right-1/2 rounded-l-md" : "left-1/2 rounded-r-md"
         }`}
       >
-        <span className="h-6 w-0.5 rounded-full bg-on-ink/80" />
-      </span>
-      <span
-        aria-hidden
-        className={`fb-num pointer-events-none absolute bottom-full mb-1.5 whitespace-nowrap rounded-sm bg-raised px-1.5 py-1 text-[12.5px] font-medium leading-none text-ink opacity-0 shadow-pop transition-opacity group-hover:opacity-100 group-focus:opacity-100 group-active:opacity-100 ${
-          start ? "left-1/2 -translate-x-3" : "right-1/2 translate-x-3"
-        }`}
-      >
-        {formatTime(time, true)}
+        <span className="h-5 w-0.5 rounded-full bg-on-ink/70 transition-[height] duration-150 group-hover:h-8 group-active:h-8 motion-reduce:transition-none" />
       </span>
     </button>
+  );
+}
+
+const TIME_CHIP = 52;
+
+/** The two times over the handles. They move aside for each other and never leave the waveform. */
+function HandleTimes({ selection, total, width }: { selection: AudioSelection; total: number; width: number }) {
+  if (width === 0) return null;
+  const gap = total >= 600 ? TIME_CHIP + 14 : TIME_CHIP;
+  const edge = gap / 2 - 16;
+  let start = (selection.start / total) * width - 5;
+  let end = (selection.end / total) * width + 5;
+  const crowd = gap - (end - start);
+  if (crowd > 0) {
+    start -= crowd / 2;
+    end += crowd / 2;
+  }
+  start = Math.max(edge, start);
+  end = Math.min(width - edge, Math.max(end, start + gap));
+  start = Math.min(start, end - gap);
+  return (
+    <>
+      {[start, end].map((x, index) => (
+        <span
+          key={index}
+          aria-hidden
+          className="fb-num pointer-events-none absolute bottom-full z-20 mb-[18px] -translate-x-1/2 whitespace-nowrap rounded-sm bg-ink px-1.5 py-1 text-[12px] font-medium leading-none text-on-ink"
+          style={{ left: x }}
+        >
+          {formatTime(index === 0 ? selection.start : selection.end, true)}
+        </span>
+      ))}
+    </>
   );
 }

@@ -5,8 +5,8 @@ import { LogoMark } from "@/components/brand/Wordmark";
 export function AuthBrand() {
   return (
     <Link href="/" aria-label="frebies home" className="mx-auto flex h-10 w-fit items-center gap-2.5 rounded-md px-1.5 text-ink">
-      <LogoMark size={24} />
-      <span className="fb-brand text-[18px]">frebies</span>
+      <LogoMark size={26} />
+      <span className="fb-brand text-[19px]">frebies</span>
     </Link>
   );
 }

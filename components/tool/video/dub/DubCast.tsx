@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Loader2, Mic, Plus, Square, Upload, X } from "lucide-react";
 import type { SavedCustomVoice, VoiceId } from "@/components/tool/audio/tts/model";
 import { VOICES } from "@/components/tool/audio/tts/model";
+import { VoiceFace } from "@/components/tool/audio/SoundStage";
 import { SampleKey, VoiceRow } from "@/components/tool/audio/tts/VoiceRow";
 import { savedVoiceSampleUrl } from "@/components/tool/audio/tts/voice-clone-utils";
 import { formatTime } from "@/components/tool/audio/format";
@@ -97,7 +98,7 @@ function Row({
       detail={detail}
       selected={selected}
       onPick={onPick}
-      sample={<SampleKey label={playing ? `Stop ${name}` : `Play ${name}`} playing={playing} onToggle={onPlay} />}
+      sample={<SampleKey voice={name} label={playing ? `Stop ${name}` : `Play ${name}`} playing={playing} onToggle={onPlay} />}
     />
   );
 }
@@ -235,14 +236,13 @@ function SpeakerCard({
       <div className="flex items-center gap-3 py-2.5 pl-3 pr-2">
         {preview ? (
           <SampleKey
+            voice={summary.split(" · ")[0]}
             label={playing === preview.key ? `Stop ${summary}` : `Play ${summary}`}
             playing={playing === preview.key}
             onToggle={() => onPlay(preview.key, preview.url)}
           />
         ) : (
-          <span className="fb-num grid h-9 w-9 shrink-0 place-items-center rounded-full bg-active text-[13px] font-medium">
-            {index + 1}
-          </span>
+          <VoiceFace name={`Speaker ${index + 1}`}>{index + 1}</VoiceFace>
         )}
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-2">
@@ -292,7 +292,7 @@ function SpeakerCard({
           <div
             role="radiogroup"
             aria-label={`Voice for speaker ${index + 1}`}
-            className="grid grid-flow-col rounded-lg bg-active p-0.5"
+            className="grid grid-flow-col rounded-lg bg-active p-[3px]"
           >
             {tabs.map((t) => {
               const on = tab === t.value;
@@ -307,7 +307,7 @@ function SpeakerCard({
                     if (t.value === "auto") onChange({ kind: "auto" });
                   }}
                   className={`h-8 min-w-0 whitespace-nowrap rounded-md px-1.5 text-[13px] font-medium transition-colors max-lg:h-10 ${
-                    on ? "bg-key text-ink shadow-[0_1px_2px_rgb(0_0_0/0.12)]" : "text-muted hover:text-ink"
+                    on ? "bg-key text-ink" : "text-muted hover:text-ink"
                   }`}
                 >
                   {t.label}
@@ -445,7 +445,7 @@ export function DubCast({
   };
 
   const found = scriptSpeakers.length;
-  let note: ReactNode = "Anyone else who talks gets their own voice, cloned from the file.";
+  let note: ReactNode = "Matched in the order they first talk. Anyone not listed keeps their own voice.";
   if (found > cast.length) {
     note = (
       <>
@@ -491,13 +491,13 @@ export function DubCast({
           setOpenId(next.id);
         }}
         disabled={cast.length >= 12}
-        className="-ml-2.5 mt-2 inline-flex h-9 items-center gap-2 rounded-md px-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-hover hover:text-ink disabled:pointer-events-none disabled:opacity-45 max-lg:h-10"
+        className="mt-2 flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-line-strong text-[13px] font-medium text-muted transition-colors hover:border-faint hover:bg-hover hover:text-ink disabled:pointer-events-none disabled:opacity-45"
       >
         <Plus size={15} aria-hidden />
         Add a speaker
       </button>
-      <p className="mt-1.5 text-[13px] leading-normal text-muted">
-        Speakers are matched in the order they first talk. {note}
+      <p className="mt-3 text-[13px] leading-normal text-muted">
+        {note}
       </p>
     </div>
   );

@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Mic2, Plus, Search, Trash2, X } from "lucide-react";
+import { Plus, Search, Trash2, X } from "lucide-react";
 import { Field, Note, Segmented, ToolIcon } from "@/components/tool/kit";
 import { PaidSlider, PaidToggle } from "@/components/tool/paid/PaidControls";
 import { RailCards, RailReset } from "@/components/tool/studio/RailControls";
 import { buttonClasses } from "@/components/ui/Button";
+import { VoiceFace } from "@/components/tool/audio/SoundStage";
 import { SampleKey, VoiceRow } from "./VoiceRow";
 import { savedVoiceSampleUrl } from "./voice-clone-utils";
 import {
@@ -66,8 +67,16 @@ export function SettingsTabs({
       role="tablist"
       aria-label="Voice settings"
       onKeyDown={onKeyDown}
-      className="grid auto-cols-fr grid-flow-col rounded-lg bg-active p-0.5"
+      className="relative isolate grid auto-cols-fr grid-flow-col rounded-lg bg-active p-[3px]"
     >
+      <span
+        aria-hidden
+        className="absolute inset-y-[3px] left-[3px] -z-[1] rounded-md bg-key transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+        style={{
+          width: `calc((100% - 6px) / ${TAB_META.length})`,
+          transform: `translateX(${TAB_META.findIndex((tab) => tab.id === value) * 100}%)`,
+        }}
+      />
       {TAB_META.map((tab) => {
         const selected = value === tab.id;
         return (
@@ -80,8 +89,8 @@ export function SettingsTabs({
             aria-controls={`tts-panel-${tab.id}`}
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(tab.id)}
-            className={`h-[34px] min-w-0 truncate rounded-md px-1.5 text-[13.5px] font-medium transition-colors max-lg:h-10 ${
-              selected ? "bg-key text-ink shadow-[0_1px_2px_rgb(0_0_0/0.12)]" : "text-muted hover:text-ink"
+            className={`h-8 min-w-0 truncate rounded-md px-1.5 text-[13.5px] font-medium transition-colors max-lg:h-10 ${
+              selected ? "text-ink" : "text-muted hover:text-ink"
             }`}
           >
             {tab.label}
@@ -120,7 +129,7 @@ export function TabPanel({
 
 /** Small pill that drops a delivery cue into the text. */
 export const CUE_PILL =
-  "inline-flex h-8 shrink-0 items-center rounded-full bg-hover px-3 text-[13px] text-muted transition-colors hover:bg-active hover:text-ink max-lg:h-10 max-lg:px-3.5";
+  "inline-flex h-8 shrink-0 items-center rounded-full bg-hover px-3 text-[13px] text-muted transition-colors hover:bg-active hover:text-ink active:bg-line-strong max-lg:h-10 max-lg:px-3.5";
 
 export function CueBar({ onInsertTag }: { onInsertTag: (tag: string) => void }) {
   return (
@@ -324,7 +333,8 @@ export function VoicePanel({
         )}
 
         <div
-          className="studio-main -mx-2 max-h-[clamp(236px,38vh,400px)] space-y-0.5 overflow-y-auto"
+          // The last row fades, so the list reads as longer than its box.
+          className="studio-main -mx-2 max-h-[clamp(240px,40vh,420px)] space-y-0.5 overflow-y-auto pb-5 pt-1 [mask-image:linear-gradient(#000_calc(100%-36px),transparent)]"
           role="group"
           aria-label="Built-in voices"
         >
@@ -343,10 +353,11 @@ export function VoicePanel({
                   detail={entry.descriptor}
                   title={entry.hint}
                   selected={!activeCloneId && settings.voice === entry.id}
-                  progress={isPlaying ? sampleProgress : null}
                   onPick={() => onPickPreset(entry.id)}
                   sample={
                     <SampleKey
+                      voice={entry.name}
+                      progress={isPlaying ? sampleProgress : null}
                       label={isPlaying ? `Stop ${entry.name} sample` : `Play ${entry.name} sample`}
                       title={isPlaying ? "Stop sample" : `Hear ${entry.name}`}
                       playing={isPlaying}
@@ -380,11 +391,12 @@ export function VoicePanel({
                     name={entry.name}
                     detail={`Cloned${entry.durationLabel ? ` · ${entry.durationLabel} sample` : ""}`}
                     selected={activeCloneId === entry.id}
-                    progress={isClonePlaying ? sampleProgress : null}
                     onPick={() => onPickClone(entry.id)}
                     sample={
                       entry.audioBase64 ? (
                         <SampleKey
+                          voice={entry.name}
+                          progress={isClonePlaying ? sampleProgress : null}
                           label={isClonePlaying ? `Stop ${entry.name} sample` : `Play ${entry.name} sample`}
                           title={isClonePlaying ? "Stop sample" : `Hear ${entry.name}`}
                           playing={isClonePlaying}
@@ -392,9 +404,7 @@ export function VoicePanel({
                           onToggle={() => toggleSample(cloneSampleKey, savedVoiceSampleUrl(entry))}
                         />
                       ) : (
-                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-hover text-muted">
-                          <Mic2 size={15} aria-hidden />
-                        </span>
+                        <VoiceFace name={entry.name}>{entry.name.slice(0, 1).toUpperCase()}</VoiceFace>
                       )
                     }
                     end={
@@ -453,8 +463,8 @@ export function VoicePanel({
 
 const STYLE_HINTS: Record<TtsStyle, string> = {
   neutral: "Even and clear",
-  conversational: "Like chatting to a friend",
-  narration: "Measured storytelling",
+  conversational: "Like a chat",
+  narration: "Calm and steady",
   cheerful: "Upbeat and warm",
 };
 
