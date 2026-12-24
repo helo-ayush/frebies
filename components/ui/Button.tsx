@@ -4,30 +4,30 @@ export type ButtonVariant = "primary" | "secondary" | "ghost" | "accent" | "succ
 export type ButtonSize = "sm" | "md" | "lg" | "xl";
 
 const variants: Record<ButtonVariant, string> = {
-  primary: "bg-ink text-white hover:bg-accent-deep",
-  secondary: "border border-line-strong bg-transparent text-ink hover:border-ink hover:bg-ink hover:text-white",
+  primary: "bg-ink text-on-ink hover:bg-ink/85",
+  secondary: "border border-line-strong bg-raised text-ink hover:bg-hover",
   ghost: "text-muted hover:bg-hover hover:text-ink",
   /** Run something. */
-  accent: "bg-accent-deep text-white hover:bg-ink disabled:bg-[#cbcac6] disabled:text-[#6f6e74]",
+  accent: "bg-accent-deep text-white hover:bg-accent-deep/90 disabled:bg-active disabled:text-faint",
   /** Take the finished thing away. */
-  success: "bg-ink text-white hover:bg-accent-deep",
+  success: "bg-ink text-on-ink hover:bg-ink/85",
 };
 
 const sizes: Record<ButtonSize, string> = {
-  sm: "h-9 px-3.5 text-[13px]",
-  md: "h-10 px-4 text-[13.5px]",
-  lg: "h-12 px-5 text-[14px]",
-  xl: "h-14 px-7 text-[14.5px]",
+  sm: "h-8 px-3 text-[13px]",
+  md: "h-9 px-3.5 text-[13.5px]",
+  lg: "h-11 px-4 text-[14px]",
+  xl: "h-12 px-5 text-[14.5px]",
 };
 
-/** Flat block buttons. The loud run / download control is `.fb-run` in the tool kit. */
+/** Plain rounded buttons. The one main run / download button is `.fb-run` in the tool kit. */
 export function buttonClasses(
   variant: ButtonVariant = "primary",
   size: ButtonSize = "md",
   extra = "",
 ): string {
   return [
-    "inline-flex select-none items-center justify-center gap-2 whitespace-nowrap font-semibold uppercase leading-none transition-colors duration-200 disabled:pointer-events-none",
+    "inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium leading-none transition-colors duration-150 disabled:pointer-events-none",
     variant === "accent" ? "" : "disabled:opacity-45",
     variants[variant],
     sizes[size],

@@ -103,7 +103,7 @@ export function PasswordInput({
         onClick={onToggle}
         aria-label={shown ? "Hide password" : "Show password"}
         aria-pressed={shown}
-        className="-ml-px w-[72px] shrink-0 border border-line-strong bg-white text-[13px] font-medium uppercase transition-colors hover:bg-ink hover:text-white"
+        className="-ml-px w-[72px] shrink-0 border border-line-strong bg-raised text-[13px] font-medium transition-colors hover:bg-hover hover:text-ink"
       >
         {shown ? "Hide" : "Show"}
       </button>

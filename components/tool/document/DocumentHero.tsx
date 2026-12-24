@@ -149,19 +149,19 @@ function DocumentArt({ variant }: { variant: DocumentArtVariant }) {
 function MergeArt() {
   return (
     <>
-      <span className="absolute left-0 top-4 w-[112px] -rotate-[8deg] rounded-[7px] border border-white/80 bg-white p-2 shadow-[0_16px_32px_rgba(58,45,82,0.12)]">
+      <span className="absolute left-0 top-4 w-[112px] -rotate-[8deg] rounded-[7px] border border-white/80 bg-raised p-2 shadow-[0_16px_32px_rgba(58,45,82,0.12)]">
         <PagePaper index={1} weight={1} />
       </span>
-      <span className="absolute left-8 top-1 w-[112px] rotate-[3deg] rounded-[7px] border border-white/80 bg-white p-2 shadow-[0_18px_34px_rgba(58,45,82,0.14)]">
+      <span className="absolute left-8 top-1 w-[112px] rotate-[3deg] rounded-[7px] border border-white/80 bg-raised p-2 shadow-[0_18px_34px_rgba(58,45,82,0.14)]">
         <PagePaper index={2} weight={2} />
       </span>
-      <span className="absolute right-1 top-10 w-[132px] rotate-[-2deg] rounded-[8px] border border-white/80 bg-white p-2.5 shadow-[0_26px_48px_rgba(58,45,82,0.18)]">
+      <span className="absolute right-1 top-10 w-[132px] rotate-[-2deg] rounded-[8px] border border-white/80 bg-raised p-2.5 shadow-[0_26px_48px_rgba(58,45,82,0.18)]">
         <PagePaper index={3} weight={3} />
       </span>
-      <span className="absolute left-[126px] top-[130px] grid h-9 w-9 place-items-center rounded-full border border-white/80 bg-white text-ink shadow-sm">
+      <span className="absolute left-[126px] top-[130px] grid h-9 w-9 place-items-center rounded-full border border-white/80 bg-raised text-ink shadow-sm">
         <ArrowRightGlyph size={15} />
       </span>
-      <span className="absolute bottom-1 left-[86px] inline-flex items-center gap-1.5 rounded-full border border-white/80 bg-white px-2.5 py-1 text-[8.5px] font-medium text-[#655f72] shadow-sm">
+      <span className="absolute bottom-1 left-[86px] inline-flex items-center gap-1.5 rounded-full border border-white/80 bg-raised px-2.5 py-1 text-[8.5px] font-medium text-[#655f72] shadow-sm">
         <span className="h-1.5 w-1.5 rounded-full bg-[#9d97cf]" />
         3 documents · 1 PDF
       </span>
@@ -172,19 +172,19 @@ function MergeArt() {
 function SplitArt() {
   return (
     <>
-      <span className="absolute left-1 top-2 w-[136px] -rotate-[3deg] rounded-[8px] border border-white/80 bg-white p-2.5 shadow-[0_24px_44px_rgba(58,45,82,0.16)]">
+      <span className="absolute left-1 top-2 w-[136px] -rotate-[3deg] rounded-[8px] border border-white/80 bg-raised p-2.5 shadow-[0_24px_44px_rgba(58,45,82,0.16)]">
         <PagePaper index={4} weight={1} />
       </span>
-      <span className="absolute right-6 top-0 w-[104px] rotate-[5deg] rounded-[7px] border border-white/80 bg-white p-2 shadow-[0_16px_32px_rgba(58,45,82,0.12)]">
+      <span className="absolute right-6 top-0 w-[104px] rotate-[5deg] rounded-[7px] border border-white/80 bg-raised p-2 shadow-[0_16px_32px_rgba(58,45,82,0.12)]">
         <PagePaper index={5} weight={2} />
       </span>
-      <span className="absolute bottom-0 right-14 w-[104px] rotate-[-4deg] rounded-[7px] border border-white/80 bg-white p-2 shadow-[0_18px_34px_rgba(58,45,82,0.13)]">
+      <span className="absolute bottom-0 right-14 w-[104px] rotate-[-4deg] rounded-[7px] border border-white/80 bg-raised p-2 shadow-[0_18px_34px_rgba(58,45,82,0.13)]">
         <PagePaper index={6} weight={3} />
       </span>
-      <span className="absolute left-[150px] top-[126px] grid h-9 w-9 place-items-center rounded-full border border-white/80 bg-white text-ink shadow-sm">
+      <span className="absolute left-[150px] top-[126px] grid h-9 w-9 place-items-center rounded-full border border-white/80 bg-raised text-ink shadow-sm">
         <ArrowRightGlyph size={15} />
       </span>
-      <span className="absolute bottom-1 left-[26px] inline-flex items-center gap-1.5 rounded-full border border-white/80 bg-white px-2.5 py-1 text-[8.5px] font-medium text-[#655f72] shadow-sm">
+      <span className="absolute bottom-1 left-[26px] inline-flex items-center gap-1.5 rounded-full border border-white/80 bg-raised px-2.5 py-1 text-[8.5px] font-medium text-[#655f72] shadow-sm">
         <span className="h-1.5 w-1.5 rounded-full bg-[#8aa896]" />
         Pages 2–6 extracted
       </span>
@@ -200,7 +200,7 @@ function PagesArt() {
   ];
   return (
     <>
-      <span className="absolute right-0 top-1 w-[128px] rotate-[2deg] rounded-[8px] border border-white/80 bg-white p-2.5 shadow-[0_24px_44px_rgba(58,45,82,0.16)]">
+      <span className="absolute right-0 top-1 w-[128px] rotate-[2deg] rounded-[8px] border border-white/80 bg-raised p-2.5 shadow-[0_24px_44px_rgba(58,45,82,0.16)]">
         <PagePaper index={2} weight={2} />
       </span>
       {tiles.map((tile) => (
@@ -212,12 +212,12 @@ function PagesArt() {
             <span className="h-[3px] w-6 rounded-full bg-white/70" />
             <span className="h-[3px] w-3 rounded-full bg-white/50" />
           </span>
-          <span className="text-[8px] font-semibold uppercase tracking-[0.08em] text-[#6b6478]">
+          <span className="text-[8px] font-semibold tracking-[0.08em] text-[#6b6478]">
             {tile.label}
           </span>
         </span>
       ))}
-      <span className="absolute left-[196px] top-[150px] grid h-9 w-9 place-items-center rounded-full border border-white/80 bg-white text-ink shadow-sm">
+      <span className="absolute left-[196px] top-[150px] grid h-9 w-9 place-items-center rounded-full border border-white/80 bg-raised text-ink shadow-sm">
         <ArrowRightGlyph size={15} />
       </span>
     </>
@@ -227,11 +227,11 @@ function PagesArt() {
 function TextArt() {
   return (
     <>
-      <span className="absolute left-0 top-2 w-[132px] -rotate-[3deg] rounded-[8px] border border-white/80 bg-white p-2.5 shadow-[0_22px_40px_rgba(58,45,82,0.15)]">
+      <span className="absolute left-0 top-2 w-[132px] -rotate-[3deg] rounded-[8px] border border-white/80 bg-raised p-2.5 shadow-[0_22px_40px_rgba(58,45,82,0.15)]">
         <PagePaper index={3} weight={3} />
       </span>
-      <span className="absolute right-0 top-12 w-[192px] rounded-[10px] border border-white/80 bg-white p-3 shadow-[0_24px_46px_rgba(58,45,82,0.16)]">
-        <span className="flex items-center gap-1.5 text-[8.5px] font-semibold uppercase tracking-[0.08em] text-[#8b8398]">
+      <span className="absolute right-0 top-12 w-[192px] rounded-[10px] border border-white/80 bg-raised p-3 shadow-[0_24px_46px_rgba(58,45,82,0.16)]">
+        <span className="flex items-center gap-1.5 text-[8.5px] font-semibold tracking-[0.08em] text-[#8b8398]">
           <Sparkles size={9} className="text-accent" />
           Extracted text
         </span>
@@ -244,10 +244,10 @@ function TextArt() {
         </span>
         <span className="mt-3 flex items-center justify-between border-t border-[#f0edf5] pt-2 text-[8px] text-[#9a93a7]">
           <span>English · 98%</span>
-          <span className="rounded-full bg-ink px-1.5 py-0.5 text-[7px] font-medium text-white">Copy</span>
+          <span className="rounded-full bg-ink px-1.5 py-0.5 text-[7px] font-medium text-on-ink">Copy</span>
         </span>
       </span>
-      <span className="absolute left-[142px] top-[150px] grid h-9 w-9 place-items-center rounded-full border border-white/80 bg-white text-ink shadow-sm">
+      <span className="absolute left-[142px] top-[150px] grid h-9 w-9 place-items-center rounded-full border border-white/80 bg-raised text-ink shadow-sm">
         <ArrowRightGlyph size={15} />
       </span>
     </>
@@ -257,12 +257,12 @@ function TextArt() {
 function EditArt() {
   return (
     <>
-      <span className="absolute left-1 top-0 w-[140px] -rotate-[2deg] rounded-[8px] border border-white/80 bg-white p-2.5 shadow-[0_24px_46px_rgba(58,45,82,0.16)]">
+      <span className="absolute left-1 top-0 w-[140px] -rotate-[2deg] rounded-[8px] border border-white/80 bg-raised p-2.5 shadow-[0_24px_46px_rgba(58,45,82,0.16)]">
         <PagePaper index={1} weight={3} />
         <span className="absolute left-[18%] top-[42%] h-[10px] w-[54%] rounded-[2px] bg-[#f7e2c9]" />
       </span>
-      <span className="absolute bottom-2 right-2 w-[188px] rotate-[1deg] rounded-[10px] border border-white/80 bg-white p-3 shadow-[0_22px_44px_rgba(58,45,82,0.16)]">
-        <span className="flex items-center gap-1.5 text-[8.5px] font-semibold uppercase tracking-[0.08em] text-[#8b8398]">
+      <span className="absolute bottom-2 right-2 w-[188px] rotate-[1deg] rounded-[10px] border border-white/80 bg-raised p-3 shadow-[0_22px_44px_rgba(58,45,82,0.16)]">
+        <span className="flex items-center gap-1.5 text-[8.5px] font-semibold tracking-[0.08em] text-[#8b8398]">
           <Sparkles size={9} className="text-accent" />
           Your instruction
         </span>
@@ -270,13 +270,13 @@ function EditArt() {
           Update the invoice date to 30 October 2026 and shorten the payment terms.
         </span>
         <span className="mt-2 flex items-center justify-between text-[8px] text-[#9a93a7]">
-          <span className="rounded-full bg-ink px-1.5 py-0.5 text-[7px] font-medium text-white">
+          <span className="rounded-full bg-ink px-1.5 py-0.5 text-[7px] font-medium text-on-ink">
             Review changes
           </span>
           <span>Credits</span>
         </span>
       </span>
-      <span className="absolute left-[148px] top-[120px] inline-flex items-center gap-1 rounded-full border border-white/80 bg-white px-2 py-1 text-[8px] font-medium text-[#655f72] shadow-sm">
+      <span className="absolute left-[148px] top-[120px] inline-flex items-center gap-1 rounded-full border border-white/80 bg-raised px-2 py-1 text-[8px] font-medium text-[#655f72] shadow-sm">
         <Check size={9} className="text-[#3d6b4a]" />
         Original kept
       </span>

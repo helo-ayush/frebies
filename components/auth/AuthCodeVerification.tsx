@@ -134,7 +134,7 @@ export function AuthCodeVerification({
 
   return (
     <form ref={formRef} onSubmit={onSubmit} className="space-y-6">
-      <div className="flex items-stretch border border-line-strong bg-white">
+      <div className="flex items-stretch border border-line-strong bg-raised">
         <div className="min-w-0 flex-1 px-4 py-3">
           <p className="text-[13px] text-muted">{title}</p>
           <p className="mt-0.5 truncate text-[15.5px] font-semibold">{email}</p>
@@ -142,7 +142,7 @@ export function AuthCodeVerification({
         <button
           type="button"
           onClick={onChangeEmail}
-          className="shrink-0 border-l border-line-strong px-5 text-[13px] font-medium uppercase transition-colors hover:bg-ink hover:text-white"
+          className="shrink-0 border-l border-line-strong px-5 text-[13px] font-medium transition-colors hover:bg-hover hover:text-ink"
         >
           Change
         </button>
@@ -165,7 +165,7 @@ export function AuthCodeVerification({
             onKeyDown={(e) => handleKeyDown(index, e)}
             onPaste={handlePaste}
             className={`fb-wide -ml-px h-[68px] w-full border text-center !text-[28px] outline-none transition-colors first:ml-0 focus:relative focus:z-[1] focus:border-ink focus:shadow-[inset_0_-4px_0_#f2552c] focus-visible:outline-none ${
-              digit ? "border-line-strong bg-white" : "border-line-strong bg-canvas hover:bg-white"
+              digit ? "border-line-strong bg-raised" : "border-line-strong bg-canvas hover:bg-raised"
             }`}
           />
         ))}

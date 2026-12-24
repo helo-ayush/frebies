@@ -330,7 +330,7 @@ export function SpeechToTextStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
               <div className="fb-corners relative flex min-h-[240px] flex-1 flex-col border-t border-line bg-panel">
                 {status.phase === "idle" && (
                   <div className="flex flex-1 flex-col items-center justify-center px-6 py-8 text-center">
-                    <span className="grid h-12 w-12 shrink-0 place-items-center bg-ink text-white">
+                    <span className="grid h-12 w-12 shrink-0 place-items-center bg-ink text-on-ink">
                       <FileText size={22} strokeWidth={1.6} aria-hidden />
                     </span>
                     <p className="fb-wide mt-5 text-[19px]">The transcript lands here</p>
@@ -367,7 +367,7 @@ export function SpeechToTextStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
                       type="button"
                       onClick={() => void handleRun()}
                       disabled={runCredits.blocked}
-                      className="mt-1 inline-flex h-9 items-center gap-2 border border-line-strong px-4 text-[12.5px] font-medium uppercase transition-colors hover:border-ink hover:bg-ink hover:text-white disabled:pointer-events-none disabled:opacity-40"
+                      className="mt-1 inline-flex h-9 items-center gap-2 border border-line-strong px-4 text-[12.5px] font-medium transition-colors hover:bg-hover hover:text-ink disabled:pointer-events-none disabled:opacity-40"
                     >
                       {againLabel("Try again", cost, runCredits, true)}
                     </button>
@@ -496,7 +496,7 @@ export function SpeechToTextStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
                     type="button"
                     onClick={handleCopy}
                     disabled={!editedText}
-                    className="inline-flex h-11 flex-1 items-center justify-center gap-2 border border-line-strong bg-panel px-3 text-[12.5px] font-medium uppercase transition-colors hover:border-ink hover:bg-ink hover:text-white disabled:pointer-events-none disabled:opacity-40"
+                    className="inline-flex h-11 flex-1 items-center justify-center gap-2 border border-line-strong bg-panel px-3 text-[12.5px] font-medium transition-colors hover:bg-hover hover:text-ink disabled:pointer-events-none disabled:opacity-40"
                   >
                     {copied ? <Check size={14} aria-hidden /> : <Clipboard size={14} aria-hidden />}
                     {copied ? "Copied!" : "Copy"}
@@ -505,7 +505,7 @@ export function SpeechToTextStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
                     type="button"
                     onClick={handleDownload}
                     disabled={!editedText}
-                    className="inline-flex h-11 flex-1 items-center justify-center gap-2 border border-ink bg-ink px-3 text-[12.5px] font-medium uppercase text-white transition-colors hover:bg-transparent hover:text-ink disabled:pointer-events-none disabled:opacity-40"
+                    className="inline-flex h-11 flex-1 items-center justify-center gap-2 border border-ink bg-ink px-3 text-[12.5px] font-medium text-on-ink transition-colors hover:bg-transparent hover:text-ink disabled:pointer-events-none disabled:opacity-40"
                   >
                     <Download size={14} aria-hidden />
                     Save .{settings.format}

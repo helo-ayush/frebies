@@ -181,7 +181,7 @@ function History({ ready, failed, updatedAt }: { ready: boolean; failed: boolean
             type="button"
             onClick={() => void load(cursor, "more")}
             disabled={state === "more"}
-            className="h-11 border border-[var(--fb-line-strong)] bg-[var(--fb-panel)] px-5 text-[13.5px] font-semibold uppercase transition-colors hover:border-[var(--fb-ink)] disabled:cursor-progress disabled:opacity-60"
+            className="h-11 border border-[var(--fb-line-strong)] bg-[var(--fb-panel)] px-5 text-[13.5px] font-semibold transition-colors hover:border-[var(--fb-ink)] disabled:cursor-progress disabled:opacity-60"
           >
             {state === "more" ? "Loading…" : "Load more"}
           </button>

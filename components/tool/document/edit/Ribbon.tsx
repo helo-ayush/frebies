@@ -211,7 +211,7 @@ function Menu({
 }
 
 const Head = ({ children }: { children: ReactNode }) => (
-  <p className="border-t border-line px-3 pb-1.5 pt-3 text-[11.5px] uppercase tracking-[0.02em] text-muted first:border-t-0">
+  <p className="border-t border-line px-3 pb-1.5 pt-3 text-[11.5px] tracking-[0.02em] text-muted first:border-t-0">
     {children}
   </p>
 );
@@ -487,7 +487,7 @@ export function Ribbon({
                         close();
                         addStamp(store, stamp, spot());
                       }}
-                      className="truncate border-2 bg-white px-1.5 py-1.5 text-[11.5px] font-bold uppercase leading-none hover:bg-hover"
+                      className="truncate border-2 bg-white px-1.5 py-1.5 text-[11.5px] font-bold leading-none hover:bg-hover"
                       style={{ color: stamp.color, borderColor: stamp.color }}
                     >
                       {stamp.text}

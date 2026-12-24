@@ -1,0 +1,309 @@
+/*
+ * The app's look: the dashboard, every tool, sign-in, account and pricing.
+ *
+ * Quiet greys, small rounded corners, normal-case words, one coral accent for the
+ * main button and for what is running. <html data-app="light|dark"> switches it on
+ * (components/shell/AppTheme.tsx); without the attribute the page keeps the landing
+ * page's look from site.css, so nothing here can reach the landing page.
+ *
+ * Use the Tailwind colours (canvas, panel, raised, hover, active, line, ink, muted,
+ * faint, accent...). They change with the theme by themselves: no `dark:` classes.
+ */
+
+:root[data-app] {
+  --c-canvas: 250 250 250;
+  --c-side: 247 247 247;
+  --c-panel: 255 255 255;
+  --c-raised: 255 255 255;
+  --c-tint: 245 245 245;
+  --c-ink: 23 23 23;
+  --c-ink-2: 38 38 38;
+  --c-on-ink: 255 255 255;
+  --c-line: 232 232 232;
+  --c-line-soft: 240 240 240;
+  --c-line-strong: 212 212 212;
+  --c-hover: 243 243 243;
+  --c-active: 235 235 235;
+  --c-muted: 88 88 88;
+  --c-faint: 108 108 108;
+  --c-accent: 242 85 44;
+  --c-accent-deep: 208 62 22;
+  --c-accent-text: 190 52 14;
+  --c-accent-soft: 254 241 236;
+  --c-success: 21 122 68;
+  --c-success-soft: 236 248 241;
+  --c-danger: 190 30 24;
+  --c-danger-soft: 254 240 239;
+
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 10px;
+  --r-xl: 12px;
+  --r-2xl: 16px;
+  --fb-shadow-pop: 0 16px 40px -8px rgb(0 0 0 / 0.16), 0 0 0 1px rgb(0 0 0 / 0.05);
+
+  --fb-bg: rgb(var(--c-canvas));
+  --fb-panel: rgb(var(--c-panel));
+  --fb-tint: rgb(var(--c-tint));
+  --fb-line: rgb(var(--c-line));
+  --fb-line-strong: rgb(var(--c-line-strong));
+  --fb-ink: rgb(var(--c-ink));
+  --fb-ink-2: rgb(var(--c-ink-2));
+  --fb-muted: rgb(var(--c-muted));
+  --fb-coral: rgb(var(--c-accent));
+  --fb-coral-deep: rgb(var(--c-accent-deep));
+  --fb-danger: rgb(var(--c-danger));
+
+  --fb-pad: clamp(16px, 2.4vw, 32px);
+  --fb-bar: 56px;
+  /* The tool's name sits in the top bar, so the studio gets the height. */
+  --fb-head: 0px;
+
+  color-scheme: light;
+}
+
+:root[data-app="dark"] {
+  --c-canvas: 15 15 15;
+  --c-side: 19 19 19;
+  --c-panel: 23 23 23;
+  --c-raised: 31 31 31;
+  --c-tint: 18 18 18;
+  --c-ink: 240 240 240;
+  --c-ink-2: 219 219 219;
+  --c-on-ink: 20 20 20;
+  --c-line: 40 40 40;
+  --c-line-soft: 32 32 32;
+  --c-line-strong: 60 60 60;
+  --c-hover: 35 35 35;
+  --c-active: 46 46 46;
+  --c-muted: 172 172 172;
+  --c-faint: 145 145 145;
+  --c-accent: 246 96 56;
+  --c-accent-deep: 208 62 22;
+  --c-accent-text: 255 142 110;
+  --c-accent-soft: 56 30 22;
+  --c-success: 92 202 138;
+  --c-success-soft: 20 42 30;
+  --c-danger: 250 122 112;
+  --c-danger-soft: 54 25 23;
+  --fb-shadow-pop: 0 18px 48px -8px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.07);
+  color-scheme: dark;
+}
+
+/* Arc controls (slider, switch, toast...) on the same palette. */
+:root[data-app][data-accent] {
+  --accent-subtle: rgb(var(--c-accent) / 0.14);
+  --background: rgb(var(--c-panel));
+  --surface: rgb(var(--c-panel));
+  --surface-raised: rgb(var(--c-raised));
+  --surface-muted: rgb(var(--c-hover));
+  --foreground: rgb(var(--c-ink));
+  --text-secondary: rgb(var(--c-muted));
+  --text-muted: rgb(var(--c-faint));
+  --border: rgb(var(--c-line));
+  --border-subtle: rgb(var(--c-line-soft));
+  --border-strong: rgb(var(--c-line-strong));
+  --control-on: rgb(var(--c-ink));
+  --control-fill: rgb(var(--c-ink));
+  --control-track: rgb(var(--c-line-strong));
+  --control-track-hover: rgb(var(--c-faint) / 0.6);
+  --control-thumb: #ffffff;
+  --control-thumb-on: rgb(var(--c-on-ink));
+  --control-glyph: rgb(var(--c-on-ink));
+  --control-thumb-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+  --focus-outline: rgb(var(--c-ink));
+  --radius-control: 8px;
+  --radius-panel: 12px;
+  --ring: rgb(var(--c-ink));
+  --input: rgb(var(--c-line-strong));
+  --popover: rgb(var(--c-raised));
+  --popover-foreground: rgb(var(--c-ink));
+  --card-foreground: rgb(var(--c-ink));
+  --primary-foreground: rgb(var(--c-on-ink));
+  --secondary: rgb(var(--c-hover));
+  --secondary-foreground: rgb(var(--c-ink));
+  --shell-fg-muted: rgb(var(--c-muted));
+  --shell-fg-faint: rgb(var(--c-faint));
+}
+
+:root[data-app] body {
+  background: rgb(var(--c-canvas));
+  font-family: var(--font-app), var(--font-host), system-ui, sans-serif;
+  font-size: 14px;
+  letter-spacing: -0.006em;
+}
+:root[data-app] .font-sans,
+:root[data-app] .font-display { font-family: var(--font-app), var(--font-host), system-ui, sans-serif; }
+:root[data-app] ::selection { background: rgb(var(--c-accent) / 0.28); color: inherit; }
+:root[data-app] :where(:focus-visible) { outline: 2px solid rgb(var(--c-ink)); outline-offset: 2px; }
+
+/* ---------- Type: sentence case, one family ---------- */
+:root[data-app] .uppercase { text-transform: none; }
+:root[data-app] .fb-wide {
+  font-family: inherit;
+  font-stretch: normal;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: -0.018em;
+  line-height: 1.25;
+}
+:root[data-app] .fb-brand {
+  font-family: var(--font-wide), var(--font-host), sans-serif;
+  font-stretch: 136%;
+  font-weight: 620;
+  text-transform: lowercase;
+  letter-spacing: -0.028em;
+  line-height: 1;
+}
+:root[data-app] .fb-label { text-transform: none; }
+:root[data-app] .fb-body { color: rgb(var(--c-muted)); font-size: 15px; }
+
+/* ---------- Old marks, switched off ---------- */
+:root[data-app] .fb-ear { clip-path: none; border-radius: var(--r-md); }
+:root[data-app] .fb-grid-bg,
+:root[data-app] .fb-hatch { background-image: none; }
+:root[data-app] .fb-stage { background: rgb(var(--c-canvas)); }
+:root[data-app] .fb-corners::before,
+:root[data-app] .fb-corners::after { display: none; }
+:root[data-app] .fb-sq { width: 6px; height: 6px; border-radius: 50%; }
+:root[data-app] .fb-roll > span + span { display: none; }
+:root[data-app] :where(a, button):hover > .fb-roll > span:first-child { transform: none; }
+
+/* What shows through a transparent picture. */
+:root[data-app] .fb-checker,
+:root[data-app] .checkerboard {
+  background-color: #fff;
+  background-image: repeating-conic-gradient(rgb(0 0 0 / 0.07) 0% 25%, transparent 0% 50%);
+  background-size: 16px 16px;
+  background-position: 0 0;
+}
+:root[data-app="dark"] .fb-checker,
+:root[data-app="dark"] .checkerboard {
+  background-color: #262626;
+  background-image: repeating-conic-gradient(rgb(255 255 255 / 0.07) 0% 25%, transparent 0% 50%);
+}
+
+/* ---------- Buttons ---------- */
+/* The one main button of a page. Coral to run, ink once there is a file to take. */
+:root[data-app] .fb-run {
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 0 18px;
+  border-radius: var(--r-lg);
+  clip-path: none;
+  background: rgb(var(--c-accent-deep));
+  color: #fff;
+  font-size: 14.5px;
+  font-weight: 550;
+  text-transform: none;
+  text-align: center;
+  transition: background-color 0.15s, opacity 0.15s;
+}
+:root[data-app] .fb-run::before { display: none; }
+:root[data-app] .fb-run:hover:not(:disabled) { background: color-mix(in srgb, rgb(var(--c-accent-deep)) 88%, #000); }
+:root[data-app] .fb-run > .fb-run-icon { width: auto; background: none; }
+:root[data-app] .fb-run > .fb-run-icon svg { width: 17px; height: 17px; }
+:root[data-app] .fb-run:hover:not(:disabled) > .fb-run-icon svg { transform: none; }
+:root[data-app] .fb-run > .fb-run-label { flex: 0 1 auto; padding: 8px 0; }
+:root[data-app] .fb-run[data-tone="done"],
+:root[data-app] .fb-run[data-tone="ink"] { background: rgb(var(--c-ink)); color: rgb(var(--c-on-ink)); }
+:root[data-app] .fb-run[data-tone="done"]:hover:not(:disabled),
+:root[data-app] .fb-run[data-tone="ink"]:hover:not(:disabled) { background: rgb(var(--c-ink) / 0.86); }
+:root[data-app] .fb-run[data-tone="done"] > .fb-run-icon { background: none; }
+:root[data-app] .fb-run:disabled:not([aria-busy="true"]) { background: rgb(var(--c-active)); color: rgb(var(--c-faint)); }
+:root[data-app] .fb-run:disabled:not([aria-busy="true"]) > .fb-run-icon { background: none; }
+:root[data-app] .fb-run[aria-busy="true"] { background: rgb(var(--c-accent-deep) / 0.62); }
+:root[data-app="light"] .fb-run[aria-busy="true"] { background: #a8481f; }
+:root[data-app] .fb-run-fill { background: rgb(var(--c-accent-deep)); animation: none; border-radius: inherit; }
+
+:root[data-app] .fb-btn {
+  height: 40px;
+  padding: 0 16px;
+  border-radius: var(--r-md);
+  background: rgb(var(--c-ink));
+  color: rgb(var(--c-on-ink));
+  font-weight: 550;
+  text-transform: none;
+  transition: background-color 0.15s;
+}
+:root[data-app] .fb-btn::before { display: none; }
+:root[data-app] .fb-btn:hover:not(:disabled) { background: rgb(var(--c-ink) / 0.86); }
+:root[data-app] .fb-btn:disabled { background: rgb(var(--c-active)); color: rgb(var(--c-faint)); }
+
+:root[data-app] .fb-link { padding-bottom: 0; background: none; font-weight: 550; text-transform: none; }
+:root[data-app] .fb-link:hover { color: rgb(var(--c-ink)); text-decoration: underline; text-underline-offset: 4px; }
+
+/* Play: a plain round key. */
+:root[data-app] .fb-play {
+  background: rgb(var(--c-ink));
+  color: rgb(var(--c-on-ink));
+  box-shadow: none;
+  transition: background-color 0.15s;
+}
+:root[data-app] .fb-play:hover:not(:disabled) { filter: none; background: rgb(var(--c-ink) / 0.84); }
+:root[data-app] .fb-play:active:not(:disabled),
+:root[data-app] .fb-play[data-playing] { transform: none; box-shadow: none; }
+:root[data-app] .fb-play svg { filter: none; }
+
+/* ---------- Form pieces ---------- */
+:root[data-app] .fb-input,
+:root[data-app] .studio-rail :is(input[type="number"], input[type="text"], input[type="search"], input[type="url"], input:not([type]), textarea, select):not(.fb-bare) {
+  border: 1px solid rgb(var(--c-line-strong));
+  border-radius: var(--r-md);
+  background-color: rgb(var(--c-raised));
+  color: rgb(var(--c-ink));
+}
+:root[data-app] .fb-input { height: 40px; padding: 0 12px; font-size: 14px; }
+:root[data-app] textarea.fb-input { height: auto; padding: 10px 12px; }
+:root[data-app] .fb-input::placeholder { color: rgb(var(--c-faint)); }
+:root[data-app] .fb-input:hover,
+:root[data-app] .studio-rail :is(input[type="number"], input[type="text"], input[type="search"], input[type="url"], input:not([type]), textarea, select):not(.fb-bare):hover { border-color: rgb(var(--c-faint) / 0.7); }
+:root[data-app] .fb-input:focus,
+:root[data-app] .fb-input:focus-visible,
+:root[data-app] .studio-rail :is(input[type="number"], input[type="text"], input[type="search"], input[type="url"], input:not([type]), textarea, select):not(.fb-bare):focus {
+  border-color: rgb(var(--c-ink));
+  box-shadow: 0 0 0 3px rgb(var(--c-ink) / 0.1);
+}
+:root[data-app="dark"] select.fb-input { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='%23acacac' stroke-width='1.6'%3E%3Cpath d='M1 3l4 4 4-4'/%3E%3C/svg%3E"); }
+:root[data-app] .studio-rail input[type="color"] { border: 1px solid rgb(var(--c-line-strong)); border-radius: var(--r-md); background: rgb(var(--c-raised)); }
+
+:root[data-app] .range::-webkit-slider-runnable-track { border-radius: 4px; background: linear-gradient(to right, rgb(var(--c-ink)) 0 var(--fill, 50%), rgb(var(--c-line-strong)) var(--fill, 50%) 100%); }
+:root[data-app] .range::-webkit-slider-thumb { border-radius: 50%; background: rgb(var(--c-ink)); box-shadow: 0 0 0 3px rgb(var(--c-panel)); }
+:root[data-app] .range::-moz-range-track { border-radius: 4px; background: rgb(var(--c-line-strong)); }
+:root[data-app] .range::-moz-range-progress { border-radius: 4px; background: rgb(var(--c-ink)); }
+:root[data-app] .range::-moz-range-thumb { border-radius: 50%; background: rgb(var(--c-ink)); box-shadow: 0 0 0 3px rgb(var(--c-panel)); }
+:root[data-app] .range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgb(var(--c-panel)), 0 0 0 5px rgb(var(--c-ink)); }
+:root[data-app] .range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px rgb(var(--c-panel)), 0 0 0 5px rgb(var(--c-ink)); }
+:root[data-app] .fb-deck-range::-webkit-slider-thumb { width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; }
+:root[data-app] .fb-deck-range::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; }
+
+/* ---------- Scrolling panes: a thin bar, no channel ---------- */
+:root[data-app] .studio-rail { scrollbar-gutter: auto; }
+:root[data-app] :is(.studio-rail, .studio-main)::-webkit-scrollbar { width: 9px; height: 9px; }
+:root[data-app] :is(.studio-rail, .studio-main)::-webkit-scrollbar-track { border: 0; }
+:root[data-app] :is(.studio-rail, .studio-main)::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 9px; background: rgb(var(--c-line-strong)) padding-box; }
+:root[data-app] :is(.studio-rail, .studio-main):hover::-webkit-scrollbar-thumb,
+:root[data-app] :is(.studio-rail, .studio-main)::-webkit-scrollbar-thumb:hover { background-color: rgb(var(--c-faint) / 0.7); }
+
+/* ---------- Moving parts ---------- */
+@keyframes app-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+:root[data-app] .fb-unfold,
+:root[data-app] .fb-ed-pop { animation: app-in 0.16s ease-out both; }
+:root[data-app] .fb-scanline { background: linear-gradient(180deg, transparent 0 62%, rgb(var(--c-accent) / 0.22) 99.4%, rgb(var(--c-accent)) 99.4%); }
+:root[data-app] dialog::backdrop { background: rgb(0 0 0 / 0.42); }
+:root[data-app="dark"] dialog::backdrop { background: rgb(0 0 0 / 0.64); }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-app] .fb-unfold,
+  :root[data-app] .fb-ed-pop { animation: none; }
+}
+
+/* ---------- PDF editor ---------- */
+:root[data-app] .fb-ed-on { background: rgb(var(--c-active)); box-shadow: none; }
+:root[data-app] .fb-ed-row-on { background: rgb(var(--c-active)); box-shadow: none; }
+:root[data-app] .fb-ed-tile-on { background: rgb(var(--c-raised)); border-color: rgb(var(--c-ink)) !important; box-shadow: 0 0 0 1px rgb(var(--c-ink)); }
+:root[data-app] .fb-ed-key { border-radius: var(--r-md); }
+:root[data-app] .fb-ed-key:hover:not(:disabled) > svg { color: inherit; }
+:root[data-app] .fb-ed-say { border-radius: var(--r-lg); background: rgb(var(--c-raised)); box-shadow: var(--fb-shadow-pop); border-color: transparent; }
+:root[data-app] .fb-ed-say::before { border-radius: 50%; }

@@ -117,7 +117,7 @@ function SaveMenu({
         >
           <FileIcon ext={best.ext} lit />
           <span className="min-w-0 flex-1">
-            <span className="block text-[15px] font-semibold uppercase leading-tight">Save as {best.label}</span>
+            <span className="block text-[15px] font-semibold leading-tight">Save as {best.label}</span>
             <span className="mt-1 block text-[12.5px] leading-snug text-white/65">{why}</span>
           </span>
           <Download size={18} aria-hidden className="shrink-0" />
@@ -135,7 +135,7 @@ function SaveMenu({
             onClick={() => onSave(kind.value)}
             className="group flex min-h-[46px] items-center gap-2.5 border-b border-line px-3.5 text-left text-[13.5px] transition-colors odd:border-r hover:bg-white"
           >
-            <span className="fb-wide grid h-[20px] min-w-[40px] place-items-center bg-ink px-1 text-[9.5px] leading-none tracking-normal text-white transition-colors group-hover:bg-accent-deep">
+            <span className="fb-wide grid h-[20px] min-w-[40px] place-items-center bg-ink px-1 text-[9.5px] leading-none tracking-normal text-on-ink transition-colors group-hover:bg-accent-deep">
               {kind.ext}
             </span>
             <span className="min-w-0 truncate">{kind.label}</span>

@@ -44,7 +44,7 @@ export function GoogleOAuthButton({
       onClick={onClick}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
-      className="group flex h-[56px] w-full select-none items-stretch border border-line-strong bg-white text-[14.5px] font-semibold uppercase transition-colors hover:border-ink disabled:pointer-events-none disabled:opacity-55"
+      className="group flex h-[56px] w-full select-none items-stretch border border-line-strong bg-raised text-[14.5px] font-semibold transition-colors hover:border-ink disabled:pointer-events-none disabled:opacity-55"
     >
       <span className="grid w-[56px] shrink-0 place-items-center border-r border-line-strong transition-colors group-hover:border-ink">
         {loading ? <Loader2 size={19} className="animate-spin" aria-hidden /> : <GoogleGlyph />}

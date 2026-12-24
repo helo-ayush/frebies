@@ -28,7 +28,7 @@ import {
 } from "./model";
 
 const BACKGROUNDS: { id: Background; label: string; swatch: string }[] = [
-  { id: "white", label: "White", swatch: "border border-[#d8d5cf] bg-white" },
+  { id: "white", label: "White", swatch: "border border-[#d8d5cf] bg-raised" },
   { id: "black", label: "Black", swatch: "border border-ink bg-ink" },
   { id: "transparent", label: "Transparent", swatch: "checkerboard border border-line" },
 ];
@@ -118,7 +118,7 @@ export function ResizeControls({
                 onChange={() => onPatch({ mode: mode.value })}
                 className="peer sr-only"
               />
-              <span className="block rounded-[7px] py-1.5 text-center text-[12.5px] font-medium text-muted transition-colors peer-checked:bg-white peer-checked:text-ink peer-checked:shadow-[0_1px_2px_rgba(15,15,16,0.08)] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-1 peer-focus-visible:outline-accent">
+              <span className="block rounded-[7px] py-1.5 text-center text-[12.5px] font-medium text-muted transition-colors peer-checked:bg-raised peer-checked:text-ink peer-checked:shadow-[0_1px_2px_rgba(15,15,16,0.08)] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-1 peer-focus-visible:outline-accent">
                 {mode.label}
               </span>
             </label>
@@ -138,7 +138,7 @@ export function ResizeControls({
                       value={settings.width}
                       onChange={(event) => changeWidth(event.target.value)}
                       placeholder="1200"
-                      className="h-10 w-full rounded-[9px] border border-line bg-white pl-2.5 pr-8 text-[13px] font-medium tabular-nums text-ink outline-none transition-colors focus:border-[#c3beb4]"
+                      className="h-10 w-full rounded-[9px] border border-line bg-raised pl-2.5 pr-8 text-[13px] font-medium tabular-nums text-ink outline-none transition-colors focus:border-[#c3beb4]"
                     />
                     <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[11.5px] text-faint">
                       px
@@ -155,7 +155,7 @@ export function ResizeControls({
                   className={`mb-0.5 grid h-10 w-9 shrink-0 place-items-center rounded-[9px] border transition-colors ${
                     settings.linked
                       ? "border-ink bg-rail text-ink"
-                      : "border-line bg-white text-faint hover:text-ink"
+                      : "border-line bg-raised text-faint hover:text-ink"
                   }`}
                 >
                   {settings.linked ? <Link2 size={14} aria-hidden /> : <Unlink2 size={14} aria-hidden />}
@@ -170,7 +170,7 @@ export function ResizeControls({
                       value={settings.height}
                       onChange={(event) => changeHeight(event.target.value)}
                       placeholder="800"
-                      className="h-10 w-full rounded-[9px] border border-line bg-white pl-2.5 pr-8 text-[13px] font-medium tabular-nums text-ink outline-none transition-colors focus:border-[#c3beb4]"
+                      className="h-10 w-full rounded-[9px] border border-line bg-raised pl-2.5 pr-8 text-[13px] font-medium tabular-nums text-ink outline-none transition-colors focus:border-[#c3beb4]"
                     />
                     <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[11.5px] text-faint">
                       px
@@ -200,8 +200,8 @@ export function ResizeControls({
                       title={preset.detail}
                       className={`h-7 rounded-full border px-2.5 text-[12px] font-medium transition-colors ${
                         selected
-                          ? "border-ink bg-ink text-white"
-                          : "border-line bg-white text-muted hover:border-[#d8d4cb] hover:text-ink"
+                          ? "border-ink bg-ink text-on-ink"
+                          : "border-line bg-raised text-muted hover:border-[#d8d4cb] hover:text-ink"
                       }`}
                     >
                       {preset.label}
@@ -239,7 +239,7 @@ export function ResizeControls({
                   <select
                     value={settings.fit}
                     onChange={(event) => onPatch({ fit: event.target.value as FitMode })}
-                    className="h-9 w-full appearance-none rounded-[9px] border border-line bg-white pl-2.5 pr-8 text-[12.5px] text-ink outline-none hover:border-[#d5d1c8]"
+                    className="h-9 w-full appearance-none rounded-[9px] border border-line bg-raised pl-2.5 pr-8 text-[12.5px] text-ink outline-none hover:border-[#d5d1c8]"
                   >
                     <option value="fill">Crop to fill</option>
                     <option value="fit">Fit with padding</option>
@@ -301,8 +301,8 @@ export function ResizeControls({
                       aria-pressed={selected}
                       className={`h-7 rounded-[7px] border text-[12px] font-medium tabular-nums transition-colors ${
                         selected
-                          ? "border-ink bg-ink text-white"
-                          : "border-line bg-white text-muted hover:border-[#d8d4cb] hover:text-ink"
+                          ? "border-ink bg-ink text-on-ink"
+                          : "border-line bg-raised text-muted hover:border-[#d8d4cb] hover:text-ink"
                       }`}
                     >
                       {value}%
@@ -347,7 +347,7 @@ export function ResizeControls({
                       className={`rounded-[8px] border px-1 py-2 text-center transition-colors ${
                         selected
                           ? "border-ink bg-rail text-ink"
-                          : "border-line bg-white text-muted hover:border-[#d8d4cb] hover:text-ink"
+                          : "border-line bg-raised text-muted hover:border-[#d8d4cb] hover:text-ink"
                       }`}
                     >
                       <span className="block text-[12.5px] font-medium tabular-nums">
@@ -382,7 +382,7 @@ export function ResizeControls({
                 <button
                   type="button"
                   onClick={onResetCrop}
-                  className="shrink-0 rounded-[7px] border border-line bg-white px-2 py-1 text-[11.5px] font-medium text-muted transition-colors hover:text-ink"
+                  className="shrink-0 rounded-[7px] border border-line bg-raised px-2 py-1 text-[11.5px] font-medium text-muted transition-colors hover:text-ink"
                 >
                   Reset crop
                 </button>
@@ -461,7 +461,7 @@ export function ResizeControls({
                 onChange={() => onPatch({ format: format.value })}
                 className="peer sr-only"
               />
-              <span className="block rounded-[8px] border border-line bg-white py-2 text-center text-[12px] font-medium text-muted transition-colors hover:border-[#d8d4cb] peer-checked:border-ink peer-checked:bg-ink peer-checked:text-white peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-1 peer-focus-visible:outline-accent">
+              <span className="block rounded-[8px] border border-line bg-raised py-2 text-center text-[12px] font-medium text-muted transition-colors hover:border-[#d8d4cb] peer-checked:border-ink peer-checked:bg-ink peer-checked:text-white peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-1 peer-focus-visible:outline-accent">
                 {format.label}
               </span>
             </label>
@@ -510,7 +510,7 @@ export function ResizeControls({
                   className={`flex items-center gap-1.5 rounded-[8px] border px-2 py-1.5 text-[11.5px] font-medium transition-colors ${
                     selected
                       ? "border-ink bg-rail text-ink"
-                      : "border-line bg-white text-muted hover:border-[#d8d4cb] hover:text-ink"
+                      : "border-line bg-raised text-muted hover:border-[#d8d4cb] hover:text-ink"
                   }`}
                 >
                   <span className={`h-4 w-4 shrink-0 rounded-[4px] ${background.swatch}`} />
@@ -528,7 +528,7 @@ export function ResizeControls({
         </div>
       </section>
 
-      <details className="group overflow-hidden rounded-[11px] border border-line bg-white">
+      <details className="group overflow-hidden rounded-[11px] border border-line bg-raised">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2.5">
           <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink">
             <Scaling size={12} className="text-muted" aria-hidden />
@@ -597,7 +597,7 @@ function TransformButton({
       className={`grid h-9 place-items-center rounded-[8px] border transition-colors ${
         active
           ? "border-ink bg-rail text-ink"
-          : "border-line bg-white text-muted hover:border-[#d8d4cb] hover:text-ink"
+          : "border-line bg-raised text-muted hover:border-[#d8d4cb] hover:text-ink"
       }`}
     >
       {children}
@@ -630,7 +630,7 @@ function ToggleRow({
       />
       <span
         aria-hidden
-        className="relative mt-0.5 h-5 w-9 shrink-0 rounded-full bg-[#d8d5cf] transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-sm after:transition-transform peer-checked:bg-ink peer-checked:after:translate-x-4 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
+        className="relative mt-0.5 h-5 w-9 shrink-0 rounded-full bg-[#d8d5cf] transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-raised after:shadow-sm after:transition-transform peer-checked:bg-ink peer-checked:after:translate-x-4 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
       />
     </label>
   );

@@ -5,14 +5,27 @@ import { usePathname } from "next/navigation";
 import { sweepHeldFiles } from "@/lib/held-file";
 import { CommandMenu } from "./CommandMenu";
 import { Sidebar } from "./Sidebar";
+import { SIDE_MAX, SIDE_MIN } from "./sizes";
 import { Topbar } from "./Topbar";
 
-const COLLAPSED_WIDTH = "64px";
+const RAIL = 60;
+const SIDE_DEFAULT = 248;
 
+function remember(key: string, value: string) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Storage can be blocked; the choice then lasts for this visit.
+  }
+}
+
+/** The app's frame: sidebar on the left, a slim top bar, the page under it. */
 export function WorkbenchShell({ children }: { children: ReactNode }) {
   const [navOpen, setNavOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [width, setWidth] = useState(SIDE_DEFAULT);
+  const [dragging, setDragging] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
 
@@ -52,25 +65,28 @@ export function WorkbenchShell({ children }: { children: ReactNode }) {
     void sweepHeldFiles();
   }, []);
 
-  // Remember the index width, so a tool page keeps its room between visits.
+  // The sidebar comes back the way it was left.
   useEffect(() => {
     try {
       if (window.localStorage.getItem("frebies:sidebar") === "collapsed") setCollapsed(true);
+      const saved = Number(window.localStorage.getItem("frebies:sidebar-width"));
+      if (saved >= SIDE_MIN && saved <= SIDE_MAX) setWidth(saved);
     } catch {
-      // Storage can be blocked; the open index is a fine default.
+      // The open sidebar is a fine default.
     }
   }, []);
 
   const toggleSidebar = useCallback(() => {
     setCollapsed((current) => {
-      const next = !current;
-      try {
-        window.localStorage.setItem("frebies:sidebar", next ? "collapsed" : "expanded");
-      } catch {
-        // Ignore blocked storage.
-      }
-      return next;
+      remember("frebies:sidebar", current ? "expanded" : "collapsed");
+      return !current;
     });
+  }, []);
+
+  const resize = useCallback((next: number) => {
+    const clamped = Math.round(Math.min(SIDE_MAX, Math.max(SIDE_MIN, next)));
+    setWidth(clamped);
+    remember("frebies:sidebar-width", String(clamped));
   }, []);
 
   useEffect(() => {
@@ -99,21 +115,36 @@ export function WorkbenchShell({ children }: { children: ReactNode }) {
   return (
     <div
       className="min-h-dvh bg-canvas text-ink"
-      style={{ "--fb-side": collapsed ? COLLAPSED_WIDTH : "264px" } as CSSProperties}
+      style={{ "--fb-side": `${collapsed ? RAIL : width}px` } as CSSProperties}
     >
+      <Sidebar
+        open={navOpen}
+        collapsed={collapsed}
+        width={width}
+        dragging={dragging}
+        onDragging={setDragging}
+        onResize={resize}
+        onResetWidth={() => resize(SIDE_DEFAULT)}
+        onClose={() => setNavOpen(false)}
+        onToggle={toggleSidebar}
+        onSearch={() => {
+          setNavOpen(false);
+          setSearchOpen(true);
+        }}
+      />
       <Topbar
         navOpen={navOpen}
-        onToggleNav={() => setNavOpen((value) => !value)}
+        onOpenNav={() => setNavOpen(true)}
         onSearch={() => setSearchOpen(true)}
-        collapsed={collapsed}
-        onToggleSidebar={toggleSidebar}
+        still={dragging}
       />
-      <Sidebar open={navOpen} collapsed={collapsed} onClose={() => setNavOpen(false)} />
 
       <div
         ref={contentRef}
         aria-hidden={navOpen || undefined}
-        className="pt-[var(--fb-bar)] transition-[padding] duration-200 motion-reduce:transition-none lg:pl-[var(--fb-side)]"
+        className={`pt-[var(--fb-bar)] lg:pl-[var(--fb-side)] ${
+          dragging ? "select-none" : "transition-[padding] duration-200 motion-reduce:transition-none"
+        }`}
       >
         <main>{children}</main>
       </div>

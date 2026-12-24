@@ -34,7 +34,7 @@ export function WorkspaceGrid({
   settings: ReactNode;
 }) {
   return (
-    <div className="overflow-hidden border border-line bg-white">
+    <div className="overflow-hidden border border-line bg-raised">
       <div className="grid lg:grid-cols-[minmax(0,1fr)_330px]">
         <div className="min-w-0 p-4 sm:p-5">{children}</div>
         <aside className="border-t border-line bg-panel p-4 sm:p-5 lg:border-l lg:border-t-0">
@@ -82,7 +82,7 @@ export function Dropzone({
         checkerboard ? "checkerboard" : "bg-panel"
       }`}
     >
-      <span className="grid h-12 w-12 place-items-center border border-line bg-white text-muted shadow-[0_2px_8px_rgba(15,15,16,0.04)]">
+      <span className="grid h-12 w-12 place-items-center border border-line bg-raised text-muted shadow-[0_2px_8px_rgba(15,15,16,0.04)]">
         <UploadCloud size={22} strokeWidth={1.45} aria-hidden />
       </span>
       <p className="mt-4 text-sm font-semibold tracking-[-0.01em] text-ink">
@@ -175,7 +175,7 @@ export function SelectField({
         <span className="sr-only">{label}</span>
         <select
           defaultValue={defaultValue ?? options[0]}
-          className="h-9 w-full appearance-none border border-line bg-white px-3 pr-8 text-ui text-ink outline-none hover:border-ink focus:border-ink"
+          className="h-9 w-full appearance-none border border-line bg-raised px-3 pr-8 text-ui text-ink outline-none hover:border-ink focus:border-ink"
         >
           {options.map((option) => <option key={option}>{option}</option>)}
         </select>
@@ -203,7 +203,7 @@ export function TextField({
         <input
           type={type}
           defaultValue={defaultValue}
-          className="h-9 w-full border border-line bg-white px-3 pr-10 text-ui text-ink outline-none focus:border-ink"
+          className="h-9 w-full border border-line bg-raised px-3 pr-10 text-ui text-ink outline-none focus:border-ink"
         />
         {suffix && <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[12px] text-faint">{suffix}</span>}
       </span>
@@ -286,7 +286,7 @@ export function ChoiceCards({
               defaultChecked={choice.value === (defaultChoice ?? choices[0].value)}
               className="peer sr-only"
             />
-            <span className="block min-h-[58px] border border-line bg-white px-3 py-2.5 transition-colors peer-checked:border-ink peer-checked:bg-rail peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-accent">
+            <span className="block min-h-[58px] border border-line bg-raised px-3 py-2.5 transition-colors peer-checked:border-ink peer-checked:bg-rail peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-accent">
               <span className="block text-ui font-medium text-ink">{choice.title}</span>
               {choice.description && <span className="mt-0.5 block text-[12px] text-faint">{choice.description}</span>}
             </span>
@@ -314,7 +314,7 @@ export function Waveform({ label = "Audio waveform preview" }: { label?: string 
 
 export function WorkspaceHistory({ tool }: { tool: Tool }) {
   return (
-    <section className="mt-5 overflow-hidden border border-line bg-white">
+    <section className="mt-5 overflow-hidden border border-line bg-raised">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-soft px-4 py-3.5">
         <div className="flex items-center gap-2">
           <History size={15} className="text-muted" aria-hidden />

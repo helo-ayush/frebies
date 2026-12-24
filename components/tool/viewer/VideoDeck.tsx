@@ -185,7 +185,7 @@ export function VideoDeck({
     event.preventDefault();
   }
 
-  const key = "min-h-[52px] px-2 text-[13px] font-medium text-white/65 transition-colors hover:bg-white hover:text-ink";
+  const key = "min-h-[52px] px-2 text-[13px] font-medium text-white/65 transition-colors hover:bg-raised hover:text-ink";
 
   return (
     <div
@@ -195,7 +195,7 @@ export function VideoDeck({
       aria-label={title}
       aria-describedby={help}
       data-slot="video-deck"
-      className={`flex min-h-0 min-w-0 flex-col bg-ink text-white ${className}`}
+      className={`flex min-h-0 min-w-0 flex-col bg-ink text-on-ink ${className}`}
     >
       <p id={help} className="sr-only">
         Space plays and pauses, arrows move three seconds, M mutes, F is full screen.
@@ -293,14 +293,14 @@ export function VideoDeck({
                   key={mark.id}
                   aria-hidden
                   title={mark.label}
-                  className={`absolute bottom-0 h-[14px] border-l border-ink ${on ? "bg-white" : "bg-white/35"}`}
+                  className={`absolute bottom-0 h-[14px] border-l border-ink ${on ? "bg-raised" : "bg-white/35"}`}
                   style={{ left: `${from * 100}%`, width: `max(3px, ${(to - from) * 100}%)` }}
                 />
               );
             })
           : null}
         <span aria-hidden className="absolute left-0 top-0 h-[8px] bg-accent" style={{ width: `${progress * 100}%` }} />
-        <span aria-hidden className="absolute inset-y-0 w-[2px] -translate-x-1/2 bg-white" style={{ left: `${progress * 100}%` }} />
+        <span aria-hidden className="absolute inset-y-0 w-[2px] -translate-x-1/2 bg-raised" style={{ left: `${progress * 100}%` }} />
         <span
           ref={hoverRef}
           aria-hidden

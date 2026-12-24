@@ -88,7 +88,7 @@ function OffButton({ children }: { children: ReactNode }) {
     <button
       type="button"
       disabled
-      className="flex h-[46px] w-full cursor-not-allowed items-center justify-center border border-[var(--fb-line-strong)] bg-transparent px-4 text-[14px] font-medium uppercase text-[var(--fb-ink)]"
+      className="flex h-[46px] w-full cursor-not-allowed items-center justify-center border border-[var(--fb-line-strong)] bg-transparent px-4 text-[14px] font-medium text-[var(--fb-ink)]"
     >
       {children}
     </button>
@@ -155,7 +155,7 @@ function OfferCard({ offer, buy, lead }: { offer: Offer; buy: BuyState; lead: bo
       <p className="mt-1 text-[14px] text-muted">
         <span className="fb-num">{perCredit}</span> a credit
       </p>
-      <p className="mt-4 text-[13px] uppercase text-[var(--fb-muted)]">{offer.terms}</p>
+      <p className="mt-4 text-[13px] text-[var(--fb-muted)]">{offer.terms}</p>
       {isCurrent && buy.activePlan ? (
         <p className="mt-2 text-[14px] font-medium">
           Active until {dayText(buy.activePlan.expiresAt)}
@@ -211,7 +211,7 @@ function CheckoutMessage({ buy, offers }: { buy: BuyState; offers: Offer[] }) {
             <button
               type="button"
               onClick={checkout.reset}
-              className="text-[13px] font-semibold uppercase text-muted underline decoration-[color:var(--fb-line-strong)] underline-offset-[3px] hover:text-ink"
+              className="text-[13px] font-semibold text-muted underline decoration-[color:var(--fb-line-strong)] underline-offset-[3px] hover:text-ink"
             >
               {phase === "confirming" ? "Stop checking" : "Dismiss"}
             </button>

@@ -66,7 +66,7 @@ export function BalanceBadge({ className = "", size = "md" }: { className?: stri
           : "Your credits couldn't be loaded"
       : `${creditWord(total)} left`;
   const note = dailyNote(daily);
-  const height = size === "lg" ? "h-[44px]" : "h-10";
+  const height = size === "lg" ? "h-[44px]" : "h-9";
 
   return (
     <div
@@ -87,17 +87,17 @@ export function BalanceBadge({ className = "", size = "md" }: { className?: stri
         aria-controls={open ? panelId : undefined}
         aria-label={`${label}. Show the breakdown`}
         title={label}
-        className={`group flex ${height} items-center gap-2 border border-line-strong bg-panel px-3 text-[14px] transition-colors hover:border-ink ${
+        className={`group flex ${height} items-center gap-2 rounded-md border border-line-strong bg-panel px-3 text-[14px] transition-colors hover:border-ink ${
           open ? "border-ink" : ""
         }`}
       >
-        <span aria-hidden className={`h-[9px] w-[9px] shrink-0 ${frozen ? "bg-line-strong" : "bg-[var(--fb-coral)]"}`} />
+        <span aria-hidden className={`h-[8px] w-[8px] shrink-0 rounded-full ${frozen ? "bg-line-strong" : "bg-[var(--fb-coral)]"}`} />
         {unread ? (
-          <span className="text-[12.5px] uppercase text-muted">Credits</span>
+          <span className="text-[12.5px] text-muted">Credits</span>
         ) : (
           <>
             <span className="fb-num font-semibold">{shown}</span>
-            <span className="hidden text-[12.5px] uppercase text-muted sm:inline">{total === 1 ? "credit" : "credits"}</span>
+            <span className="hidden text-[12.5px] text-muted sm:inline">{total === 1 ? "credit" : "credits"}</span>
           </>
         )}
       </button>
@@ -105,7 +105,7 @@ export function BalanceBadge({ className = "", size = "md" }: { className?: stri
       {open ? (
         <div
           id={panelId}
-          className="fb-unfold absolute right-0 top-[calc(100%+8px)] z-[60] w-[min(320px,calc(100vw-24px))] border border-line-strong bg-panel text-ink"
+          className="fb-unfold absolute right-0 top-[calc(100%+8px)] z-[60] w-[min(320px,calc(100vw-24px))] rounded-xl border border-line-strong bg-panel text-ink"
         >
           <div className="flex items-end justify-between gap-4 border-b border-line px-4 pb-3 pt-4">
             <div>
@@ -169,7 +169,7 @@ export function BalanceBadge({ className = "", size = "md" }: { className?: stri
             <Link
               href="/pricing"
               onClick={() => setOpen(false)}
-              className="group flex h-12 items-center justify-between gap-2 border-r border-line px-4 text-[13.5px] font-semibold uppercase transition-colors hover:text-[var(--fb-coral-deep)]"
+              className="group flex h-12 items-center justify-between gap-2 border-r border-line px-4 text-[13.5px] font-semibold transition-colors hover:text-[var(--fb-coral-deep)]"
             >
               Get credits
               <Arrow size={14} />
@@ -177,7 +177,7 @@ export function BalanceBadge({ className = "", size = "md" }: { className?: stri
             <Link
               href="/account"
               onClick={() => setOpen(false)}
-              className="flex h-12 items-center justify-between gap-2 px-4 text-[13.5px] font-semibold uppercase transition-colors hover:text-[var(--fb-coral-deep)]"
+              className="flex h-12 items-center justify-between gap-2 px-4 text-[13.5px] font-semibold transition-colors hover:text-[var(--fb-coral-deep)]"
             >
               Account
               <Arrow size={14} />

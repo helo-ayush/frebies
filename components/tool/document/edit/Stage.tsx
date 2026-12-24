@@ -363,7 +363,7 @@ export function Stage({
             aria-pressed={fit === option}
             onClick={() => store.setView({ fit: option })}
             title={option === "width" ? "Fit the width" : "Fit the whole page"}
-            className={`h-9 border-l border-line-strong px-3 text-[12.5px] font-medium uppercase transition-colors ${fit === option ? "fb-ed-on" : "hover:bg-hover"} ${
+            className={`h-9 border-l border-line-strong px-3 text-[12.5px] font-medium transition-colors ${fit === option ? "fb-ed-on" : "hover:bg-hover"} ${
               narrow && option === "page" ? "hidden" : ""
             }`}
           >

@@ -132,7 +132,7 @@ export function DubLineEditor({
       aria-labelledby="line-editor-title"
     >
       <div className="relative flex max-h-[92dvh] w-full max-w-[880px] flex-col overflow-hidden bg-panel shadow-pop">
-        <div className="flex items-stretch justify-between bg-ink text-white">
+        <div className="flex items-stretch justify-between bg-ink text-on-ink">
           <div className="min-w-0 px-5 py-4 sm:px-6">
             <h3 id="line-editor-title" className="fb-wide text-[clamp(18px,2.2vw,24px)]">
               Edit the {language} lines
@@ -147,7 +147,7 @@ export function DubLineEditor({
             disabled={sending}
             aria-label="Close line editor"
             data-slot="dialog-close"
-            className="grid w-[60px] shrink-0 place-items-center border-l border-white/15 transition-colors hover:bg-white hover:text-ink"
+            className="grid w-[60px] shrink-0 place-items-center border-l border-white/15 transition-colors hover:bg-raised hover:text-ink"
           >
             <X size={19} aria-hidden />
           </button>
@@ -179,7 +179,7 @@ export function DubLineEditor({
                         maxLength={600}
                         disabled={sending}
                         aria-label={`${language} line at ${formatTime(seg.alignedStartSec, false)}`}
-                        className={`w-full resize-y border bg-white px-3 py-2 text-[14.5px] leading-snug outline-none transition-colors focus:border-ink ${
+                        className={`w-full resize-y border bg-raised px-3 py-2 text-[14.5px] leading-snug outline-none transition-colors focus:border-ink ${
                           isChanged ? "border-accent" : "border-line-strong"
                         }`}
                       />

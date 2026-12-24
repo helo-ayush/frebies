@@ -73,14 +73,14 @@ export function MergeDocRow({
           onPointerDown={(event) => {
             if (!locked) controls.start(event);
           }}
-          className="flex w-[52px] shrink-0 cursor-grab touch-none flex-col items-center justify-center gap-2 border-r border-line transition-colors hover:bg-ink hover:text-white active:cursor-grabbing disabled:pointer-events-none disabled:opacity-40"
+          className="flex w-[52px] shrink-0 cursor-grab touch-none flex-col items-center justify-center gap-2 border-r border-line transition-colors hover:bg-hover hover:text-ink active:cursor-grabbing disabled:pointer-events-none disabled:opacity-40"
         >
           <span className="fb-num text-[13px] font-semibold">{String(index + 1).padStart(2, "0")}</span>
           <GripVertical size={16} aria-hidden />
         </button>
 
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2 py-3 pl-3 pr-3 sm:pl-4">
-          <span className="relative block h-[84px] w-[62px] shrink-0 overflow-hidden bg-white shadow-[0_0_0_1px_rgba(24,24,27,0.2),4px_4px_0_rgba(24,24,27,0.08)]">
+          <span className="relative block h-[84px] w-[62px] shrink-0 overflow-hidden bg-raised shadow-[0_0_0_1px_rgba(24,24,27,0.2),4px_4px_0_rgba(24,24,27,0.08)]">
             {item.thumbnail ? (
               <img src={item.thumbnail.dataUrl} alt="" draggable={false} className="h-full w-full object-contain" />
             ) : (
@@ -126,8 +126,8 @@ export function MergeDocRow({
               data-slot="row-trigger"
               aria-label={expanded ? `Hide options for ${item.name}` : `Show options for ${item.name}`}
               title="Pages and rotation"
-              className={`inline-flex h-9 items-center gap-1.5 border px-2.5 text-[12.5px] font-medium uppercase transition-colors disabled:pointer-events-none disabled:opacity-35 ${
-                expanded ? "relative z-[1] border-ink bg-ink text-white" : "border-line-strong bg-panel hover:bg-hover"
+              className={`inline-flex h-9 items-center gap-1.5 border px-2.5 text-[12.5px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-35 ${
+                expanded ? "relative z-[1] border-ink bg-ink text-on-ink" : "border-line-strong bg-panel hover:bg-hover"
               }`}
             >
               <span className="max-sm:sr-only">Pages</span>

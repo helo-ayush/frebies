@@ -82,13 +82,13 @@ export function VocalRemoverHero({ tool, category }: { tool: Tool; category: Cat
         </div>
 
         <div aria-hidden className="relative hidden min-h-[320px] xl:block">
-          <div className="absolute right-0 top-0 w-[318px] rotate-[1.5deg] rounded-[18px] border border-white/80 bg-white p-4 shadow-[0_26px_50px_rgba(77,54,28,0.15)]">
+          <div className="absolute right-0 top-0 w-[318px] rotate-[1.5deg] rounded-[18px] border border-white/80 bg-raised p-4 shadow-[0_26px_50px_rgba(77,54,28,0.15)]">
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-[10.5px] font-semibold text-ink">midnight-drive.wav</p>
                 <p className="mt-0.5 text-[8.5px] text-faint">3:42 · stereo · 48 kHz</p>
               </div>
-              <span className="rounded-full bg-ink px-2 py-0.5 text-[7.5px] font-semibold text-white">
+              <span className="rounded-full bg-ink px-2 py-0.5 text-[7.5px] font-semibold text-on-ink">
                 2 STEMS
               </span>
             </div>
@@ -122,7 +122,7 @@ export function VocalRemoverHero({ tool, category }: { tool: Tool; category: Cat
 
             <div className="mt-3 flex items-center justify-between border-t border-line-soft pt-3">
               <div className="flex items-center gap-2">
-                <span className="grid h-8 w-8 place-items-center rounded-full bg-ink text-white">
+                <span className="grid h-8 w-8 place-items-center rounded-full bg-ink text-on-ink">
                   <Play size={11} fill="currentColor" className="ml-0.5" />
                 </span>
                 <span className="text-[8px] text-faint">0:00 / 3:42</span>
@@ -133,7 +133,7 @@ export function VocalRemoverHero({ tool, category }: { tool: Tool; category: Cat
             </div>
           </div>
 
-          <div className="absolute left-0 top-9 inline-flex -rotate-3 items-center gap-1.5 rounded-full border border-white/80 bg-white px-2.5 py-1 text-[8.5px] font-medium text-[#6e6458] shadow-sm">
+          <div className="absolute left-0 top-9 inline-flex -rotate-3 items-center gap-1.5 rounded-full border border-white/80 bg-raised px-2.5 py-1 text-[8.5px] font-medium text-[#6e6458] shadow-sm">
             <span className="h-1.5 w-1.5 rounded-full bg-[#8fae9f]" aria-hidden />
             Karaoke ready
           </div>

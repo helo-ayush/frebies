@@ -50,7 +50,7 @@ export function ImageConvertPreview(_props: { maxSizeMB?: number }) {
   }
 
   return (
-    <section className="mt-6 overflow-hidden rounded-xl border border-line bg-white">
+    <section className="mt-6 overflow-hidden rounded-xl border border-line bg-raised">
       <div className="grid lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="p-4 lg:p-5">
           <div
@@ -98,7 +98,7 @@ export function ImageConvertPreview(_props: { maxSizeMB?: number }) {
               </>
             ) : (
               <>
-                <span className="grid h-11 w-11 place-items-center rounded-full border border-line bg-white">
+                <span className="grid h-11 w-11 place-items-center rounded-full border border-line bg-raised">
                   <UploadCloud size={20} strokeWidth={1.5} className="text-muted" aria-hidden />
                 </span>
                 <p className="mt-3 text-sm font-medium text-ink">Drop an image here</p>
@@ -159,7 +159,7 @@ export function ImageConvertPreview(_props: { maxSizeMB?: number }) {
           )}
         </div>
 
-        <aside className="border-t border-line bg-white p-4 lg:border-l lg:border-t-0 lg:p-5">
+        <aside className="border-t border-line bg-raised p-4 lg:border-l lg:border-t-0 lg:p-5">
           <h2 className="text-ui font-semibold text-ink">Output</h2>
 
           <div className="mt-4 space-y-5">
@@ -171,7 +171,7 @@ export function ImageConvertPreview(_props: { maxSizeMB?: number }) {
                   setFormat(event.target.value);
                   setNotice(null);
                 }}
-                className="mt-1.5 h-9 w-full rounded-lg border border-line bg-white px-2.5 text-ui text-ink outline-none focus:border-accent"
+                className="mt-1.5 h-9 w-full rounded-lg border border-line bg-raised px-2.5 text-ui text-ink outline-none focus:border-accent"
               >
                 <option value="png">PNG</option>
                 <option value="jpg">JPG</option>

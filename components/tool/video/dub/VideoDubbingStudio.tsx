@@ -1517,7 +1517,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                           <span className="font-semibold">{getDubLanguageLabel(cand.targetLanguage)}</span>
                           <span className="truncate text-muted">{cand.sourceVideoName}</span>
                           {sameFile ? (
-                            <span className="shrink-0 bg-accent-deep px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-white">
+                            <span className="shrink-0 bg-accent-deep px-1.5 py-0.5 text-[10.5px] font-semibold tracking-wide text-white">
                               Same file
                             </span>
                           ) : null}
@@ -2216,7 +2216,7 @@ function DubStepper({
               key={name}
               aria-current={active ? "step" : undefined}
               className={`relative flex min-h-[52px] min-w-0 items-center gap-2 border-l border-line px-2 first:border-l-0 max-xl:justify-center xl:px-3.5 ${
-                active ? "bg-white" : ""
+                active ? "bg-raised" : ""
               }`}
             >
               <span
@@ -2232,7 +2232,7 @@ function DubStepper({
                   index + 1
                 )}
               </span>
-              <span className={`truncate text-[11.5px] uppercase xl:text-[12.5px] ${active || done ? "font-semibold" : "text-muted"}`}>
+              <span className={`truncate text-[11.5px] xl:text-[12.5px] ${active || done ? "font-semibold" : "text-muted"}`}>
                 {name}
                 {done ? <span className="sr-only"> (done)</span> : null}
               </span>

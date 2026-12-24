@@ -73,7 +73,7 @@ export function ResizeCropHero({ tool, category }: { tool: Tool; category: Categ
         </div>
 
         <div aria-hidden className="relative hidden min-h-[296px] xl:block">
-          <div className="absolute inset-x-0 top-0 ml-auto w-[318px] rotate-[1.5deg] rounded-[18px] border border-white/80 bg-white p-4 shadow-[0_26px_50px_rgba(77,54,28,0.16)]">
+          <div className="absolute inset-x-0 top-0 ml-auto w-[318px] rotate-[1.5deg] rounded-[18px] border border-white/80 bg-raised p-4 shadow-[0_26px_50px_rgba(77,54,28,0.16)]">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="text-[10.5px] font-semibold text-ink">Canvas</p>
@@ -95,10 +95,10 @@ export function ResizeCropHero({ tool, category }: { tool: Tool; category: Categ
                 <span className="absolute inset-y-0 right-1/3 w-px bg-white/35" />
                 <span className="absolute inset-x-0 top-1/3 h-px bg-white/35" />
                 <span className="absolute inset-x-0 bottom-1/3 h-px bg-white/35" />
-                <span className="absolute -left-[3px] -top-[3px] h-2 w-2 rounded-[2px] border border-ink bg-white" />
-                <span className="absolute -right-[3px] -top-[3px] h-2 w-2 rounded-[2px] border border-ink bg-white" />
-                <span className="absolute -bottom-[3px] -left-[3px] h-2 w-2 rounded-[2px] border border-ink bg-white" />
-                <span className="absolute -bottom-[3px] -right-[3px] h-2 w-2 rounded-[2px] border border-ink bg-white" />
+                <span className="absolute -left-[3px] -top-[3px] h-2 w-2 rounded-[2px] border border-ink bg-raised" />
+                <span className="absolute -right-[3px] -top-[3px] h-2 w-2 rounded-[2px] border border-ink bg-raised" />
+                <span className="absolute -bottom-[3px] -left-[3px] h-2 w-2 rounded-[2px] border border-ink bg-raised" />
+                <span className="absolute -bottom-[3px] -right-[3px] h-2 w-2 rounded-[2px] border border-ink bg-raised" />
               </div>
               <span className="absolute bottom-2 left-2 rounded-full bg-white/90 px-2 py-0.5 text-[8px] font-medium text-ink">
                 4:5
@@ -124,8 +124,8 @@ export function ResizeCropHero({ tool, category }: { tool: Tool; category: Categ
             </div>
           </div>
 
-          <div className="absolute left-0 top-14 w-[128px] -rotate-[4deg] rounded-[13px] border border-white/80 bg-white px-3 py-2.5 shadow-[0_18px_38px_rgba(77,54,28,0.16)]">
-            <span className="text-[8.5px] font-medium uppercase tracking-[0.08em] text-faint">
+          <div className="absolute left-0 top-14 w-[128px] -rotate-[4deg] rounded-[13px] border border-white/80 bg-raised px-3 py-2.5 shadow-[0_18px_38px_rgba(77,54,28,0.16)]">
+            <span className="text-[8.5px] font-medium tracking-[0.08em] text-faint">
               Crop ratio
             </span>
             <p className="mt-0.5 font-display text-[19px] font-semibold leading-none tabular-nums tracking-[-0.02em] text-ink">
@@ -133,12 +133,12 @@ export function ResizeCropHero({ tool, category }: { tool: Tool; category: Categ
             </p>
             <div className="mt-1.5 flex gap-1 text-[8px]">
               <span className="rounded-full border border-line px-1.5 py-0.5 text-faint">1:1</span>
-              <span className="rounded-full bg-ink px-1.5 py-0.5 font-medium text-white">4:5</span>
+              <span className="rounded-full bg-ink px-1.5 py-0.5 font-medium text-on-ink">4:5</span>
               <span className="rounded-full border border-line px-1.5 py-0.5 text-faint">16:9</span>
             </div>
           </div>
 
-          <div className="absolute bottom-0 left-6 flex rotate-[2.5deg] items-center gap-2 rounded-[12px] border border-white/80 bg-white px-3 py-2 shadow-[0_18px_38px_rgba(77,54,28,0.18)]">
+          <div className="absolute bottom-0 left-6 flex rotate-[2.5deg] items-center gap-2 rounded-[12px] border border-white/80 bg-raised px-3 py-2 shadow-[0_18px_38px_rgba(77,54,28,0.18)]">
             <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-[#f5f2ec] text-muted">
               <RotateCw size={11} aria-hidden />
             </span>

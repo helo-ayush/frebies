@@ -265,7 +265,7 @@ function SpeakerCard({
   ];
 
   return (
-    <div className={`border bg-white ${open ? "border-ink" : "border-line-strong"}`}>
+    <div className={`border bg-raised ${open ? "border-ink" : "border-line-strong"}`}>
       <div className="flex items-center gap-2.5 py-2 pl-2.5 pr-1.5">
         {preview ? (
           <PlayKey playing={playing === preview.key} label={summary} onClick={() => onPlay(preview.key, preview.url)} />

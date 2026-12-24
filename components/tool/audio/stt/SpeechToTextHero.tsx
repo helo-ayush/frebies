@@ -82,7 +82,7 @@ export function SpeechToTextHero({ tool, category }: { tool: Tool; category: Cat
         </div>
 
         <div aria-hidden className="relative hidden min-h-[320px] xl:block">
-          <div className="absolute left-0 top-1 w-[238px] -rotate-[3deg] rounded-[15px] border border-white/80 bg-white p-3.5 shadow-[0_24px_48px_rgba(63,62,43,0.14)]">
+          <div className="absolute left-0 top-1 w-[238px] -rotate-[3deg] rounded-[15px] border border-white/80 bg-raised p-3.5 shadow-[0_24px_48px_rgba(63,62,43,0.14)]">
             <div className="flex items-center justify-between">
               <span className="text-[9.5px] font-semibold text-ink">interview.mp3</span>
               <span className="rounded-full border border-line px-1.5 py-0.5 text-[7.5px] text-faint">
@@ -95,7 +95,7 @@ export function SpeechToTextHero({ tool, category }: { tool: Tool; category: Cat
             <p className="mt-2 text-[8px] text-faint">Detected: English · 2 speakers</p>
           </div>
 
-          <div className="absolute right-0 top-[104px] w-[272px] rotate-[1.5deg] rounded-[15px] border border-white/80 bg-white p-3.5 shadow-[0_26px_52px_rgba(63,62,43,0.16)]">
+          <div className="absolute right-0 top-[104px] w-[272px] rotate-[1.5deg] rounded-[15px] border border-white/80 bg-raised p-3.5 shadow-[0_26px_52px_rgba(63,62,43,0.16)]">
             <div className="flex items-center justify-between border-b border-line-soft pb-2">
               <span className="flex items-center gap-1.5 text-[9.5px] font-semibold text-ink">
                 <FileText size={10} aria-hidden />
@@ -130,10 +130,10 @@ export function SpeechToTextHero({ tool, category }: { tool: Tool; category: Cat
             </p>
           </div>
 
-          <span className="absolute left-[12px] top-[168px] grid h-9 w-9 place-items-center rounded-full border border-white/80 bg-white text-ink shadow-sm">
+          <span className="absolute left-[12px] top-[168px] grid h-9 w-9 place-items-center rounded-full border border-white/80 bg-raised text-ink shadow-sm">
             <ArrowRightGlyph size={15} />
           </span>
-          <span className="absolute right-[12px] top-[10px] inline-flex rotate-3 items-center gap-1.5 rounded-full border border-white/80 bg-white px-2.5 py-1 text-[8.5px] font-medium text-[#6b6a55] shadow-sm">
+          <span className="absolute right-[12px] top-[10px] inline-flex rotate-3 items-center gap-1.5 rounded-full border border-white/80 bg-raised px-2.5 py-1 text-[8.5px] font-medium text-[#6b6a55] shadow-sm">
             <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />{creditLabel(tool, true)}
           </span>
         </div>

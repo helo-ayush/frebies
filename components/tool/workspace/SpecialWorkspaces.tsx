@@ -63,7 +63,7 @@ export function ResizeWorkspace({ tool }: { tool: Tool }) {
                 key={ratio}
                 type="button"
                 disabled
-                className="rounded-lg border border-line bg-white px-2 py-2.5 text-[12px] font-medium text-muted disabled:opacity-60"
+                className="rounded-lg border border-line bg-raised px-2 py-2.5 text-[12px] font-medium text-muted disabled:opacity-60"
               >
                 {ratio}
               </button>
@@ -95,7 +95,7 @@ export function AiPdfWorkspace({ tool }: { tool: Tool }) {
         }
       >
         <Dropzone tool={tool} compact />
-        <div className="mt-3 overflow-hidden border border-line bg-white">
+        <div className="mt-3 overflow-hidden border border-line bg-raised">
           <div className="flex items-center gap-2 border-b border-line-soft px-3.5 py-3">
             <WandSparkles size={14} className="text-accent" aria-hidden />
             <label htmlFor="pdf-prompt" className="text-ui font-semibold">Describe your edit</label>
@@ -104,7 +104,7 @@ export function AiPdfWorkspace({ tool }: { tool: Tool }) {
             id="pdf-prompt"
             rows={5}
             placeholder="For example: Update the invoice date to 30 October 2026 and make the payment terms more concise."
-            className="w-full resize-none bg-white px-3.5 py-3 text-ui leading-relaxed text-ink outline-none placeholder:text-faint"
+            className="w-full resize-none bg-raised px-3.5 py-3 text-ui leading-relaxed text-ink outline-none placeholder:text-faint"
           />
           <div className="flex flex-wrap gap-1.5 border-t border-line-soft px-3.5 py-3">
             {["Make it concise", "Fix the details", "Rewrite a clause"].map((suggestion) => (
@@ -145,12 +145,12 @@ export function AudioTrimWorkspace({ tool }: { tool: Tool }) {
             <span>00:00</span><span>00:15</span><span>00:30</span>
           </div>
           <Waveform label="Trim timeline placeholder" />
-          <div className="mt-2 flex items-center gap-3 border border-line bg-white px-3 py-2.5">
+          <div className="mt-2 flex items-center gap-3 border border-line bg-raised px-3 py-2.5">
             <button
               type="button"
               disabled
               aria-label="Play audio preview"
-              className="grid h-8 w-8 place-items-center bg-ink text-white disabled:opacity-40"
+              className="grid h-8 w-8 place-items-center bg-ink text-on-ink disabled:opacity-40"
             >
               <Play size={13} fill="currentColor" aria-hidden />
             </button>
@@ -172,7 +172,7 @@ export function TextToSpeechWorkspace({ tool }: { tool: Tool }) {
         settings={
           <>
             <SelectField label="Voice" options={["Aria — warm and natural", "Rohan — clear narrator", "Mira — calm and expressive", "Dev — grounded and conversational"]} />
-            <div className="border border-line bg-white p-3">
+            <div className="border border-line bg-raised p-3">
               <div className="flex items-center gap-3">
                 <span className="grid h-10 w-10 place-items-center bg-[radial-gradient(circle_at_35%_30%,#ffe2d6_0%,#c99a91_45%,#735a6b_100%)] text-white">
                   <AudioLines size={17} aria-hidden />
@@ -194,10 +194,10 @@ export function TextToSpeechWorkspace({ tool }: { tool: Tool }) {
           </>
         }
       >
-        <div className="overflow-hidden border border-line bg-white">
+        <div className="overflow-hidden border border-line bg-raised">
           <div className="flex items-center justify-between border-b border-line-soft px-4 py-3">
             <div className="flex items-center gap-1 rounded-lg bg-rail p-1">
-              <span className="rounded-md border border-line bg-white px-3 py-1.5 text-[12px] font-medium text-ink">Single voice</span>
+              <span className="rounded-md border border-line bg-raised px-3 py-1.5 text-[12px] font-medium text-ink">Single voice</span>
               <span className="px-3 py-1.5 text-[12px] font-medium text-faint">Dialogue</span>
             </div>
             <span className="text-[12px] text-faint">0 / 10,000</span>
@@ -207,7 +207,7 @@ export function TextToSpeechWorkspace({ tool }: { tool: Tool }) {
             id="speech-text"
             rows={11}
             placeholder="Start typing or paste your script here…"
-            className="min-h-[280px] w-full resize-none bg-white px-4 py-4 text-[15px] leading-7 text-ink outline-none placeholder:text-faint"
+            className="min-h-[280px] w-full resize-none bg-raised px-4 py-4 text-[15px] leading-7 text-ink outline-none placeholder:text-faint"
           />
           <div className="flex flex-wrap items-center gap-2 border-t border-line-soft px-4 py-3 text-[12px] text-faint">
             <Languages size={13} aria-hidden />
@@ -251,7 +251,7 @@ export function SpeechToTextWorkspace({ tool }: { tool: Tool }) {
           <span className="h-px flex-1 bg-line" /><span>or</span><span className="h-px flex-1 bg-line" />
         </div>
         <div className="flex flex-col items-center border border-line bg-panel px-5 py-6 text-center">
-          <span className="relative grid h-12 w-12 place-items-center bg-ink text-white">
+          <span className="relative grid h-12 w-12 place-items-center bg-ink text-on-ink">
             <Mic size={19} strokeWidth={1.5} aria-hidden />
             <span className="absolute -right-0.5 -top-0.5 h-3 w-3 border-2 border-white bg-accent" />
           </span>
@@ -260,7 +260,7 @@ export function SpeechToTextWorkspace({ tool }: { tool: Tool }) {
           <button
             type="button"
             disabled
-            className="mt-4 inline-flex h-9 items-center gap-2 rounded-lg border border-line bg-white px-4 text-ui font-medium disabled:opacity-50"
+            className="mt-4 inline-flex h-9 items-center gap-2 rounded-lg border border-line bg-raised px-4 text-ui font-medium disabled:opacity-50"
           >
             <Circle size={10} fill="currentColor" className="text-accent" aria-hidden />
             Start recording

@@ -931,7 +931,7 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
           ) : null}
 
           {mixerJob ? (
-            <section aria-label="Stem mixer" className="shrink-0 border-t border-white/15 bg-ink text-white">
+            <section aria-label="Stem mixer" className="shrink-0 border-t border-white/15 bg-ink text-on-ink">
               <div className="flex items-stretch border-b border-white/15">
                 <div className="flex min-w-0 flex-1 flex-col justify-center px-5 py-3">
                   <h2 className="fb-wide text-[18px]">Mixer</h2>
@@ -1049,7 +1049,7 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
                       key={preset.id}
                       type="button"
                       onClick={() => applyMixerPreset(preset)}
-                      className="min-h-[48px] flex-1 whitespace-nowrap border-l border-white/15 px-3.5 text-[13px] font-medium text-white/75 transition-colors first:border-l-0 hover:bg-white hover:text-ink"
+                      className="min-h-[48px] flex-1 whitespace-nowrap border-l border-white/15 px-3.5 text-[13px] font-medium text-white/75 transition-colors first:border-l-0 hover:bg-raised hover:text-ink"
                     >
                       {preset.label}
                     </button>
@@ -1422,7 +1422,7 @@ function MixerStrip({
 }) {
   const name = label.toLowerCase();
   const key = "grid h-9 w-9 place-items-center border text-[13px] font-semibold transition-colors";
-  const idle = "border-white/30 text-white/75 hover:bg-white hover:text-ink";
+  const idle = "border-white/30 text-white/75 hover:bg-raised hover:text-ink";
   const silent = effectiveGain === 0;
 
   return (
@@ -1448,7 +1448,7 @@ function MixerStrip({
           aria-label={`Solo ${name}`}
           title="Solo"
           onClick={onToggleSolo}
-          className={`${key} ${solo ? "relative z-[1] border-white bg-white text-ink" : idle}`}
+          className={`${key} ${solo ? "relative z-[1] border-white bg-raised text-ink" : idle}`}
         >
           S
         </button>

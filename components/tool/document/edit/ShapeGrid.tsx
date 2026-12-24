@@ -40,7 +40,7 @@ export function ShapeGrid({ onPick, active }: { onPick: (kind: string) => void; 
     <div>
       {GROUPS.map((group) => (
         <div key={group}>
-          <p className="sticky top-0 z-[1] border-y border-line bg-canvas px-3 py-1.5 text-[12px] uppercase text-muted first:border-t-0">
+          <p className="sticky top-0 z-[1] border-y border-line bg-canvas px-3 py-1.5 text-[12px] text-muted first:border-t-0">
             {group}
           </p>
           <div className="grid grid-cols-8 p-1.5">

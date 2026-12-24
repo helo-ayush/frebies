@@ -132,13 +132,13 @@ export function UpscalerHero({ tool, category }: { tool: Tool; category: Categor
             </div>
           </div>
 
-          <div className="absolute left-0 top-9 inline-flex -rotate-3 items-center gap-1.5 rounded-full border border-white/80 bg-white px-2.5 py-1 text-[8.5px] font-medium text-[#6e6458] shadow-[0_14px_30px_rgba(77,54,28,0.14)]">
+          <div className="absolute left-0 top-9 inline-flex -rotate-3 items-center gap-1.5 rounded-full border border-white/80 bg-raised px-2.5 py-1 text-[8.5px] font-medium text-[#6e6458] shadow-[0_14px_30px_rgba(77,54,28,0.14)]">
             <Cloud size={9} aria-hidden />
             Cloud run · deleted in 1h
           </div>
 
-          <div className="absolute bottom-0 left-4 w-[152px] rotate-[2.5deg] rounded-[13px] border border-white/80 bg-white p-3 shadow-[0_20px_42px_rgba(77,54,28,0.18)]">
-            <span className="text-[8px] font-medium uppercase tracking-[0.08em] text-faint">
+          <div className="absolute bottom-0 left-4 w-[152px] rotate-[2.5deg] rounded-[13px] border border-white/80 bg-raised p-3 shadow-[0_20px_42px_rgba(77,54,28,0.18)]">
+            <span className="text-[8px] font-medium tracking-[0.08em] text-faint">
               Run cost
             </span>
             <p className="mt-0.5 font-display text-[19px] font-semibold leading-none tracking-[-0.02em] text-ink">

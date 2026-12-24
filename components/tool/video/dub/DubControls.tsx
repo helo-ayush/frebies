@@ -65,7 +65,7 @@ function Step({ n, title, aside, children }: { n: number; title: string; aside?:
   return (
     <section className="border-b border-line py-5 first:pt-1">
       <div className="mb-3 flex items-baseline justify-between gap-3">
-        <h3 className="flex items-baseline gap-2.5 text-[13px] font-semibold uppercase tracking-[0.02em]">
+        <h3 className="flex items-baseline gap-2.5 text-[13px] font-semibold tracking-[0.02em]">
           <span className="fb-num text-accent-deep">0{n}</span>
           {title}
         </h3>
@@ -107,7 +107,7 @@ function Tabs<T extends string>({
             aria-checked={on}
             title={option.title}
             onClick={() => onChange(option.value)}
-            className={`relative h-10 px-1 text-[13.5px] transition-colors ${boxed ? (on ? "bg-white" : "bg-panel") : ""} ${
+            className={`relative h-10 px-1 text-[13.5px] transition-colors ${boxed ? (on ? "bg-raised" : "bg-panel") : ""} ${
               on ? "font-semibold text-ink" : "font-medium text-muted hover:text-ink"
             }`}
           >
@@ -214,7 +214,7 @@ export function DubControls({
               return (
                 <li
                   key={code}
-                  className="inline-flex h-8 items-center gap-1 border border-line-strong bg-white pl-2.5 pr-1 text-[13px] font-medium"
+                  className="inline-flex h-8 items-center gap-1 border border-line-strong bg-raised pl-2.5 pr-1 text-[13px] font-medium"
                 >
                   {lang?.label ?? code}
                   <button

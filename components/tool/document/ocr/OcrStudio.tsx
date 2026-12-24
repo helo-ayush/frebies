@@ -64,7 +64,7 @@ function CachedBadge({ cached }: { cached: boolean | null }) {
   if (cached === null) return null;
   return (
     <span
-      className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold uppercase ${
+      className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold ${
         cached
           ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
           : "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"
@@ -81,7 +81,7 @@ function DownloadBar({ progress, label }: { progress: number; label: string }) {
   return (
     <div className="space-y-2 px-6 py-10 text-center">
       <div className="mx-auto max-w-[280px] space-y-3">
-        <span className="grid h-12 w-12 mx-auto place-items-center bg-ink text-white">
+        <span className="grid h-12 w-12 mx-auto place-items-center bg-ink text-on-ink">
           <HardDrive size={22} strokeWidth={1.6} aria-hidden />
         </span>
         <p className="text-[15px] font-semibold">Saving OCR engine to your browser</p>
@@ -326,7 +326,7 @@ export function OcrStudio() {
                 {/* Idle / ready to run */}
                 {(status.phase === "idle") && (
                   <div className="flex flex-1 flex-col items-center justify-center px-6 py-8 text-center">
-                    <span className="grid h-12 w-12 shrink-0 place-items-center bg-ink text-white">
+                    <span className="grid h-12 w-12 shrink-0 place-items-center bg-ink text-on-ink">
                       <ScanText size={22} strokeWidth={1.6} aria-hidden />
                     </span>
                     <p className="fb-wide mt-5 max-w-[300px] text-[19px]">The text lands here</p>
@@ -355,7 +355,7 @@ export function OcrStudio() {
                     <button
                       type="button"
                       onClick={handleRun}
-                      className="mt-1 inline-flex h-9 items-center gap-2 border border-line-strong px-4 text-[12.5px] font-medium uppercase hover:border-ink hover:bg-ink hover:text-white transition-colors"
+                      className="mt-1 inline-flex h-9 items-center gap-2 border border-line-strong px-4 text-[12.5px] font-medium hover:bg-hover hover:text-ink transition-colors"
                     >
                       Try again
                     </button>
@@ -512,7 +512,7 @@ export function OcrStudio() {
                   type="button"
                   onClick={handleCopy}
                   disabled={!editedText}
-                  className="flex-1 inline-flex h-11 items-center justify-center gap-2 border border-line-strong bg-panel px-3 text-[12.5px] font-medium uppercase transition-colors hover:border-ink hover:bg-ink hover:text-white disabled:opacity-40 disabled:pointer-events-none"
+                  className="flex-1 inline-flex h-11 items-center justify-center gap-2 border border-line-strong bg-panel px-3 text-[12.5px] font-medium transition-colors hover:bg-hover hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
                 >
                   {copied ? <Check size={14} aria-hidden /> : <Clipboard size={14} aria-hidden />}
                   {copied ? "Copied!" : "Copy"}
@@ -521,7 +521,7 @@ export function OcrStudio() {
                   type="button"
                   onClick={handleDownload}
                   disabled={!editedText}
-                  className="flex-1 inline-flex h-11 items-center justify-center gap-2 border border-ink bg-ink text-white px-3 text-[12.5px] font-medium uppercase transition-colors hover:bg-transparent hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
+                  className="flex-1 inline-flex h-11 items-center justify-center gap-2 border border-ink bg-ink text-on-ink px-3 text-[12.5px] font-medium transition-colors hover:bg-transparent hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
                 >
                   <Download size={14} aria-hidden />
                   Save

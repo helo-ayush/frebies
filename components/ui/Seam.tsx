@@ -18,7 +18,7 @@ export function Seam({ tool, className = "" }: { tool: Pick<Tool, "tier" | "stat
   return (
     <span
       aria-hidden
-      className={`inline-block h-[6px] w-5 shrink-0 ${className}`}
+      className={`inline-block h-[6px] w-5 shrink-0 rounded-sm ${className}`}
       style={{ background: seamColor(tool) }}
     />
   );
@@ -33,7 +33,7 @@ export function SeamTag({
   className?: string;
 }) {
   return (
-    <span className={`inline-flex items-center gap-2 text-[12.5px] uppercase leading-none text-muted ${className}`}>
+    <span className={`inline-flex items-center gap-2 text-[12.5px] leading-none text-muted ${className}`}>
       <Seam tool={tool} />
       {seamLabel(tool)}
     </span>

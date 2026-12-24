@@ -57,7 +57,7 @@ const VIEW_OPTIONS: { value: StageView; label: string }[] = [
 
 /** One cell of the key row under a page. */
 const CARD_BUTTON =
-  "grid h-9 flex-1 place-items-center border-l border-line transition-colors first:border-l-0 hover:bg-ink hover:text-white disabled:pointer-events-none disabled:opacity-25";
+  "grid h-9 flex-1 place-items-center border-l border-line transition-colors first:border-l-0 hover:bg-hover hover:text-ink disabled:pointer-events-none disabled:opacity-25";
 
 /**
  * One image laid on its page. Quarter turns swap the box so a rotated image
@@ -590,7 +590,7 @@ export function ImageToPdfStudio() {
                                 )}
                               </span>
                             </span>
-                            <span className="fb-num absolute left-0 top-0 bg-ink px-2 py-[5px] text-[12px] font-semibold leading-none text-white">
+                            <span className="fb-num absolute left-0 top-0 bg-ink px-2 py-[5px] text-[12px] font-semibold leading-none text-on-ink">
                               {String(index + 1).padStart(2, "0")}
                             </span>
                           </div>
@@ -644,7 +644,7 @@ export function ImageToPdfStudio() {
                       <button
                         type="button"
                         onClick={() => openPicker()}
-                        className="fb-hatch flex min-h-[150px] w-full flex-col items-center justify-center gap-3 border border-dashed border-line-strong text-[13px] font-semibold uppercase transition-colors hover:border-ink hover:bg-ink hover:text-white"
+                        className="fb-hatch flex min-h-[150px] w-full flex-col items-center justify-center gap-3 border border-dashed border-line-strong text-[13px] font-semibold transition-colors hover:bg-hover hover:text-ink"
                       >
                         <Plus size={22} aria-hidden />
                         Add images
@@ -693,7 +693,7 @@ export function ImageToPdfStudio() {
                     )}
                   </div>
 
-                  <span className="fb-num absolute left-3 top-3 bg-ink px-2.5 py-[7px] text-[12px] font-semibold uppercase leading-none text-white">
+                  <span className="fb-num absolute left-3 top-3 bg-ink px-2.5 py-[7px] text-[12px] font-semibold leading-none text-on-ink">
                     Page {activeIndex + 1} of {items.length}
                   </span>
 

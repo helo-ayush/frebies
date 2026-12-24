@@ -70,7 +70,7 @@ const SUBTITLE_MODE_OPTIONS: {
   { id: "none", title: "No subtitles", desc: "Audio only" },
 ];
 
-const SECTION_LABEL = "text-[13px] font-semibold uppercase";
+const SECTION_LABEL = "text-[13px] font-semibold";
 
 export function BindVideoModal({
   job,
@@ -239,7 +239,7 @@ export function BindVideoModal({
       aria-labelledby="bind-modal-title"
     >
       <div className="relative flex max-h-[92dvh] w-full max-w-[760px] flex-col overflow-hidden bg-panel shadow-pop">
-        <div className="flex items-stretch justify-between bg-ink text-white">
+        <div className="flex items-stretch justify-between bg-ink text-on-ink">
           <div className="min-w-0 px-5 py-4 sm:px-6">
             <h3 id="bind-modal-title" className="fb-wide text-[clamp(18px,2.2vw,24px)]">
               {multi ? `Add all ${multi.length} languages to your video` : "Add the dub to your video"}
@@ -254,7 +254,7 @@ export function BindVideoModal({
             onClick={onClose}
             aria-label="Close bind dialog"
             data-slot="dialog-close"
-            className="grid w-[60px] shrink-0 place-items-center border-l border-white/15 transition-colors hover:bg-white hover:text-ink"
+            className="grid w-[60px] shrink-0 place-items-center border-l border-white/15 transition-colors hover:bg-raised hover:text-ink"
           >
             <X size={19} aria-hidden />
           </button>
@@ -334,11 +334,11 @@ export function BindVideoModal({
                 dragging
                   ? "border-accent bg-accent-soft"
                   : checkResult?.matches
-                    ? "border-ink bg-white"
+                    ? "border-ink bg-raised"
                     : checkResult && !checkResult.matches
                       ? "border-danger/40 bg-danger-soft"
                       : selectedVideo
-                        ? "border-line-strong bg-white"
+                        ? "border-line-strong bg-raised"
                         : "fb-hatch cursor-pointer border-line-strong hover:border-ink"
               }`}
             >
@@ -430,7 +430,7 @@ export function BindVideoModal({
                     type="button"
                     aria-pressed={active}
                     onClick={() => setAudioMode(opt.id)}
-                    className={`relative px-4 py-3 text-left transition-colors ${active ? "bg-ink text-white" : "bg-white hover:bg-hover"}`}
+                    className={`relative px-4 py-3 text-left transition-colors ${active ? "bg-ink text-on-ink" : "bg-raised hover:bg-hover"}`}
                   >
                     <span className="block text-[14px] font-semibold">{opt.title}</span>
                     <span className={`mt-1 block text-[13px] leading-snug ${active ? "text-white/60" : "text-muted"}`}>{opt.desc}</span>

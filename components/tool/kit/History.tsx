@@ -25,11 +25,11 @@ export function HistorySection({
 }) {
   return (
     <section aria-label={label ?? title} className={className}>
-      <div className="flex min-h-[72px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-4 sm:px-6">
+      <div className="flex min-h-[60px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
         <div className="min-w-0">
-          <h2 className="fb-wide flex items-baseline gap-3 text-[19px]">
+          <h2 className="flex items-baseline gap-2 text-[15px] font-semibold">
             {title}
-            {count ? <span className="fb-num text-[13px] font-normal tracking-normal text-faint">[{count}]</span> : null}
+            {count ? <span className="fb-num text-[13px] font-normal text-faint">{count}</span> : null}
           </h2>
           {note ? <p className="mt-1.5 text-[13px] text-muted">{note}</p> : null}
         </div>
@@ -58,17 +58,17 @@ export function HistorySkeleton({
       {Array.from({ length: rows }).map((_, i) => (
         <li key={i} className="border-b border-line px-4 py-3.5 sm:px-6">
           <div className="flex animate-pulse items-center gap-4">
-            {withThumb ? <div className="h-14 w-14 shrink-0 bg-line-strong/45" /> : null}
+            {withThumb ? <div className="h-12 w-12 shrink-0 rounded-md bg-active" /> : null}
             <div className="min-w-0 flex-1 space-y-2.5">
               <div className="flex items-center gap-3">
-                <div className="h-4 w-48 max-w-[60%] bg-line-strong/55" />
-                <div className="h-4 w-16 bg-line-strong/35" />
+                <div className="h-4 w-48 max-w-[60%] rounded bg-active" />
+                <div className="h-4 w-16 rounded bg-active" />
               </div>
-              <div className="h-3 w-64 max-w-[75%] bg-line-strong/35" />
+              <div className="h-3 w-64 max-w-[75%] rounded bg-active" />
             </div>
             <div className="hidden shrink-0 items-center gap-2 sm:flex">
-              <div className="h-9 w-20 bg-line-strong/40" />
-              <div className="h-9 w-9 bg-line-strong/30" />
+              <div className="h-9 w-20 rounded bg-active" />
+              <div className="h-9 w-9 rounded bg-active" />
             </div>
           </div>
         </li>
@@ -111,13 +111,12 @@ export function HistoryRow({
   actions?: ReactNode;
 }) {
   return (
-    <li className={`relative border-b border-line ${active ? "bg-panel" : ""}`}>
-      {active ? <span aria-hidden className="absolute inset-y-0 left-0 w-[4px] bg-accent" /> : null}
+    <li className={`relative border-b border-line ${active ? "bg-hover" : ""}`}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3.5 sm:px-6">
         {thumb}
         <div className="min-w-0 flex-1 basis-[200px]">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="min-w-0 max-w-full truncate text-[15px] font-semibold">{title}</span>
+            <span className="min-w-0 max-w-full truncate text-[14px] font-medium">{title}</span>
             {badge}
           </div>
           {meta ? (
@@ -152,9 +151,9 @@ export function JobBar({ value, label, className = "" }: { value: number; label:
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(value)}
-      className={`h-[6px] w-full overflow-hidden bg-line-strong/50 ${className}`}
+      className={`h-1.5 w-full overflow-hidden rounded-full bg-active ${className}`}
     >
-      <div className="h-full bg-accent transition-[width] duration-300" style={{ width: `${Math.max(4, value)}%` }} />
+      <div className="h-full rounded-full bg-accent transition-[width] duration-300" style={{ width: `${Math.max(4, value)}%` }} />
     </div>
   );
 }
@@ -162,9 +161,9 @@ export function JobBar({ value, label, className = "" }: { value: number; label:
 /** Square picture slot at the start of a row. */
 export function HistoryThumb({ src, children }: { src?: string | null; children?: ReactNode }) {
   return src ? (
-    <img src={src} alt="" className="fb-checker h-14 w-14 shrink-0 object-cover" />
+    <img src={src} alt="" className="fb-checker h-12 w-12 shrink-0 rounded-md object-cover" />
   ) : (
-    <span className="grid h-14 w-14 shrink-0 place-items-center bg-ink text-white">{children}</span>
+    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-md bg-hover text-muted">{children}</span>
   );
 }
 
@@ -187,8 +186,8 @@ export function HistoryButton({
   loud?: boolean;
   label?: string;
 }) {
-  const look = `inline-flex h-9 items-center gap-2 px-3.5 text-[12.5px] font-semibold uppercase transition-colors disabled:pointer-events-none disabled:opacity-45 ${
-    loud ? "bg-ink text-white hover:bg-accent-deep" : "border border-line-strong hover:border-ink hover:bg-ink hover:text-white"
+  const look = `inline-flex h-8 items-center gap-2 rounded-md px-3 text-[13px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-45 ${
+    loud ? "bg-ink text-on-ink hover:bg-ink/85" : "border border-line-strong bg-raised hover:bg-hover"
   }`;
   if (href) {
     return (
@@ -220,7 +219,7 @@ export function HistoryPager({
       <ToolIcon label="Previous page" disabled={page <= 1} onClick={() => onPage(Math.max(1, page - 1))}>
         <ChevronLeft size={16} aria-hidden />
       </ToolIcon>
-      <span className="fb-num grid h-9 min-w-[64px] place-items-center border-y border-line-strong px-2 text-[13px]">
+      <span className="fb-num min-w-[52px] text-center text-[13px] text-muted">
         {page} / {pages}
       </span>
       <ToolIcon label="Next page" disabled={page >= pages} onClick={() => onPage(Math.min(pages, page + 1))}>

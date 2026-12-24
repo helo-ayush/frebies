@@ -134,7 +134,7 @@ export function AiEditorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                 </div>
 
                 <div className="flex min-h-[180px] flex-1 flex-col items-center justify-center px-6 py-8 text-center">
-                  <span className="grid h-12 w-12 shrink-0 place-items-center bg-ink text-white">
+                  <span className="grid h-12 w-12 shrink-0 place-items-center bg-ink text-on-ink">
                     <GitCompareArrows size={22} strokeWidth={1.6} aria-hidden />
                   </span>
                   <p className="fb-wide mt-5 max-w-[300px] text-[18px]">Before and after, here</p>

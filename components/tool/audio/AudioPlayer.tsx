@@ -313,10 +313,10 @@ export function AudioPlayer({
   }
 
   // ---- Pieces ----------------------------------------------------------------------
-  const face = ink ? "bg-ink text-white" : "bg-panel text-ink";
+  const face = ink ? "bg-ink text-on-ink" : "bg-panel text-ink";
   const rule = ink ? "border-white/15" : "border-line";
   const idle = ink ? "rgba(255,255,255,.36)" : "#a5a4a2";
-  const quiet = ink ? "text-white/60 hover:bg-white hover:text-ink" : "text-muted hover:bg-ink hover:text-white";
+  const quiet = ink ? "text-white/60 hover:bg-raised hover:text-ink" : "text-muted hover:bg-hover hover:text-ink";
   const beyond = ink ? "rgba(255,255,255,.16)" : "#cfcfcb";
 
   const audioTag = (
@@ -446,7 +446,7 @@ export function AudioPlayer({
 
       {/* Playhead */}
       <span aria-hidden className="pointer-events-none absolute inset-y-0 z-10" style={{ left: `${progress * 100}%` }}>
-        <span className={`absolute inset-y-0 -left-px w-[2px] ${ink ? "bg-white" : "bg-ink"}`} />
+        <span className={`absolute inset-y-0 -left-px w-[2px] ${ink ? "bg-raised" : "bg-ink"}`} />
         {!compact ? <span className="absolute -left-[5px] -top-[5px] h-[10px] w-[10px] bg-accent" /> : null}
       </span>
 
@@ -534,7 +534,7 @@ export function AudioPlayer({
             <span className={ink ? "text-white/50" : "text-faint"}> / {formatTime(total)}</span>
           </span>
           {formatLabel ? (
-            <span className={`shrink-0 border-l px-3 text-[12.5px] uppercase max-md:hidden ${rule} ${ink ? "text-white/60" : "text-muted"}`}>
+            <span className={`shrink-0 border-l px-3 text-[12.5px] max-md:hidden ${rule} ${ink ? "text-white/60" : "text-muted"}`}>
               {formatLabel}
             </span>
           ) : null}
@@ -693,7 +693,7 @@ function SelectionHandle({
     >
       <span
         aria-hidden
-        className={`absolute inset-y-0 grid w-4 place-items-center bg-accent transition-colors group-hover:bg-accent-deep group-focus-visible:bg-white group-active:bg-accent-deep ${
+        className={`absolute inset-y-0 grid w-4 place-items-center bg-accent transition-colors group-hover:bg-accent-deep group-focus-visible:bg-raised group-active:bg-accent-deep ${
           start ? "right-1/2" : "left-1/2"
         }`}
       >

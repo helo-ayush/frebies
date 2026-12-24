@@ -27,7 +27,7 @@ export function PagePaper({
 
   const paper = (
     <span
-      className={`relative block w-full overflow-hidden border bg-white text-left shadow-[0_6px_16px_rgba(45,36,60,0.10)] transition-[border-color,box-shadow] ${
+      className={`relative block w-full overflow-hidden border bg-raised text-left shadow-[0_6px_16px_rgba(45,36,60,0.10)] transition-[border-color,box-shadow] ${
         selected ? "border-ink ring-2 ring-ink/15" : "border-line-strong"
       }`}
       style={{ aspectRatio: "1 / 1.32" }}
@@ -68,7 +68,7 @@ export function PagePaper({
           aria-hidden
           className={`absolute right-1.5 top-1.5 grid h-[18px] w-[18px] place-items-center border transition-colors ${
             selected
-              ? "border-ink bg-ink text-white"
+              ? "border-ink bg-ink text-on-ink"
               : "border-line-strong bg-white/95 text-transparent"
           }`}
         >
@@ -135,9 +135,9 @@ export function PageGrid({
 export function PaperStack({ className = "" }: { className?: string }) {
   return (
     <span aria-hidden className={`relative block h-[72px] w-[60px] ${className}`}>
-      <span className="absolute left-3 top-0 h-[58px] w-[42px] -rotate-[8deg] border border-line-strong bg-white" />
-      <span className="absolute left-1 top-2 h-[58px] w-[42px] rotate-[3deg] border border-line-strong bg-white" />
-      <span className="absolute left-2 top-1 grid h-[58px] w-[42px] place-items-center border border-line-strong bg-white text-faint shadow-[0_8px_16px_rgba(60,48,80,0.14)]">
+      <span className="absolute left-3 top-0 h-[58px] w-[42px] -rotate-[8deg] border border-line-strong bg-raised" />
+      <span className="absolute left-1 top-2 h-[58px] w-[42px] rotate-[3deg] border border-line-strong bg-raised" />
+      <span className="absolute left-2 top-1 grid h-[58px] w-[42px] place-items-center border border-line-strong bg-raised text-faint shadow-[0_8px_16px_rgba(60,48,80,0.14)]">
         <span className="flex flex-col gap-1">
           <span className="block h-[2px] w-5 bg-line-strong" />
           <span className="block h-[2px] w-4 bg-line-strong" />

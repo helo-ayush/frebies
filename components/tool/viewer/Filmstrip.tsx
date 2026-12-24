@@ -112,7 +112,7 @@ export function Filmstrip({
                   onClick={() => onRemove(item.id)}
                   aria-label={`Remove ${item.name}`}
                   data-slot="queue-remove"
-                  className="absolute -right-2 -top-2 grid h-6 w-6 place-items-center bg-ink text-white opacity-0 transition hover:bg-accent-deep focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+                  className="absolute -right-2 -top-2 grid h-6 w-6 place-items-center bg-ink text-on-ink opacity-0 transition hover:bg-accent-deep focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
                 >
                   <X size={12} aria-hidden />
                 </button>
@@ -128,7 +128,7 @@ export function Filmstrip({
             onClick={onAdd}
             aria-label={addLabel}
             title={addLabel}
-            className="grid h-[56px] w-[56px] place-items-center border border-dashed border-line-strong text-muted transition-colors hover:border-solid hover:border-ink hover:bg-ink hover:text-white sm:w-[72px]"
+            className="grid h-[56px] w-[56px] place-items-center border border-dashed border-line-strong text-muted transition-colors hover:border-solid hover:bg-hover hover:text-ink sm:w-[72px]"
           >
             <Plus size={19} aria-hidden />
           </button>

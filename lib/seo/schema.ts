@@ -98,10 +98,6 @@ export function toolJsonLd(tool: Tool, category: Category): Json {
     ]),
   ];
 
-  if (tool.seo.faq.length > 0) {
-    graph.push(faqJsonLd(tool.seo.faq));
-  }
-
   return { "@context": "https://schema.org", "@graph": graph };
 }
 
@@ -119,10 +115,6 @@ export function categoryJsonLd(category: Category): Json {
       isPartOf: { "@id": SITE_ID },
     },
   ];
-
-  if (category.faq.length > 0) {
-    graph.push(faqJsonLd(category.faq));
-  }
 
   return { "@context": "https://schema.org", "@graph": graph };
 }

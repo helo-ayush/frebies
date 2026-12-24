@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Anybody, Host_Grotesk } from "next/font/google";
+import { Anybody, Geist, Host_Grotesk } from "next/font/google";
 import { ClerkRoot } from "@/components/auth/ClerkRoot";
 import { SoundEffects } from "@/components/ui/sound";
 import { ArcLinkProvider } from "@/components/ArcLinkProvider";
@@ -12,6 +12,7 @@ import {
 import "@/components/arc/foundation.css";
 import "./globals.css";
 import "./site.css";
+import "./app-theme.css";
 
 /** Wide, squared display face. The width axis is what makes it read as signage. */
 const wide = Anybody({
@@ -24,6 +25,13 @@ const wide = Anybody({
 const host = Host_Grotesk({
   subsets: ["latin"],
   variable: "--font-host",
+  display: "swap",
+});
+
+/** The app's one family (dashboard, tools, account). The landing page keeps the two above. */
+const app = Geist({
+  subsets: ["latin"],
+  variable: "--font-app",
   display: "swap",
 });
 
@@ -66,7 +74,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       lang="en"
       data-scroll-behavior="smooth"
       data-accent="coral"
-      className={`${wide.variable} ${host.variable}`}
+      className={`${wide.variable} ${host.variable} ${app.variable}`}
+      suppressHydrationWarning
     >
       <body className="font-sans">
         <CspRouteGuard />

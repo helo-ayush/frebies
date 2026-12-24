@@ -146,7 +146,7 @@ export function AuthShell({
           />
           <div className="absolute bottom-9 left-[var(--fb-pad)] w-[clamp(150px,15vw,230px)] max-xl:hidden">
             <Sq />
-            <p className="mt-4 text-[14.5px] uppercase leading-[1.38]">{copy.note}</p>
+            <p className="mt-4 text-[14.5px] leading-[1.38]">{copy.note}</p>
           </div>
         </section>
 
@@ -166,7 +166,7 @@ export function AuthShell({
             </nav>
             <Link
               href="/dashboard"
-              className="flex items-center gap-3 border-l border-line px-5 text-[13.5px] font-medium uppercase transition-colors hover:bg-ink hover:text-white lg:px-7"
+              className="flex items-center gap-3 border-l border-line px-5 text-[13.5px] font-medium transition-colors hover:bg-hover hover:text-ink lg:px-7"
             >
               All tools
               <Arrow />
@@ -195,7 +195,7 @@ export function AuthShell({
             {isLoaded && isSignedIn && user ? (
               <div>
                 <h1 className="fb-wide text-[clamp(27px,3vw,38px)]">You are in</h1>
-                <div className="mt-7 flex items-center gap-4 border border-line-strong bg-white p-4">
+                <div className="mt-7 flex items-center gap-4 border border-line-strong bg-raised p-4">
                   {user.imageUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
@@ -204,7 +204,7 @@ export function AuthShell({
                       className="h-12 w-12 object-cover"
                     />
                   ) : (
-                    <span className="grid h-12 w-12 shrink-0 place-items-center bg-ink text-[15px] font-semibold text-white">
+                    <span className="grid h-12 w-12 shrink-0 place-items-center bg-ink text-[15px] font-semibold text-on-ink">
                       {user.initials}
                     </span>
                   )}
@@ -252,8 +252,8 @@ function ModeTab({ href, active, children }: { href: string; active: boolean; ch
     <Link
       href={href}
       aria-current={active ? "page" : undefined}
-      className={`relative flex flex-1 items-center justify-center border-l border-line px-6 text-[14px] font-semibold uppercase transition-colors first:border-l-0 lg:flex-none lg:px-8 ${
-        active ? "bg-ink text-white" : "text-muted hover:bg-hover hover:text-ink"
+      className={`relative flex flex-1 items-center justify-center border-l border-line px-6 text-[14px] font-semibold transition-colors first:border-l-0 lg:flex-none lg:px-8 ${
+        active ? "bg-ink text-on-ink" : "text-muted hover:bg-hover hover:text-ink"
       }`}
     >
       {children}

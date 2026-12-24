@@ -8,7 +8,8 @@
  *    usable the moment the page opens;
  *  - one loud control per studio (run, then download), at the top of the
  *    settings rail on desktop and pinned to the bottom of the screen on phones;
- *  - hairlines and cells instead of cards; nothing under 11px.
+ *  - quiet greys and small rounded corners; what is picked gets a soft fill, not
+ *    a black block; nothing under 11.5px.
  */
 
 import { Children, type ReactNode } from "react";
@@ -18,7 +19,7 @@ import { buttonClasses } from "@/components/ui/Button";
 /** Height that makes a studio fill the screen under the top bar and tool header. */
 export const STUDIO_HEIGHT = "lg:h-[calc(100dvh-var(--fb-bar)-var(--fb-head))] lg:min-h-[540px]";
 /** Stage on the left, settings rail on the right. */
-export const STUDIO_GRID = "grid lg:grid-cols-[minmax(0,1fr)_clamp(364px,29%,440px)]";
+export const STUDIO_GRID = "grid lg:grid-cols-[minmax(0,1fr)_clamp(340px,27%,400px)]";
 
 /**
  * Outer frame of a studio. `fill` locks it to the viewport height so the stage
@@ -76,7 +77,7 @@ export function StageBar({
 }) {
   return (
     <div
-      className={`flex min-h-[52px] shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line bg-panel/80 px-3 py-2 sm:px-4 ${className}`}
+      className={`flex min-h-[48px] shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line bg-panel px-3 py-2 sm:px-4 ${className}`}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-2">{children}</div>
       {end ? <div className="flex flex-wrap items-center gap-2">{end}</div> : null}
@@ -88,6 +89,9 @@ export function StageBar({
 export function StageFoot({ children, className = "" }: { children: ReactNode; className?: string }) {
   return <div className={`shrink-0 border-t border-line bg-panel ${className}`}>{children}</div>;
 }
+
+/** The picked option of a joined control: a raised key on a soft track. */
+const ON = "bg-raised text-ink shadow-[0_1px_2px_rgb(0_0_0/0.12)]";
 
 /** Joined toggle buttons for a stage bar. */
 export function ToolTabs<T extends string>({
@@ -102,7 +106,7 @@ export function ToolTabs<T extends string>({
   label: string;
 }) {
   return (
-    <div role="group" aria-label={label} className="flex">
+    <div role="group" aria-label={label} className="flex rounded-lg bg-active p-0.5">
       {options.map((option) => {
         const active = option.value === value;
         return (
@@ -112,8 +116,8 @@ export function ToolTabs<T extends string>({
             aria-pressed={active}
             title={option.title}
             onClick={() => onChange(option.value)}
-            className={`-ml-px inline-flex h-9 items-center gap-1.5 border px-3 text-[12.5px] font-medium uppercase transition-colors first:ml-0 ${
-              active ? "relative z-[1] border-ink bg-ink text-white" : "border-line-strong bg-panel hover:bg-hover"
+            className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors ${
+              active ? ON : "text-muted hover:text-ink"
             }`}
           >
             {option.label}
@@ -151,8 +155,8 @@ export function ToolIcon({
       aria-pressed={active}
       title={label}
       data-slot={slot}
-      className={`grid h-9 w-9 shrink-0 place-items-center border transition-colors disabled:pointer-events-none disabled:opacity-35 ${
-        active ? "border-ink bg-ink text-white" : "border-line-strong bg-panel text-ink hover:bg-hover"
+      className={`grid h-9 w-9 shrink-0 place-items-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-35 ${
+        active ? "bg-active text-ink" : "text-muted hover:bg-hover hover:text-ink"
       } ${className}`}
     >
       {children}
@@ -186,7 +190,7 @@ export function ToolText({
       disabled={disabled}
       title={title}
       data-compact={(compact && Boolean(icon)) || undefined}
-      className={`inline-flex h-9 items-center gap-2 border border-line-strong bg-panel px-3 text-[12.5px] font-medium uppercase transition-colors hover:border-ink hover:bg-ink hover:text-white disabled:pointer-events-none disabled:opacity-40 ${className}`}
+      className={`inline-flex h-8 items-center gap-2 rounded-md border border-line-strong bg-raised px-3 text-[13px] font-medium transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-40 ${className}`}
     >
       {icon}
       <span className="contents">{children}</span>
@@ -214,7 +218,7 @@ export function ActionDock({
       data-slot="action-dock"
       className={`shrink-0 border-line bg-panel px-4 py-4 sm:px-5 lg:border-b ${
         pinned
-          ? "max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-30 max-lg:border-t max-lg:border-line-strong max-lg:px-3 max-lg:pb-[max(0.75rem,env(safe-area-inset-bottom))] max-lg:pt-3"
+          ? "max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-30 max-lg:border-t max-lg:px-3 max-lg:pb-[max(0.75rem,env(safe-area-inset-bottom))] max-lg:pt-3"
           : "border-b"
       } ${className}`}
     >
@@ -239,7 +243,7 @@ export function QuickPick<T extends string | number>({
   onChange: (value: T) => void;
 }) {
   return (
-    <div role="group" aria-label={label} className="-mx-3 mb-2.5 flex overflow-x-auto px-3 lg:hidden">
+    <div role="group" aria-label={label} className="-mx-3 mb-2.5 flex gap-1.5 overflow-x-auto px-3 lg:hidden">
       {options.map((option) => {
         const active = option.value === value;
         return (
@@ -248,8 +252,8 @@ export function QuickPick<T extends string | number>({
             type="button"
             aria-pressed={active}
             onClick={() => onChange(option.value)}
-            className={`-ml-px h-10 min-w-[60px] shrink-0 border px-3.5 text-[13px] font-medium uppercase first:ml-0 ${
-              active ? "relative z-[1] border-ink bg-ink text-white" : "border-line-strong bg-white"
+            className={`h-9 min-w-[56px] shrink-0 rounded-full border px-3.5 text-[13.5px] font-medium ${
+              active ? "border-ink bg-ink text-on-ink" : "border-line-strong bg-raised"
             }`}
           >
             {option.label}
@@ -272,9 +276,8 @@ const HINT =
   "mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] leading-snug text-faint max-lg:mt-2 max-lg:flex-nowrap max-lg:overflow-hidden max-lg:whitespace-nowrap";
 
 /**
- * The single loud control of a studio. Coral while there is work to do; ink
- * with a coral cell once there is something to take. Fills with moving pages
- * while it runs.
+ * The one main button of a studio. Coral while there is work to do, ink once
+ * there is a file to take. It fills from the left while it runs.
  */
 export function PrimaryAction({
   label,
@@ -418,7 +421,7 @@ export function SecondaryAction({
       disabled={disabled}
       title={title}
       data-sound={sound}
-      className={buttonClasses("secondary", "md", "!h-11 px-3 !text-[13px]")}
+      className={buttonClasses("secondary", "md", "!h-10 px-3")}
     >
       {icon}
       <span className="truncate">{children}</span>
@@ -434,7 +437,7 @@ export function StartOverAction({ onClick, label = "Start over" }: { onClick: ()
   );
 }
 
-/** Readout shown on the stage once output is ready: an ink strip like the machine's display. */
+/** Shown on the stage once output is ready. */
 export function ResultCard({
   title,
   meta,
@@ -453,17 +456,17 @@ export function ResultCard({
   return (
     <div
       role="status"
-      className={`fb-result fb-unfold shrink-0 bg-ink text-white ${className}`}
+      className={`fb-result fb-unfold shrink-0 border-t border-line bg-panel ${className}`}
     >
-      <div className="flex flex-wrap items-stretch">
-        <span className="grid w-14 shrink-0 place-items-center bg-accent-deep">
-          {busy ? <Loader2 size={19} className="animate-spin" aria-hidden /> : <Check size={20} strokeWidth={2.4} aria-hidden />}
+      <div className="flex min-h-[56px] flex-wrap items-center gap-x-3 px-3 py-2 sm:px-4">
+        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-success-soft text-success">
+          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Check size={16} strokeWidth={2.4} aria-hidden />}
         </span>
-        <div className="min-w-[150px] flex-1 px-4 py-3.5">
-          <p className="fb-wide truncate text-[17px] !leading-[1.15]">{title}</p>
-          {meta ? <p className="mt-1 truncate text-[13px] text-white/60">{meta}</p> : null}
+        <div className="min-w-[150px] flex-1 py-1">
+          <p className="truncate text-[14px] font-semibold">{title}</p>
+          {meta ? <p className="mt-0.5 truncate text-[13px] text-muted">{meta}</p> : null}
         </div>
-        {children ? <div className="fb-result-keys flex max-w-full flex-wrap items-stretch">{children}</div> : null}
+        {children ? <div className="fb-result-keys flex max-w-full flex-wrap items-center gap-1.5">{children}</div> : null}
       </div>
     </div>
   );
@@ -490,8 +493,8 @@ export function ResultButton({
   /** Accessible name when there is only an icon. */
   label?: string;
 }) {
-  const look = `inline-flex min-h-[52px] items-center justify-center gap-2 border-l border-white/15 px-4 text-[13px] font-semibold uppercase transition-colors disabled:pointer-events-none disabled:opacity-45 ${
-    loud ? "bg-accent-deep hover:bg-white hover:text-ink" : "hover:bg-white hover:text-ink"
+  const look = `inline-flex h-9 min-w-9 items-center justify-center gap-2 rounded-md px-3 text-[13.5px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-45 ${
+    loud ? "bg-ink text-on-ink hover:bg-ink/85" : "border border-line-strong bg-raised hover:bg-hover"
   }`;
   // In a narrow band only the icon stays: the big download key is in view anyway.
   const text = children ? icon ? <span className="fb-result-text">{children}</span> : children : null;
@@ -512,10 +515,10 @@ export function ResultButton({
 }
 
 const NOTE_TONES = {
-  info: { box: "border-l-ink text-muted", Icon: Info },
-  warn: { box: "border-l-accent text-ink", Icon: TriangleAlert },
-  error: { box: "border-l-danger bg-danger-soft text-danger", Icon: TriangleAlert },
-  success: { box: "border-l-accent text-ink", Icon: Check },
+  info: { box: "bg-hover text-muted", Icon: Info },
+  warn: { box: "bg-accent-soft text-ink", Icon: TriangleAlert },
+  error: { box: "bg-danger-soft text-danger", Icon: TriangleAlert },
+  success: { box: "bg-success-soft text-ink", Icon: Check },
 } as const;
 
 /** Inline message. `error` is announced as an alert, the rest as status. */
@@ -532,7 +535,7 @@ export function Note({
   return (
     <p
       role={tone === "error" ? "alert" : "status"}
-      className={`flex items-start gap-2.5 border border-l-[3px] border-line bg-panel px-3.5 py-3 text-[13.5px] leading-relaxed ${box} ${className}`}
+      className={`flex items-start gap-2.5 rounded-lg px-3.5 py-2.5 text-[13.5px] leading-relaxed ${box} ${className}`}
     >
       <Icon size={15} className="mt-[3px] shrink-0" aria-hidden />
       <span className="min-w-0">{children}</span>
@@ -565,19 +568,16 @@ export function FileRow({
   return (
     <div
       data-extras={extras || undefined}
-      className={`fb-filerow shrink-0 bg-panel ${flush ? "" : "border border-line"} ${className}`}
+      className={`fb-filerow shrink-0 bg-panel ${flush ? "" : "rounded-lg border border-line"} ${className}`}
     >
-      <div className="flex min-h-[60px] flex-wrap items-center gap-x-3.5 pl-3.5 pr-2">
+      <div className="flex min-h-[56px] flex-wrap items-center gap-x-3 pl-3 pr-2 sm:pl-4">
         {icon ? (
-          <span
-            className="fb-ear grid h-10 w-9 shrink-0 place-items-center bg-ink text-white"
-            style={{ ["--ear" as string]: "10px" }}
-          >
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-hover text-muted">
             {icon}
           </span>
         ) : null}
         <div className="min-w-[120px] flex-1 py-2">
-          <p className="truncate text-[14.5px] font-semibold" title={name}>
+          <p className="truncate text-[14px] font-medium" title={name}>
             {name}
           </p>
           {meta ? <p className="mt-0.5 truncate text-[13px] text-muted">{meta}</p> : null}
@@ -589,7 +589,7 @@ export function FileRow({
               type="button"
               onClick={onReplace}
               title="Replace this file"
-              className="fb-filerow-replace inline-flex h-9 min-w-9 items-center justify-center px-2.5 text-[12.5px] font-medium uppercase transition-colors hover:bg-ink hover:text-white"
+              className="fb-filerow-replace inline-flex h-9 min-w-9 items-center justify-center rounded-md px-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-hover hover:text-ink"
             >
               <ArrowLeftRight size={16} aria-hidden />
               <span>Replace</span>
@@ -602,7 +602,7 @@ export function FileRow({
               aria-label={`Remove ${name}`}
               title="Remove"
               data-slot="file-remove"
-              className="grid h-9 w-9 shrink-0 place-items-center transition-colors hover:bg-ink hover:text-white"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink"
             >
               <X size={16} aria-hidden />
             </button>
@@ -628,7 +628,7 @@ export function Field({
   return (
     <div className={className}>
       <div className="mb-2.5 flex items-baseline justify-between gap-3">
-        <span className="text-[13px] font-semibold uppercase">{label}</span>
+        <span className="text-[13.5px] font-medium">{label}</span>
         {hint ? <span className="fb-num text-right text-[13px] text-faint">{hint}</span> : null}
       </div>
       {children}
@@ -657,7 +657,7 @@ export function Segmented<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className={`grid auto-cols-fr grid-flow-col border border-line-strong bg-white ${className}`}
+      className={`grid auto-cols-fr grid-flow-col rounded-lg bg-active p-0.5 ${className}`}
     >
       {options.map((option) => {
         const active = option.value === value;
@@ -670,12 +670,11 @@ export function Segmented<T extends string>({
             title={option.title}
             disabled={disabled || option.disabled}
             onClick={() => onChange(option.value)}
-            className={`relative h-10 border-l border-line-strong px-1.5 text-[13.5px] font-medium transition-colors first:border-l-0 disabled:pointer-events-none disabled:opacity-45 ${
-              active ? "bg-ink text-white" : "hover:bg-hover"
+            className={`min-w-0 truncate rounded-md px-1.5 text-[13.5px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-45 h-[34px] ${
+              active ? ON : "text-muted hover:text-ink"
             }`}
           >
             {option.label}
-            {active ? <span aria-hidden className="absolute inset-x-0 bottom-0 h-[3px] bg-accent" /> : null}
           </button>
         );
       })}
@@ -707,22 +706,21 @@ export function OptionCard({
       aria-pressed={active}
       onClick={onClick}
       disabled={disabled}
-      className={`relative flex w-full items-center gap-3 border px-4 py-3 text-left transition-colors disabled:pointer-events-none disabled:opacity-45 ${
-        active ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink"
+      className={`flex w-full items-center gap-3 rounded-lg border px-3.5 py-2.5 text-left transition-colors disabled:pointer-events-none disabled:opacity-45 ${
+        active ? "border-ink bg-raised shadow-[inset_0_0_0_1px_rgb(var(--c-ink))]" : "border-line-strong bg-raised hover:bg-hover"
       } ${className}`}
     >
-      {active ? <span aria-hidden className="absolute inset-y-0 left-0 w-[4px] bg-accent" /> : null}
-      {icon ? <span className={`shrink-0 ${active ? "text-accent" : "text-muted"}`}>{icon}</span> : null}
+      {icon ? <span className="shrink-0 text-muted">{icon}</span> : null}
       <span className="min-w-0 flex-1">
         <span className="block text-[14px] font-semibold">{title}</span>
         {detail ? (
-          <span className={`mt-0.5 block text-[13px] leading-snug ${active ? "text-white/65" : "text-muted"}`}>{detail}</span>
+          <span className="mt-0.5 block text-[13px] leading-snug text-muted">{detail}</span>
         ) : null}
       </span>
       <span
         aria-hidden
-        className={`grid h-[18px] w-[18px] shrink-0 place-items-center border ${
-          active ? "border-accent bg-accent text-white" : "border-line-strong bg-transparent text-transparent"
+        className={`grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full ${
+          active ? "bg-ink text-on-ink" : "border border-line-strong text-transparent"
         }`}
       >
         <Check size={12} strokeWidth={3.2} />

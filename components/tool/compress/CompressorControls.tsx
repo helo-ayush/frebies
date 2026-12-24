@@ -94,7 +94,7 @@ export function CompressorControls({
                 className={`rounded-[10px] border px-2.5 py-2 text-left transition-colors ${
                   selected
                     ? "border-ink bg-rail"
-                    : "border-line bg-white hover:border-[#d8d4cb] hover:bg-[#fcfbf9]"
+                    : "border-line bg-raised hover:border-[#d8d4cb] hover:bg-[#fcfbf9]"
                 }`}
               >
                 <span className="flex items-center gap-1.5">
@@ -136,7 +136,7 @@ export function CompressorControls({
                 onChange={() => onPatch({ goal: goal.value })}
                 className="peer sr-only"
               />
-              <span className="block rounded-[7px] py-1.5 text-center text-[12.5px] font-medium text-muted transition-colors peer-checked:bg-white peer-checked:text-ink peer-checked:shadow-[0_1px_2px_rgba(15,15,16,0.08)] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-1 peer-focus-visible:outline-accent">
+              <span className="block rounded-[7px] py-1.5 text-center text-[12.5px] font-medium text-muted transition-colors peer-checked:bg-raised peer-checked:text-ink peer-checked:shadow-[0_1px_2px_rgba(15,15,16,0.08)] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-1 peer-focus-visible:outline-accent">
                 {goal.label}
               </span>
             </label>
@@ -179,7 +179,7 @@ export function CompressorControls({
                 onChange={() => onPatch({ format: option.value })}
                 className="peer sr-only"
               />
-              <span className="block rounded-[8px] border border-line bg-white py-2 text-center text-[12px] font-medium text-muted transition-colors hover:border-[#d8d4cb] peer-checked:border-ink peer-checked:bg-ink peer-checked:text-white peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-1 peer-focus-visible:outline-accent">
+              <span className="block rounded-[8px] border border-line bg-raised py-2 text-center text-[12px] font-medium text-muted transition-colors hover:border-[#d8d4cb] peer-checked:border-ink peer-checked:bg-ink peer-checked:text-white peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-1 peer-focus-visible:outline-accent">
                 {option.label}
               </span>
             </label>
@@ -199,7 +199,7 @@ export function CompressorControls({
               id="compress-resize"
               value={settings.resize}
               onChange={(event) => onPatch({ resize: event.target.value as ResizeOption })}
-              className="h-9 w-full appearance-none rounded-[9px] border border-line bg-white px-2.5 pr-8 text-ui text-ink outline-none transition-colors hover:border-[#d5d1c8] focus:border-[#c3beb4]"
+              className="h-9 w-full appearance-none rounded-[9px] border border-line bg-raised px-2.5 pr-8 text-ui text-ink outline-none transition-colors hover:border-[#d5d1c8] focus:border-[#c3beb4]"
             >
               {RESIZE_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -217,7 +217,7 @@ export function CompressorControls({
         </div>
       </section>
 
-      <details className="group overflow-hidden rounded-[11px] border border-line bg-white">
+      <details className="group overflow-hidden rounded-[11px] border border-line bg-raised">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-2.5">
           <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink">
             <SlidersHorizontal size={12} className="text-muted" aria-hidden />
@@ -353,7 +353,7 @@ function TargetPanel({
         <span className="text-[11.5px] text-faint">Per image</span>
       </div>
 
-      <div className="mt-2 flex h-10 items-stretch overflow-hidden rounded-[10px] border border-line bg-white transition-colors focus-within:border-[#c3beb4]">
+      <div className="mt-2 flex h-10 items-stretch overflow-hidden rounded-[10px] border border-line bg-raised transition-colors focus-within:border-[#c3beb4]">
         <input
           id="compress-target"
           type="text"
@@ -378,7 +378,7 @@ function TargetPanel({
               onClick={() => onPatch({ targetUnit: unit })}
               className={`h-full rounded-[7px] px-2 text-[12px] font-medium transition-colors ${
                 settings.targetUnit === unit
-                  ? "bg-ink text-white"
+                  ? "bg-ink text-on-ink"
                   : "text-muted hover:text-ink"
               }`}
             >
@@ -400,8 +400,8 @@ function TargetPanel({
               onClick={() => onPatch({ targetValue: chip.value, targetUnit: chip.unit })}
               className={`h-7 rounded-full border px-2.5 text-[12px] font-medium tabular-nums transition-colors ${
                 selected
-                  ? "border-ink bg-ink text-white"
-                  : "border-line bg-white text-muted hover:border-[#d8d4cb] hover:text-ink"
+                  ? "border-ink bg-ink text-on-ink"
+                  : "border-line bg-raised text-muted hover:border-[#d8d4cb] hover:text-ink"
               }`}
             >
               {chip.value} {chip.unit}
@@ -500,8 +500,8 @@ function PercentPanel({ settings, onPatch }: PanelProps) {
               onClick={() => onPatch({ percent: value })}
               className={`h-7 rounded-[7px] border text-[12px] font-medium tabular-nums transition-colors ${
                 selected
-                  ? "border-ink bg-ink text-white"
-                  : "border-line bg-white text-muted hover:border-[#d8d4cb] hover:text-ink"
+                  ? "border-ink bg-ink text-on-ink"
+                  : "border-line bg-raised text-muted hover:border-[#d8d4cb] hover:text-ink"
               }`}
             >
               −{value}%
@@ -543,7 +543,7 @@ function ToggleRow({
       />
       <span
         aria-hidden
-        className="relative mt-0.5 h-5 w-9 shrink-0 rounded-full bg-[#d8d5cf] transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:shadow-sm after:transition-transform peer-checked:bg-ink peer-checked:after:translate-x-4 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
+        className="relative mt-0.5 h-5 w-9 shrink-0 rounded-full bg-[#d8d5cf] transition-colors after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-raised after:shadow-sm after:transition-transform peer-checked:bg-ink peer-checked:after:translate-x-4 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
       />
     </label>
   );
@@ -567,7 +567,7 @@ function MiniSelect({
         <select
           value={value}
           onChange={(event) => onChange(event.target.value)}
-          className="h-8 w-full appearance-none rounded-lg border border-line bg-white pl-2 pr-6 text-[12px] text-ink outline-none hover:border-[#d5d1c8]"
+          className="h-8 w-full appearance-none rounded-lg border border-line bg-raised pl-2 pr-6 text-[12px] text-ink outline-none hover:border-[#d5d1c8]"
         >
           {options.map((option) => (
             <option key={option} value={option}>

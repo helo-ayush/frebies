@@ -265,8 +265,8 @@ export function VoiceClonePanel({
                   key={entry.id}
                   className={`inline-flex items-center gap-1 border py-1 pl-3 pr-1 text-[13px] transition-colors ${
                     selected
-                      ? "border-ink bg-ink text-white"
-                      : "border-line-strong bg-white hover:border-ink"
+                      ? "border-ink bg-ink text-on-ink"
+                      : "border-line-strong bg-raised hover:border-ink"
                   }`}
                 >
                   <button
@@ -316,7 +316,7 @@ export function VoiceClonePanel({
             handleFilePicked(e.dataTransfer.files?.[0]);
           }}
           className={`border border-dashed p-3 transition-colors ${
-            dragActive ? "border-accent bg-accent-soft" : "border-line-strong bg-white"
+            dragActive ? "border-accent bg-accent-soft" : "border-line-strong bg-raised"
           }`}
         >
           <input
@@ -347,7 +347,7 @@ export function VoiceClonePanel({
               <button
                 type="button"
                 onClick={stopRecording}
-                className="inline-flex h-12 items-center justify-center gap-2 bg-accent-deep px-2 text-[13.5px] font-semibold uppercase tabular-nums text-white transition-colors hover:bg-ink"
+                className="inline-flex h-12 items-center justify-center gap-2 bg-accent-deep px-2 text-[13.5px] font-semibold tabular-nums text-white transition-colors hover:bg-hover"
               >
                 <Square size={11} className="fill-current" aria-hidden />
                 Stop · {recordSeconds}s
@@ -406,7 +406,7 @@ export function VoiceClonePanel({
               fileName="Voice sample"
               compact
               tone="light"
-              className="bg-white"
+              className="bg-raised"
             />
           )}
 

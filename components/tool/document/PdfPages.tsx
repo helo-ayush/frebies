@@ -88,7 +88,7 @@ export function usePdfDocument(file: Blob | null): PdfDocumentState {
 
 /** One tone per output file, in the site's own colours. */
 const TAG_TONES = [
-  "bg-ink text-white",
+  "bg-ink text-on-ink",
   "bg-accent-deep text-white",
   "bg-faint text-white",
   "bg-[#8f2a10] text-white",
@@ -181,7 +181,7 @@ const PageThumb = memo(function PageThumb({
   const sheet = (
     <div
       ref={ref}
-      className={`relative overflow-hidden bg-white transition-[box-shadow,opacity] ${
+      className={`relative overflow-hidden bg-raised transition-[box-shadow,opacity] ${
         selected
           ? "shadow-[0_0_0_3px_#1d1c1f]"
           : "shadow-[0_0_0_1px_rgba(24,24,27,0.22)] group-hover:shadow-[0_0_0_2px_#1d1c1f]"
@@ -197,7 +197,7 @@ const PageThumb = memo(function PageThumb({
 
       <span
         className={`fb-num absolute bottom-0 left-0 px-2 py-[5px] text-[12px] font-semibold leading-none ${
-          tag ? TAG_TONES[tagTone % TAG_TONES.length] : selected ? "bg-ink text-white" : "bg-white text-ink"
+          tag ? TAG_TONES[tagTone % TAG_TONES.length] : selected ? "bg-ink text-on-ink" : "bg-raised text-ink"
         }`}
       >
         {tag ? `${page} / ${tag}` : page}
@@ -209,7 +209,7 @@ const PageThumb = memo(function PageThumb({
           className={`absolute right-0 top-0 grid h-7 w-7 place-items-center border-b border-l transition-colors ${
             selected
               ? "border-accent-deep bg-accent-deep text-white"
-              : "border-line-strong bg-white text-transparent group-hover:text-faint"
+              : "border-line-strong bg-raised text-transparent group-hover:text-faint"
           }`}
         >
           <Check size={14} strokeWidth={3} />
@@ -240,7 +240,7 @@ const PageThumb = memo(function PageThumb({
           aria-label={`Read page ${page}`}
           title="Read this page"
           data-slot="viewer-open"
-          className="absolute bottom-0 right-0 grid h-8 w-8 place-items-center bg-ink text-white opacity-0 transition hover:bg-accent-deep focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+          className="absolute bottom-0 right-0 grid h-8 w-8 place-items-center bg-ink text-on-ink opacity-0 transition hover:bg-accent-deep focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
         >
           <Maximize2 size={14} aria-hidden />
         </button>

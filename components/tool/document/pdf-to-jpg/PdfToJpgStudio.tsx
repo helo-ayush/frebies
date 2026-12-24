@@ -339,7 +339,7 @@ export function PdfToJpgStudio() {
                           height={image.height}
                           className="block h-auto w-full"
                         />
-                        <span className="fb-num absolute bottom-0 left-0 bg-ink px-2 py-[5px] text-[12px] font-semibold leading-none text-white">
+                        <span className="fb-num absolute bottom-0 left-0 bg-ink px-2 py-[5px] text-[12px] font-semibold leading-none text-on-ink">
                           {image.page}
                         </span>
                       </button>

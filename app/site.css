@@ -4,6 +4,37 @@
  */
 
 :root {
+  /* Tailwind's colours, corners and shadow (tailwind.config.js). app/app-theme.css replaces them inside the app. */
+  --c-ink: 29 28 31;
+  --c-ink-2: 42 41 45;
+  --c-on-ink: 255 255 255;
+  --c-canvas: 233 233 230;
+  --c-side: 233 233 230;
+  --c-panel: 244 244 241;
+  --c-raised: 255 255 255;
+  --c-tint: 223 230 231;
+  --c-line: 207 207 203;
+  --c-line-soft: 221 220 216;
+  --c-line-strong: 165 164 162;
+  --c-hover: 228 228 224;
+  --c-active: 218 218 214;
+  --c-muted: 87 86 92;
+  --c-faint: 106 105 111;
+  --c-accent: 242 85 44;
+  --c-accent-deep: 216 67 27;
+  --c-accent-text: 216 67 27;
+  --c-accent-soft: 250 227 218;
+  --c-success: 29 28 31;
+  --c-success-soft: 244 244 241;
+  --c-danger: 173 31 26;
+  --c-danger-soft: 246 226 222;
+  --r-sm: 0px;
+  --r-md: 0px;
+  --r-lg: 0px;
+  --r-xl: 0px;
+  --r-2xl: 0px;
+  --fb-shadow-pop: 0 24px 60px -20px rgba(29, 28, 31, 0.35);
+
   --fb-bg: #e9e9e6;
   --fb-panel: #f4f4f1;
   --fb-tint: #dfe6e7;

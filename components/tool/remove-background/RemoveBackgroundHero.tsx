@@ -90,13 +90,13 @@ export function RemoveBackgroundHero({
         </div>
 
         <div aria-hidden className="relative hidden min-h-[330px] xl:block">
-          <div className="absolute right-0 top-0 w-[326px] rotate-[1.5deg] rounded-[18px] border border-white/80 bg-white p-3.5 shadow-[0_28px_55px_rgba(55,60,45,0.16)]">
+          <div className="absolute right-0 top-0 w-[326px] rotate-[1.5deg] rounded-[18px] border border-white/80 bg-raised p-3.5 shadow-[0_28px_55px_rgba(55,60,45,0.16)]">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="text-[10.5px] font-semibold text-ink">cutout.png</p>
                 <p className="mt-0.5 text-[8.5px] text-faint">product-shot.jpg · 1600 × 1600</p>
               </div>
-              <span className="rounded-full bg-ink px-2 py-0.5 text-[7.5px] font-semibold text-white">
+              <span className="rounded-full bg-ink px-2 py-0.5 text-[7.5px] font-semibold text-on-ink">
                 PNG
               </span>
             </div>
@@ -133,13 +133,13 @@ export function RemoveBackgroundHero({
             </div>
           </div>
 
-          <div className="absolute left-0 top-10 inline-flex -rotate-3 items-center gap-1.5 rounded-full border border-white/80 bg-white px-2.5 py-1 text-[8.5px] font-medium text-[#6f7565] shadow-[0_14px_30px_rgba(55,60,45,0.14)]">
+          <div className="absolute left-0 top-10 inline-flex -rotate-3 items-center gap-1.5 rounded-full border border-white/80 bg-raised px-2.5 py-1 text-[8.5px] font-medium text-[#6f7565] shadow-[0_14px_30px_rgba(55,60,45,0.14)]">
             <Cloud size={9} aria-hidden />
             Cloud run · deleted in 1h
           </div>
 
-          <div className="absolute bottom-0 left-4 w-[154px] rotate-[2.5deg] rounded-[13px] border border-white/80 bg-white p-3 shadow-[0_20px_42px_rgba(55,60,45,0.16)]">
-            <span className="text-[8px] font-medium uppercase tracking-[0.08em] text-faint">
+          <div className="absolute bottom-0 left-4 w-[154px] rotate-[2.5deg] rounded-[13px] border border-white/80 bg-raised p-3 shadow-[0_20px_42px_rgba(55,60,45,0.16)]">
+            <span className="text-[8px] font-medium tracking-[0.08em] text-faint">
               Output
             </span>
             <p className="mt-0.5 font-display text-[17px] font-semibold leading-none tracking-[-0.02em] text-ink">

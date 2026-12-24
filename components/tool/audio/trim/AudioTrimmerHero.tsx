@@ -71,7 +71,7 @@ export function AudioTrimmerHero({ tool, category }: { tool: Tool; category: Cat
         </div>
 
         <div aria-hidden className="relative hidden min-h-[300px] xl:block">
-          <div className="absolute right-0 top-0 w-[330px] rotate-[1.5deg] rounded-[18px] border border-white/80 bg-white p-4 shadow-[0_26px_50px_rgba(77,54,28,0.16)]">
+          <div className="absolute right-0 top-0 w-[330px] rotate-[1.5deg] rounded-[18px] border border-white/80 bg-raised p-4 shadow-[0_26px_50px_rgba(77,54,28,0.16)]">
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-[10.5px] font-semibold text-ink">episode-04.m4a</p>
@@ -100,7 +100,7 @@ export function AudioTrimmerHero({ tool, category }: { tool: Tool; category: Cat
 
             <div className="mt-3 flex items-center justify-between border-t border-line-soft pt-3">
               <span className="flex items-center gap-2">
-                <span className="grid h-8 w-8 place-items-center rounded-full bg-ink text-white">
+                <span className="grid h-8 w-8 place-items-center rounded-full bg-ink text-on-ink">
                   <Play size={11} fill="currentColor" className="ml-0.5" />
                 </span>
                 <span className="text-[8.5px] text-faint">Selection loops</span>
@@ -112,13 +112,13 @@ export function AudioTrimmerHero({ tool, category }: { tool: Tool; category: Cat
             </div>
           </div>
 
-          <div className="absolute left-0 top-10 inline-flex -rotate-3 items-center gap-1.5 rounded-full border border-white/80 bg-white px-2.5 py-1 text-[8.5px] font-medium text-[#6e6458] shadow-sm">
+          <div className="absolute left-0 top-10 inline-flex -rotate-3 items-center gap-1.5 rounded-full border border-white/80 bg-raised px-2.5 py-1 text-[8.5px] font-medium text-[#6e6458] shadow-sm">
             <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />
             Waveform stays local
           </div>
 
-          <div className="absolute bottom-0 left-4 w-[150px] rotate-[2.5deg] rounded-[13px] border border-white/80 bg-white p-3 shadow-[0_20px_42px_rgba(77,54,28,0.16)]">
-            <span className="text-[8px] font-medium uppercase tracking-[0.08em] text-faint">
+          <div className="absolute bottom-0 left-4 w-[150px] rotate-[2.5deg] rounded-[13px] border border-white/80 bg-raised p-3 shadow-[0_20px_42px_rgba(77,54,28,0.16)]">
+            <span className="text-[8px] font-medium tracking-[0.08em] text-faint">
               Selection
             </span>
             <p className="mt-0.5 font-display text-[18px] font-semibold leading-none tabular-nums tracking-[-0.02em] text-ink">

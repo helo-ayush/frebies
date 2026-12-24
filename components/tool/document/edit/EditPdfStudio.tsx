@@ -643,7 +643,7 @@ function LeaveDialog({
             type="button"
             data-slot="file-close"
             onClick={() => to && onLeave(to)}
-            className="h-[46px] border border-line-strong text-[14px] font-medium uppercase hover:border-danger hover:bg-danger-soft hover:text-danger"
+            className="h-[46px] border border-line-strong text-[14px] font-medium hover:border-danger hover:bg-danger-soft hover:text-danger"
           >
             Leave
           </button>

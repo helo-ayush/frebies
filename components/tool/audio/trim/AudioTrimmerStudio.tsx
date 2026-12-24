@@ -344,7 +344,7 @@ export function AudioTrimmerStudio() {
                   aria-label="Discard the trimmed file"
                   title="Discard"
                   data-slot="file-remove"
-                  className="grid w-12 shrink-0 place-items-center border-l border-line text-muted transition-colors hover:bg-ink hover:text-white"
+                  className="grid w-12 shrink-0 place-items-center border-l border-line text-muted transition-colors hover:bg-hover hover:text-ink"
                 >
                   <X size={16} aria-hidden />
                 </button>
@@ -384,7 +384,7 @@ export function AudioTrimmerStudio() {
                 }}
               />
               <div className="min-w-0 border-l border-line px-3 py-3 sm:px-5 sm:py-4">
-                <p className="truncate text-[13px] uppercase text-muted">
+                <p className="truncate text-[13px] text-muted">
                   Length
                   {item.duration ? (
                     <span className="text-faint max-sm:hidden"> of {formatTime(item.duration, true)}</span>
@@ -581,7 +581,7 @@ function TimeField({
 
   return (
     <label className="block min-w-0 border-l border-line px-3 py-3 first:border-l-0 sm:px-5 sm:py-4">
-      <span className="block text-[13px] uppercase text-muted">{label}</span>
+      <span className="block text-[13px] text-muted">{label}</span>
       <input
         type="text"
         inputMode="decimal"

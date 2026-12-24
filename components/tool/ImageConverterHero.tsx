@@ -87,7 +87,7 @@ export function ImageConverterHero({
         <div aria-hidden className="relative hidden min-h-[255px] xl:block">
           <div className="absolute right-5 top-2 h-[230px] w-[230px] rounded-full border border-white/30" />
 
-          <div className="absolute left-0 top-1 w-[220px] -rotate-[4deg] rounded-[17px] border border-white/80 bg-white p-3.5 shadow-[0_22px_45px_rgba(77,54,28,0.14)]">
+          <div className="absolute left-0 top-1 w-[220px] -rotate-[4deg] rounded-[17px] border border-white/80 bg-raised p-3.5 shadow-[0_22px_45px_rgba(77,54,28,0.14)]">
             <div className="flex items-center justify-between gap-2">
               <span className="truncate text-[10px] font-semibold text-ink">iphone-shot.heic</span>
               <span className="rounded-full border border-line px-2 py-0.5 text-[8px] text-faint">HEIC</span>
@@ -102,10 +102,10 @@ export function ImageConverterHero({
             </div>
           </div>
 
-          <div className="absolute bottom-0 right-2 w-[210px] rotate-[3deg] rounded-[17px] border border-white/80 bg-white p-3.5 shadow-[0_24px_48px_rgba(77,54,28,0.17)]">
+          <div className="absolute bottom-0 right-2 w-[210px] rotate-[3deg] rounded-[17px] border border-white/80 bg-raised p-3.5 shadow-[0_24px_48px_rgba(77,54,28,0.17)]">
             <div className="flex items-center justify-between gap-2">
               <span className="truncate text-[10px] font-semibold text-ink">iphone-shot.webp</span>
-              <span className="rounded-full bg-ink px-2 py-0.5 text-[8px] text-white">WebP 90%</span>
+              <span className="rounded-full bg-ink px-2 py-0.5 text-[8px] text-on-ink">WebP 90%</span>
             </div>
             <div className="relative mt-2.5 h-[74px] overflow-hidden rounded-[9px] bg-[linear-gradient(160deg,#d9e6df_0%,#efd8b7_55%,#b87958_56%,#694a3d_100%)]">
               <span className="absolute -right-4 -top-6 h-16 w-16 rounded-full bg-[#f8d9a8]/90" />
@@ -117,7 +117,7 @@ export function ImageConverterHero({
             </div>
           </div>
 
-          <div className="absolute left-[34px] top-[150px] grid h-9 w-9 place-items-center rounded-full border border-white/75 bg-white text-ink shadow-sm">
+          <div className="absolute left-[34px] top-[150px] grid h-9 w-9 place-items-center rounded-full border border-white/75 bg-raised text-ink shadow-sm">
             <ArrowRightGlyph size={15} />
           </div>
         </div>

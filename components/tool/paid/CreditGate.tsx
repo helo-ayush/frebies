@@ -158,7 +158,7 @@ export function CreditGate({
         <span className="grid w-14 place-items-center border-r border-line text-accent-deep">
           <LockGlyph size={19} />
         </span>
-        <span className="fb-num flex flex-1 items-center px-4 text-[13px] uppercase text-muted">This run // {costText}</span>
+        <span className="fb-num flex flex-1 items-center px-4 text-[13px] text-muted">This run // {costText}</span>
         <button
           type="button"
           onClick={() => ref.current?.close()}

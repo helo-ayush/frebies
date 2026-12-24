@@ -80,7 +80,7 @@ export function TextToSpeechHero({ tool, category }: { tool: Tool; category: Cat
         </div>
 
         <div aria-hidden className="relative hidden min-h-[310px] xl:block">
-          <div className="absolute left-0 top-0 w-[246px] -rotate-[3deg] rounded-[16px] border border-white/80 bg-white p-4 shadow-[0_24px_48px_rgba(77,54,28,0.14)]">
+          <div className="absolute left-0 top-0 w-[246px] -rotate-[3deg] rounded-[16px] border border-white/80 bg-raised p-4 shadow-[0_24px_48px_rgba(77,54,28,0.14)]">
             <div className="flex items-center justify-between">
               <span className="text-[9.5px] font-semibold text-ink">Script</span>
               <span className="rounded-full border border-line px-1.5 py-0.5 text-[7.5px] text-faint">
@@ -100,13 +100,13 @@ export function TextToSpeechHero({ tool, category }: { tool: Tool; category: Cat
             </div>
           </div>
 
-          <div className="absolute right-0 bottom-0 w-[218px] rotate-[2.5deg] rounded-[16px] border border-white/80 bg-white p-3.5 shadow-[0_26px_52px_rgba(77,54,28,0.16)]">
+          <div className="absolute right-0 bottom-0 w-[218px] rotate-[2.5deg] rounded-[16px] border border-white/80 bg-raised p-3.5 shadow-[0_26px_52px_rgba(77,54,28,0.16)]">
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-[9.5px] font-semibold text-ink">Aria</p>
                 <p className="mt-0.5 text-[8px] text-faint">Warm · narration</p>
               </div>
-              <span className="grid h-8 w-8 place-items-center rounded-full bg-ink text-white">
+              <span className="grid h-8 w-8 place-items-center rounded-full bg-ink text-on-ink">
                 <Play size={11} fill="currentColor" className="ml-0.5" />
               </span>
             </div>
@@ -121,10 +121,10 @@ export function TextToSpeechHero({ tool, category }: { tool: Tool; category: Cat
             </div>
           </div>
 
-          <span className="absolute left-[46px] top-[176px] grid h-9 w-9 place-items-center rounded-full border border-white/80 bg-white text-ink shadow-sm">
+          <span className="absolute left-[46px] top-[176px] grid h-9 w-9 place-items-center rounded-full border border-white/80 bg-raised text-ink shadow-sm">
             <ArrowRightGlyph size={15} />
           </span>
-          <span className="absolute right-[8px] top-[28px] inline-flex rotate-3 items-center gap-1.5 rounded-full border border-white/80 bg-white px-2.5 py-1 text-[8.5px] font-medium text-[#6e6458] shadow-sm">
+          <span className="absolute right-[8px] top-[28px] inline-flex rotate-3 items-center gap-1.5 rounded-full border border-white/80 bg-raised px-2.5 py-1 text-[8.5px] font-medium text-[#6e6458] shadow-sm">
             <Sparkles size={9} className="text-accent" />
             {creditLabel(tool, true)}
           </span>

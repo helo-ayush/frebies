@@ -63,7 +63,7 @@ export function Lightbox({
     >
       {open ? (
         <>
-          <div className="fb-result shrink-0 bg-ink text-white">
+          <div className="fb-result shrink-0 bg-ink text-on-ink">
             <div className="flex min-h-[60px] flex-wrap items-stretch">
               <div className="flex min-w-[120px] flex-1 flex-col justify-center px-5 py-2.5">
                 <p className="truncate text-[15px] font-semibold">{title}</p>
@@ -75,7 +75,7 @@ export function Lightbox({
                 onClick={() => ref.current?.close()}
                 aria-label="Close viewer"
                 data-slot="viewer-close"
-                className="grid w-[60px] place-items-center border-l border-white/15 transition-colors hover:bg-white hover:text-ink"
+                className="grid w-[60px] place-items-center border-l border-white/15 transition-colors hover:bg-raised hover:text-ink"
               >
                 <X size={19} aria-hidden />
               </button>

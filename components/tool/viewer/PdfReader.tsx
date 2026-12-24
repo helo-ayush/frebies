@@ -193,7 +193,7 @@ export function PdfReader({
     };
   }, [full]);
 
-  const key = "grid h-9 w-9 place-items-center border-l border-line-strong transition-colors first:border-l-0 hover:bg-ink hover:text-white disabled:pointer-events-none disabled:opacity-35";
+  const key = "grid h-9 w-9 place-items-center border-l border-line-strong transition-colors first:border-l-0 hover:bg-hover hover:text-ink disabled:pointer-events-none disabled:opacity-35";
 
   return (
     <div
@@ -203,14 +203,14 @@ export function PdfReader({
       aria-label={full ? "PDF reader" : undefined}
     >
       {full ? (
-        <div className="flex min-h-[60px] shrink-0 items-stretch bg-ink text-white">
+        <div className="flex min-h-[60px] shrink-0 items-stretch bg-ink text-on-ink">
           <p className="flex min-w-0 flex-1 items-center truncate px-5 text-[15px] font-semibold">{title ?? "PDF"}</p>
           <button
             type="button"
             onClick={() => setFull(false)}
             aria-label="Close full window"
             data-slot="viewer-close"
-            className="grid w-[60px] place-items-center border-l border-white/15 transition-colors hover:bg-white hover:text-ink"
+            className="grid w-[60px] place-items-center border-l border-white/15 transition-colors hover:bg-raised hover:text-ink"
           >
             <X size={19} aria-hidden />
           </button>
@@ -314,8 +314,8 @@ export function PdfReader({
               aria-pressed={fit === option}
               onClick={() => setFit(option)}
               title={option === "width" ? "Fit the width" : "Fit the whole page"}
-              className={`h-9 border-l border-line-strong px-3 text-[12.5px] font-medium uppercase transition-colors first:border-l-0 ${
-                fit === option ? "bg-ink text-white" : "hover:bg-hover"
+              className={`h-9 border-l border-line-strong px-3 text-[12.5px] font-medium transition-colors first:border-l-0 ${
+                fit === option ? "bg-ink text-on-ink" : "hover:bg-hover"
               }`}
             >
               {option}
@@ -412,7 +412,7 @@ function ReaderPage({
     <div
       ref={holder}
       data-page={number}
-      className="relative shrink-0 bg-white shadow-[0_0_0_1px_rgba(24,24,27,0.2),8px_8px_0_rgba(24,24,27,0.08)]"
+      className="relative shrink-0 bg-raised shadow-[0_0_0_1px_rgba(24,24,27,0.2),8px_8px_0_rgba(24,24,27,0.08)]"
       style={{ width, height }}
     >
       <canvas ref={canvas} role="img" aria-label={`Page ${number}`} className="block h-full w-full" />

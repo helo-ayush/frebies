@@ -77,7 +77,7 @@ export function RemoverControls({
           {REMOVER_BACKGROUNDS.map((entry) => {
             const selected = settings.background === entry.value;
             const cell = `relative flex h-11 items-center gap-2.5 px-3 text-left text-[13.5px] font-medium transition-colors ${
-              selected ? "bg-ink text-white" : "bg-white hover:bg-hover"
+              selected ? "bg-ink text-on-ink" : "bg-raised hover:bg-hover"
             }`;
             const mark = selected ? <span aria-hidden className="absolute inset-x-0 bottom-0 h-[3px] bg-accent" /> : null;
             if (entry.value === "color") {
@@ -114,7 +114,7 @@ export function RemoverControls({
                       ? "fb-checker !bg-[length:9px_9px]"
                       : entry.value === "black"
                         ? "bg-black"
-                        : "bg-white"
+                        : "bg-raised"
                   }`}
                 />
                 {entry.label}

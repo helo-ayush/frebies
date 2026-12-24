@@ -1,10 +1,9 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
-import { IsoBlock } from "@/components/site/blocks";
-import { seamColor } from "@/components/ui/Seam";
-import { tools } from "@/lib/registry/tools";
+import type { DragEvent, KeyboardEvent, ReactNode } from "react";
+import { Plus } from "lucide-react";
+import { ToolGlyph } from "@/components/icons/NavGlyph";
 
 export type DropzoneProps = {
   title: string;
@@ -28,8 +27,8 @@ export type DropzoneProps = {
 };
 
 /**
- * The empty state of every studio: this tool's own block, lid up, waiting for a
- * file. The whole surface is a click and drop target, with one big button.
+ * The empty state of every studio: one card with the tool's icon, a line, and one
+ * button. The whole surface is a click and drop target.
  */
 export function Dropzone({
   title,
@@ -48,8 +47,6 @@ export function Dropzone({
   children,
 }: DropzoneProps) {
   const pathname = usePathname();
-  const tool = tools.find((item) => item.path === pathname);
-  const [hover, setHover] = useState(false);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.target !== event.currentTarget) return;
@@ -68,36 +65,23 @@ export function Dropzone({
       data-dragging={dragging || undefined}
       onClick={onChoose}
       onKeyDown={onKeyDown}
-      onPointerEnter={() => setHover(true)}
-      onPointerLeave={() => setHover(false)}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
-      className={`group relative flex ${minHeightClass} flex-1 cursor-pointer flex-col overflow-hidden text-center outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${className}`}
+      className={`group m-3 flex ${minHeightClass} flex-1 sm:m-5 cursor-pointer flex-col rounded-2xl border-2 border-dashed text-center outline-none transition-colors focus-visible:border-ink ${
+        dragging ? "border-accent bg-accent-soft" : "border-line-strong bg-panel hover:border-faint/60"
+      } ${className}`}
     >
-      {/* Frame: corner marks, plus a coral outline while a file is held over it */}
-      <span
-        aria-hidden
-        className={`pointer-events-none absolute inset-3 transition-colors duration-200 sm:inset-4 ${
-          dragging ? "border-2 border-accent bg-accent/[0.06]" : "border border-dashed border-line-strong group-hover:border-ink"
-        }`}
-      />
-      <span aria-hidden className="fb-grid-bg pointer-events-none absolute inset-x-4 bottom-4 hidden h-[84px] opacity-60 [background-size:28px_28px] [mask-image:linear-gradient(0deg,black,transparent)] sm:block" />
+      <div className="flex flex-1 flex-col items-center justify-center px-6 py-8">
+        <span className="grid h-14 w-14 place-items-center rounded-2xl bg-hover text-ink">
+          <ToolGlyph path={pathname} size={26} />
+        </span>
 
-      <div className="relative flex flex-1 flex-col items-center justify-center px-6 py-8">
-        <IsoBlock
-          path={pathname}
-          seam={tool ? seamColor(tool) : undefined}
-          open={dragging || hover}
-          sheet
-          className="h-[clamp(120px,27vh,236px)] w-auto"
-        />
-
-        <p className="fb-wide mt-[clamp(10px,2.4vh,26px)] max-w-[640px] text-[clamp(22px,2.3vw,36px)] [text-wrap:balance]">
-          {dragging ? "Let go" : title}
+        <p className="mt-5 max-w-[560px] text-[20px] font-semibold tracking-[-0.015em] [text-wrap:balance]">
+          {dragging ? "Drop to add" : title}
         </p>
         {description ? (
-          <p className="mt-3 max-w-[460px] text-[15px] leading-[1.5] text-muted">{description}</p>
+          <p className="mt-1.5 max-w-[440px] text-[14.5px] leading-[1.5] text-muted [text-wrap:balance]">{description}</p>
         ) : null}
 
         <button
@@ -106,16 +90,14 @@ export function Dropzone({
             event.stopPropagation();
             onChoose();
           }}
-          className="fb-run mt-[clamp(14px,2.6vh,28px)] !w-auto min-w-[258px]"
+          className="fb-run mt-6 !w-auto min-w-[200px]"
         >
           <span className="fb-run-icon">
-            <svg aria-hidden width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.7">
-              <path d="M9 1v16M1 9h16" />
-            </svg>
+            <Plus aria-hidden />
           </span>
           <span className="fb-run-label">{buttonLabel}</span>
         </button>
-        <p className="mt-3 text-[13.5px] text-faint [@media(hover:none)]:hidden">or drop it anywhere, or paste it</p>
+        <p className="mt-3 text-[13px] text-faint [@media(hover:none)]:hidden">or drop it here, or paste it</p>
 
         {children ? (
           <div className="mt-4" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
@@ -126,7 +108,7 @@ export function Dropzone({
       </div>
 
       {limits || note ? (
-        <div className="relative flex flex-wrap items-center justify-center gap-x-6 gap-y-1 px-8 pb-7 text-[12.5px] uppercase text-muted sm:justify-between sm:pb-8">
+        <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1 px-6 pb-5 text-[13px] text-faint">
           {limits ? <span>{limits}</span> : null}
           {note ? <span className="max-sm:hidden">{note}</span> : null}
         </div>
@@ -138,7 +120,7 @@ export function Dropzone({
 /** Capability chip under a dropzone. */
 export function DropChip({ icon, children }: { icon?: ReactNode; children: ReactNode }) {
   return (
-    <span className="inline-flex h-8 items-center gap-2 border border-line-strong bg-panel px-3 text-[12.5px] uppercase text-muted">
+    <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-hover px-3 text-[12.5px] text-muted">
       {icon}
       {children}
     </span>

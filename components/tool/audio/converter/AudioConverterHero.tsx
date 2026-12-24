@@ -71,7 +71,7 @@ export function AudioConverterHero({ tool, category }: { tool: Tool; category: C
         </div>
 
         <div aria-hidden className="relative hidden min-h-[310px] xl:block">
-          <div className="absolute left-0 top-2 w-[218px] -rotate-[3deg] rounded-[16px] border border-white/80 bg-white p-3.5 shadow-[0_24px_48px_rgba(77,54,28,0.14)]">
+          <div className="absolute left-0 top-2 w-[218px] -rotate-[3deg] rounded-[16px] border border-white/80 bg-raised p-3.5 shadow-[0_24px_48px_rgba(77,54,28,0.14)]">
             <div className="flex items-center justify-between">
               <span className="truncate text-[9.5px] font-semibold text-ink">podcast-intro.mp3</span>
               <span className="rounded-full border border-line px-1.5 py-0.5 text-[7.5px] text-faint">
@@ -79,7 +79,7 @@ export function AudioConverterHero({ tool, category }: { tool: Tool; category: C
               </span>
             </div>
             <div className="mt-3 flex items-center gap-2">
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-ink text-white">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-ink text-on-ink">
                 <Play size={11} fill="currentColor" className="ml-0.5" aria-hidden />
               </span>
               <MiniWaveform bars={32} height={34} progress={0.4} />
@@ -90,13 +90,13 @@ export function AudioConverterHero({ tool, category }: { tool: Tool; category: C
             </div>
           </div>
 
-          <div className="absolute bottom-0 right-0 w-[218px] rotate-[2.5deg] rounded-[16px] border border-white/80 bg-white p-3.5 shadow-[0_26px_52px_rgba(77,54,28,0.17)]">
+          <div className="absolute bottom-0 right-0 w-[218px] rotate-[2.5deg] rounded-[16px] border border-white/80 bg-raised p-3.5 shadow-[0_26px_52px_rgba(77,54,28,0.17)]">
             <div className="flex items-center justify-between">
               <span className="truncate text-[9.5px] font-semibold text-ink">podcast-intro.wav</span>
-              <span className="rounded-full bg-ink px-1.5 py-0.5 text-[7.5px] text-white">WAV</span>
+              <span className="rounded-full bg-ink px-1.5 py-0.5 text-[7.5px] text-on-ink">WAV</span>
             </div>
             <div className="mt-3 flex items-center gap-2">
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-line bg-white text-ink">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-line bg-raised text-ink">
                 <Play size={11} fill="currentColor" className="ml-0.5" aria-hidden />
               </span>
               <MiniWaveform bars={32} height={34} progress={0.68} tone="coral" />
@@ -107,10 +107,10 @@ export function AudioConverterHero({ tool, category }: { tool: Tool; category: C
             </div>
           </div>
 
-          <span className="absolute left-[196px] top-[132px] grid h-9 w-9 place-items-center rounded-full border border-white/80 bg-white text-ink shadow-sm">
+          <span className="absolute left-[196px] top-[132px] grid h-9 w-9 place-items-center rounded-full border border-white/80 bg-raised text-ink shadow-sm">
             <ArrowRightGlyph size={15} />
           </span>
-          <span className="absolute left-[42px] top-[154px] inline-flex -rotate-2 items-center gap-1.5 rounded-full border border-white/80 bg-white px-2.5 py-1 text-[8.5px] font-medium text-[#6e6458] shadow-sm">
+          <span className="absolute left-[42px] top-[154px] inline-flex -rotate-2 items-center gap-1.5 rounded-full border border-white/80 bg-raised px-2.5 py-1 text-[8.5px] font-medium text-[#6e6458] shadow-sm">
             <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden />
             No upload
           </span>

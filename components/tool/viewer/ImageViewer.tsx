@@ -392,7 +392,7 @@ export function ImageViewer({
 
   const clip = w > 0 ? clamp((splitX - left) / w, 0, 1) * 100 : 50;
   const percent = Math.round(scale * 100);
-  const backing = checker ? "fb-checker" : "bg-white";
+  const backing = checker ? "fb-checker" : "bg-raised";
 
   return (
     <div
@@ -414,7 +414,7 @@ export function ImageViewer({
             onClick={() => setFull(false)}
             aria-label="Close full window"
             data-slot="viewer-close"
-            className="grid h-10 w-10 place-items-center bg-ink text-white transition-colors hover:bg-accent-deep"
+            className="grid h-10 w-10 place-items-center bg-ink text-on-ink transition-colors hover:bg-accent-deep"
           >
             <X size={17} aria-hidden />
           </button>
@@ -541,11 +541,11 @@ export function ImageViewer({
           {busy ? (
             <span
               role="status"
-              className={`absolute right-3 z-[3] inline-flex h-7 items-center gap-2 bg-accent-deep px-2.5 text-[12px] font-semibold uppercase text-white ${
+              className={`absolute right-3 z-[3] inline-flex h-7 items-center gap-2 bg-accent-deep px-2.5 text-[12px] font-semibold text-white ${
                 after && shownMode === "compare" ? "top-12" : "top-3"
               }`}
             >
-              <span aria-hidden className="fb-blink h-2 w-2 bg-white" />
+              <span aria-hidden className="fb-blink h-2 w-2 bg-raised" />
               {busyLabel ?? "Working"}
             </span>
           ) : null}
@@ -583,8 +583,8 @@ export function ImageViewer({
               type="button"
               onClick={() => setView(FIT)}
               aria-pressed={!zoomed}
-              className={`h-9 border-l border-line-strong px-3 text-[12.5px] font-medium uppercase transition-colors ${
-                zoomed ? "hover:bg-hover" : "bg-ink text-white"
+              className={`h-9 border-l border-line-strong px-3 text-[12.5px] font-medium transition-colors ${
+                zoomed ? "hover:bg-hover" : "bg-ink text-on-ink"
               }`}
             >
               Fit
@@ -643,7 +643,7 @@ function ZoomKey({
       aria-pressed={pressed}
       title={label}
       data-slot={slot}
-      className={`grid h-9 w-9 place-items-center border-l border-line-strong transition-colors first:border-l-0 hover:bg-ink hover:text-white ${
+      className={`grid h-9 w-9 place-items-center border-l border-line-strong transition-colors first:border-l-0 hover:bg-hover hover:text-ink ${
         pressed === false ? "text-faint" : ""
       } ${className}`}
     >
@@ -666,8 +666,8 @@ function Tag({
 }) {
   return (
     <span
-      className={`pointer-events-none absolute z-[3] inline-flex h-7 max-w-[46%] items-center gap-2 px-2.5 text-[12px] font-semibold uppercase ${
-        loud ? "bg-accent-deep text-white" : "bg-ink text-white"
+      className={`pointer-events-none absolute z-[3] inline-flex h-7 max-w-[46%] items-center gap-2 px-2.5 text-[12px] font-semibold ${
+        loud ? "bg-accent-deep text-on-ink" : "bg-ink text-on-ink"
       } ${className}`}
     >
       <span className="truncate">{source.label}</span>

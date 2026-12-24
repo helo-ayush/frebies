@@ -209,7 +209,7 @@ export function DubLanguageGroupRow({
           const expanded = open === job.id && isDone;
           const language = getDubLanguageLabel(job.targetLanguage);
           return (
-            <li key={job.id} className="border-b border-line bg-white last:border-b-0">
+            <li key={job.id} className="border-b border-line bg-raised last:border-b-0">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
                 <button
                   type="button"

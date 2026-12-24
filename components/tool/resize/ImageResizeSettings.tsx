@@ -78,7 +78,7 @@ const QUALITY_PRESETS = [
 
 const BG_PRESETS: { id: Background; label: string; swatch: string }[] = [
   { id: "transparent", label: "None", swatch: "fb-checker !bg-[length:9px_9px]" },
-  { id: "white", label: "White", swatch: "bg-white" },
+  { id: "white", label: "White", swatch: "bg-raised" },
   { id: "black", label: "Black", swatch: "bg-black" },
   { id: "custom", label: "Custom", swatch: "bg-[conic-gradient(#f2552c,#f5c542,#3aa76d,#3a7bd5,#8a4fd3,#f2552c)]" },
 ];
@@ -275,7 +275,7 @@ export function ImageResizeSettings({
                   type="button"
                   onClick={() => setShowAllPresets(!showAllPresets)}
                   aria-expanded={showAllPresets}
-                  className="text-[13px] font-medium uppercase text-muted transition-colors hover:text-accent-deep"
+                  className="text-[13px] font-medium text-muted transition-colors hover:text-accent-deep"
                 >
                   {showAllPresets ? "Show fewer" : "Show all"}
                 </button>
@@ -338,7 +338,7 @@ export function ImageResizeSettings({
                         onChange={(event) => onPatch({ customBackground: event.target.value })}
                         placeholder="#ffffff"
                         aria-label="Custom padding color as hex"
-                        className="h-11 min-w-0 flex-1 px-3 text-[15px] uppercase"
+                        className="h-11 min-w-0 flex-1 px-3 text-[15px]"
                       />
                     </div>
                   )}
@@ -523,7 +523,7 @@ function TurnKey({
       aria-label={label}
       title={label}
       className={`relative flex h-[60px] flex-col items-center justify-center gap-1.5 text-[12.5px] font-medium transition-colors ${
-        pressed ? "bg-ink text-white" : "bg-white hover:bg-hover"
+        pressed ? "bg-ink text-on-ink" : "bg-raised hover:bg-hover"
       }`}
     >
       {children}

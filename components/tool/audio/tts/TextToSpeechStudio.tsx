@@ -854,7 +854,7 @@ export function TextToSpeechStudio() {
           <button
             type="button"
             onClick={() => openSettings("voice")}
-            className="flex min-h-[64px] shrink-0 items-center gap-3 border-t border-line bg-panel px-4 py-3 text-left transition-colors hover:bg-ink hover:text-white lg:hidden"
+            className="flex min-h-[64px] shrink-0 items-center gap-3 border-t border-line bg-panel px-4 py-3 text-left transition-colors hover:bg-hover hover:text-ink lg:hidden"
           >
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[15px] font-semibold">
@@ -865,7 +865,7 @@ export function TextToSpeechStudio() {
                 {langLabel} · {styleLabel} · {settings.speed.toFixed(2)}× · {settings.format.toUpperCase()}
               </span>
             </span>
-            <span className="shrink-0 text-[12.5px] font-medium uppercase">Change</span>
+            <span className="shrink-0 text-[12.5px] font-medium">Change</span>
             <ChevronRight size={16} className="shrink-0" aria-hidden />
           </button>
         </StudioStage>

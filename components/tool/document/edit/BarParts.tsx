@@ -105,7 +105,7 @@ export function Drop({
 }
 
 export const Head = ({ children }: { children: ReactNode }) => (
-  <p className="border-t border-line px-3 pb-1.5 pt-3 text-[11.5px] uppercase tracking-[0.02em] text-muted first:border-t-0">
+  <p className="border-t border-line px-3 pb-1.5 pt-3 text-[11.5px] tracking-[0.02em] text-muted first:border-t-0">
     {children}
   </p>
 );

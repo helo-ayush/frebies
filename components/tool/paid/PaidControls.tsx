@@ -18,7 +18,7 @@ export function PaidSection({
   return (
     <section>
       <div className="mb-2.5 flex items-baseline justify-between gap-3">
-        <h3 className="text-[13px] font-semibold uppercase">{title}</h3>
+        <h3 className="text-[13px] font-semibold">{title}</h3>
         {hint ? <span className="fb-num text-[13px] text-faint">{hint}</span> : null}
       </div>
       {children}

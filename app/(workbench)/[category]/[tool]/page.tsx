@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { JsonLd } from "@/components/seo/JsonLd";
-import { SeoContent } from "@/components/tool/SeoContent";
 import { ImageConvertStudio } from "@/components/tool/ImageConvertStudio";
 import { CompressorStudio } from "@/components/tool/compress/CompressorStudio";
 import { ResizeCropStudio } from "@/components/tool/resize/ResizeCropStudio";
@@ -52,9 +51,8 @@ export default async function ToolPage({ params }: ToolParams) {
   return (
     <>
       <JsonLd data={toolJsonLd(tool, category)} />
-      <ToolHeader tool={tool} category={category} />
+      <ToolHeader tool={tool} />
       {studio ?? <ToolWorkspace tool={tool} />}
-      <SeoContent tool={tool} category={category} />
     </>
   );
 }

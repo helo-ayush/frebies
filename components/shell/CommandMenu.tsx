@@ -2,9 +2,8 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ToolGlyph, SearchGlyph, CloseGlyph } from "@/components/icons/NavGlyph";
-import { Arrow } from "@/components/site/kit";
-import { Seam, seamLabel } from "@/components/ui/Seam";
+import { CloseGlyph, SearchGlyph, ToolGlyph, ToolsGlyph } from "@/components/icons/NavGlyph";
+import { seamLabel } from "@/components/ui/Seam";
 import { categories, tools, type Tool } from "@/lib/registry/tools";
 import { searchTools } from "@/lib/search/tools";
 
@@ -69,12 +68,10 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
         if (event.target === dialogRef.current) onClose();
       }}
       aria-label="Search tools"
-      className="command-overlay mx-auto mb-auto mt-[min(12vh,110px)] w-[min(680px,calc(100vw-24px))] overflow-hidden border-0 bg-panel p-0 text-ink shadow-pop"
+      className="command-overlay mx-auto mb-auto mt-[min(12vh,110px)] w-[min(600px,calc(100vw-24px))] overflow-hidden rounded-2xl border-0 bg-raised p-0 text-ink shadow-pop"
     >
-      <div className="flex h-16 items-stretch border-b border-line">
-        <span className="grid w-16 shrink-0 place-items-center bg-accent-deep text-white">
-          <SearchGlyph size={20} />
-        </span>
+      <div className="flex h-[54px] items-center border-b border-line pl-4 pr-2">
+        <SearchGlyph size={19} className="shrink-0 text-faint" />
         <input
           ref={inputRef}
           value={query}
@@ -96,21 +93,21 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
           aria-controls={listId}
           aria-activedescendant={rows.length > 0 ? `${listId}-${active}` : undefined}
           aria-label="Search tools or pages"
-          placeholder="What needs doing?"
-          className="h-full w-full bg-transparent px-5 text-[18px] font-medium outline-none placeholder:text-[#85848a] focus-visible:outline-none"
+          placeholder="Search for a tool or a job"
+          className="h-full w-full bg-transparent px-3 text-[16px] outline-none placeholder:text-faint focus-visible:outline-none"
         />
         <button
           type="button"
           onClick={onClose}
           aria-label="Close search"
           data-slot="dialog-close"
-          className="grid w-14 shrink-0 place-items-center text-muted transition-colors hover:bg-hover hover:text-ink"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-faint transition-colors hover:bg-hover hover:text-ink"
         >
-          <CloseGlyph size={18} />
+          <CloseGlyph size={17} />
         </button>
       </div>
 
-      <div ref={listRef} id={listId} role="listbox" aria-label="Results" className="studio-rail max-h-[min(58vh,520px)] overflow-y-auto">
+      <div ref={listRef} id={listId} role="listbox" aria-label="Results" className="studio-rail max-h-[min(58vh,460px)] overflow-y-auto p-1.5">
         {rows.map((row, index) => {
           const on = index === active;
           const key = row.kind === "tool" ? row.tool.path : `page-${row.path}`;
@@ -124,29 +121,21 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
               aria-selected={on}
               onPointerMove={() => setActive(index)}
               onClick={() => go(row)}
-              className={`command-option flex w-full items-center gap-4 border-b border-line px-5 py-3 text-left last:border-b-0 ${
-                on ? "bg-ink text-white" : ""
-              }`}
+              className={`command-option flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left ${on ? "bg-active" : ""}`}
             >
               {row.kind === "tool" ? (
                 <>
-                  <ToolGlyph path={row.tool.path} size={20} className="shrink-0" />
+                  <ToolGlyph path={row.tool.path} size={19} className="shrink-0 text-muted" />
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[15px] font-semibold">{row.tool.name}</span>
-                    <span className={`block truncate text-[13px] ${on ? "text-white/60" : "text-muted"}`}>{row.tool.tagline}</span>
+                    <span className="block text-[14px] font-medium">{row.tool.name}</span>
+                    <span className="block truncate text-[13px] text-muted">{row.tool.tagline}</span>
                   </span>
-                  <span className={`flex items-center gap-2 text-[12.5px] uppercase ${on ? "text-white/70" : "text-muted"}`}>
-                    <Seam tool={row.tool} className={on && row.tool.tier === "credits" ? "!bg-white/70" : ""} />
-                    {seamLabel(row.tool)}
-                  </span>
+                  <span className="shrink-0 text-[12.5px] text-faint">{seamLabel(row.tool)}</span>
                 </>
               ) : (
                 <>
-                  <span aria-hidden className="grid w-5 place-items-center">
-                    <span className={`h-2 w-2 ${on ? "bg-accent" : "bg-line-strong"}`} />
-                  </span>
-                  <span className="flex-1 text-[15px] font-semibold">{row.label}</span>
-                  <Arrow />
+                  <ToolsGlyph size={18} className="shrink-0 text-muted" />
+                  <span className="flex-1 text-[14px] font-medium">{row.label}</span>
                 </>
               )}
             </button>
@@ -155,15 +144,10 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
 
         {rows.length === 0 ? (
           <div className="px-5 py-12 text-center">
-            <p className="fb-wide text-[20px]">No tool for that yet</p>
-            <p className="mt-2 text-[14px] text-muted">Try a format, a file type or the job itself.</p>
+            <p className="text-[15px] font-medium">No tool for that yet</p>
+            <p className="mt-1 text-[14px] text-muted">Try a format, a file type or the job itself.</p>
           </div>
         ) : null}
-      </div>
-
-      <div className="flex items-center justify-between border-t border-line px-5 py-3 text-[12.5px] uppercase text-faint max-sm:hidden">
-        <span>Arrows to move, Enter to open</span>
-        <span>Esc to close</span>
       </div>
     </dialog>
   );

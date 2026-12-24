@@ -222,7 +222,7 @@ export function UpscalerControls({
                     <button
                       type="button"
                       onClick={() => onPatch({ factor: 2 })}
-                      className="border border-danger bg-canvas px-2.5 py-1 text-[12px] font-semibold text-ink transition-colors hover:bg-ink hover:text-white"
+                      className="border border-danger bg-canvas px-2.5 py-1 text-[12px] font-semibold text-ink transition-colors hover:bg-hover hover:text-ink"
                     >
                       Switch to 2×
                     </button>
@@ -231,7 +231,7 @@ export function UpscalerControls({
                     <button
                       type="button"
                       onClick={() => onPatch({ targetPreset: "4k" })}
-                      className="border border-danger bg-canvas px-2.5 py-1 text-[12px] font-semibold text-ink transition-colors hover:bg-ink hover:text-white"
+                      className="border border-danger bg-canvas px-2.5 py-1 text-[12px] font-semibold text-ink transition-colors hover:bg-hover hover:text-ink"
                     >
                       Limit output to 4K
                     </button>

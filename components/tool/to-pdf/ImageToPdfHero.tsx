@@ -73,7 +73,7 @@ export function ImageToPdfHero({ tool, category }: { tool: Tool; category: Categ
         </div>
 
         <div aria-hidden className="relative hidden min-h-[340px] xl:block">
-          <div className="absolute left-0 top-1 w-[118px] -rotate-[5deg] rounded-[13px] border border-white/80 bg-white p-2.5 shadow-[0_20px_42px_rgba(77,54,28,0.16)]">
+          <div className="absolute left-0 top-1 w-[118px] -rotate-[5deg] rounded-[13px] border border-white/80 bg-raised p-2.5 shadow-[0_20px_42px_rgba(77,54,28,0.16)]">
             <div className="relative h-[92px] overflow-hidden rounded-[7px] bg-[linear-gradient(155deg,#d9e6df_0%,#efd8b7_55%,#b87958_56%,#694a3d_100%)]">
               <span className="absolute -right-4 -top-5 h-12 w-12 rounded-full bg-[#f8d9a8]/90" />
               <span className="absolute -bottom-4 -left-3 h-12 w-12 rounded-full bg-[#6b806f]" />
@@ -84,7 +84,7 @@ export function ImageToPdfHero({ tool, category }: { tool: Tool; category: Categ
             </div>
           </div>
 
-          <div className="absolute left-[38px] top-[156px] w-[126px] rotate-[3deg] rounded-[13px] border border-white/80 bg-white p-2.5 shadow-[0_20px_42px_rgba(77,54,28,0.16)]">
+          <div className="absolute left-[38px] top-[156px] w-[126px] rotate-[3deg] rounded-[13px] border border-white/80 bg-raised p-2.5 shadow-[0_20px_42px_rgba(77,54,28,0.16)]">
             <div className="relative h-[78px] overflow-hidden rounded-[7px] bg-[linear-gradient(155deg,#e8dccb_0%,#c9b28f_55%,#4f5b4a_56%,#3c4738_100%)]">
               <span className="absolute -right-3 -top-4 h-10 w-10 rounded-full bg-[#f7e7c8]/80" />
             </div>
@@ -94,22 +94,22 @@ export function ImageToPdfHero({ tool, category }: { tool: Tool; category: Categ
             </div>
           </div>
 
-          <span className="absolute left-[154px] top-[144px] grid h-8 w-8 place-items-center rounded-full border border-white/80 bg-white text-ink shadow-sm">
+          <span className="absolute left-[154px] top-[144px] grid h-8 w-8 place-items-center rounded-full border border-white/80 bg-raised text-ink shadow-sm">
             <ChevronRight size={14} aria-hidden />
           </span>
 
-          <div className="absolute right-0 top-0 w-[234px] rotate-[1.5deg] rounded-[16px] border border-white/80 bg-white p-3.5 shadow-[0_26px_50px_rgba(77,54,28,0.17)]">
+          <div className="absolute right-0 top-0 w-[234px] rotate-[1.5deg] rounded-[16px] border border-white/80 bg-raised p-3.5 shadow-[0_26px_50px_rgba(77,54,28,0.17)]">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="truncate text-[10.5px] font-semibold text-ink">images.pdf</p>
                 <p className="mt-0.5 text-[8.5px] text-faint">A4 · Portrait</p>
               </div>
-              <span className="rounded-full bg-ink px-2 py-0.5 text-[7.5px] font-semibold text-white">
+              <span className="rounded-full bg-ink px-2 py-0.5 text-[7.5px] font-semibold text-on-ink">
                 PDF
               </span>
             </div>
 
-            <div className="relative mt-3 aspect-[210/297] overflow-hidden rounded-[3px] border border-line bg-white p-2.5 shadow-[0_2px_8px_rgba(15,15,16,0.05)]">
+            <div className="relative mt-3 aspect-[210/297] overflow-hidden rounded-[3px] border border-line bg-raised p-2.5 shadow-[0_2px_8px_rgba(15,15,16,0.05)]">
               <div className="relative h-[58%] overflow-hidden rounded-[2px] bg-[linear-gradient(155deg,#d9e6df_0%,#efd8b7_55%,#b87958_56%,#694a3d_100%)]">
                 <span className="absolute -right-4 -top-5 h-12 w-12 rounded-full bg-[#f8d9a8]/90" />
               </div>
@@ -131,12 +131,12 @@ export function ImageToPdfHero({ tool, category }: { tool: Tool; category: Categ
             </div>
           </div>
 
-          <div className="absolute bottom-1 left-0 w-[142px] -rotate-[2deg] rounded-[12px] border border-white/80 bg-white px-3 py-2 shadow-[0_18px_38px_rgba(77,54,28,0.18)]">
-            <span className="text-[8px] font-medium uppercase tracking-[0.08em] text-faint">
+          <div className="absolute bottom-1 left-0 w-[142px] -rotate-[2deg] rounded-[12px] border border-white/80 bg-raised px-3 py-2 shadow-[0_18px_38px_rgba(77,54,28,0.18)]">
+            <span className="text-[8px] font-medium tracking-[0.08em] text-faint">
               Page order
             </span>
             <div className="mt-1 flex items-center gap-1 text-[8px]">
-              <span className="grid h-4 w-4 place-items-center rounded bg-ink font-semibold text-white">1</span>
+              <span className="grid h-4 w-4 place-items-center rounded bg-ink font-semibold text-on-ink">1</span>
               <span className="grid h-4 w-4 place-items-center rounded bg-ink/80 font-semibold text-white">2</span>
               <span className="grid h-4 w-4 place-items-center rounded bg-ink/60 font-semibold text-white">3</span>
               <span className="ml-1 text-[7px] text-faint">in order</span>

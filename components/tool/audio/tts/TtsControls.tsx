@@ -64,7 +64,7 @@ export function SettingsTabs({
       role="tablist"
       aria-label="Voice settings"
       onKeyDown={onKeyDown}
-      className="grid grid-cols-3 border border-line-strong bg-white"
+      className="grid grid-cols-3 border border-line-strong bg-raised"
     >
       {TAB_META.map((tab) => {
         const selected = value === tab.id;
@@ -78,8 +78,8 @@ export function SettingsTabs({
             aria-controls={`tts-panel-${tab.id}`}
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(tab.id)}
-            className={`relative h-11 border-l border-line-strong px-2 text-[13.5px] font-semibold uppercase transition-colors first:border-l-0 ${
-              selected ? "bg-ink text-white" : "hover:bg-hover"
+            className={`relative h-11 border-l border-line-strong px-2 text-[13.5px] font-semibold transition-colors first:border-l-0 ${
+              selected ? "bg-ink text-on-ink" : "hover:bg-hover"
             }`}
           >
             {tab.label}
@@ -334,7 +334,7 @@ export function VoicePanel({
                     aria-pressed={selected}
                     onClick={() => setCategory(tab.id)}
                     className={`-ml-px h-9 flex-1 border px-2 text-[12.5px] font-medium transition-colors first:ml-0 ${
-                      selected ? "relative z-[1] border-ink bg-ink text-white" : "border-line-strong bg-white hover:bg-hover"
+                      selected ? "relative z-[1] border-ink bg-ink text-on-ink" : "border-line-strong bg-raised hover:bg-hover"
                     }`}
                   >
                     {tab.label}
@@ -346,7 +346,7 @@ export function VoicePanel({
         )}
 
         <div
-          className="studio-main max-h-[clamp(236px,38vh,400px)] overflow-y-auto border border-line-strong bg-white"
+          className="studio-main max-h-[clamp(236px,38vh,400px)] overflow-y-auto border border-line-strong bg-raised"
           role="group"
           aria-label="Built-in voices"
         >
@@ -365,7 +365,7 @@ export function VoicePanel({
                 <div
                   key={entry.id}
                   className={`relative flex items-center border-b border-line pl-3 transition-colors last:border-b-0 ${
-                    selected ? "bg-ink text-white" : "hover:bg-hover"
+                    selected ? "bg-ink text-on-ink" : "hover:bg-hover"
                   }`}
                 >
                   <SampleButton
@@ -415,7 +415,7 @@ export function VoicePanel({
 
       <Field label="Your own voice" hint={savedClones.length ? `${savedClones.length} of 4 saved` : undefined}>
         {savedClones.length > 0 && (
-          <ul className="mb-2.5 border border-line-strong bg-white">
+          <ul className="mb-2.5 border border-line-strong bg-raised">
             {savedClones.map((entry) => {
               const selected = activeCloneId === entry.id;
               const cloneSampleKey = `clone:${entry.id}`;
@@ -425,7 +425,7 @@ export function VoicePanel({
                 <li
                   key={entry.id}
                   className={`flex items-center border-b border-line pl-3 pr-2 transition-colors last:border-b-0 ${
-                    selected ? "bg-ink text-white" : "hover:bg-hover"
+                    selected ? "bg-ink text-on-ink" : "hover:bg-hover"
                   }`}
                 >
                   {entry.audioBase64 ? (

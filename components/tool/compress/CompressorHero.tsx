@@ -79,7 +79,7 @@ export function CompressorHero({
         </div>
 
         <div aria-hidden className="relative hidden min-h-[292px] xl:block">
-          <div className="absolute inset-x-0 top-0 ml-auto w-[304px] rotate-[1.5deg] rounded-[18px] border border-white/80 bg-white p-4 shadow-[0_26px_50px_rgba(77,54,28,0.16)]">
+          <div className="absolute inset-x-0 top-0 ml-auto w-[304px] rotate-[1.5deg] rounded-[18px] border border-white/80 bg-raised p-4 shadow-[0_26px_50px_rgba(77,54,28,0.16)]">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="text-[10.5px] font-semibold text-ink">Size ladder</p>
@@ -107,8 +107,8 @@ export function CompressorHero({
             </div>
           </div>
 
-          <div className="absolute left-0 top-14 w-[132px] rotate-[-4deg] rounded-[13px] border border-white/80 bg-white px-3 py-2.5 shadow-[0_18px_38px_rgba(77,54,28,0.16)]">
-            <span className="flex items-center gap-1.5 text-[8.5px] font-medium uppercase tracking-[0.08em] text-faint">
+          <div className="absolute left-0 top-14 w-[132px] rotate-[-4deg] rounded-[13px] border border-white/80 bg-raised px-3 py-2.5 shadow-[0_18px_38px_rgba(77,54,28,0.16)]">
+            <span className="flex items-center gap-1.5 text-[8.5px] font-medium tracking-[0.08em] text-faint">
               <Target size={10} aria-hidden />
               Final size
             </span>
@@ -117,7 +117,7 @@ export function CompressorHero({
             </p>
           </div>
 
-          <div className="absolute bottom-0 left-6 flex rotate-[2.5deg] items-center gap-2 rounded-[12px] border border-white/80 bg-white px-3 py-2 shadow-[0_18px_38px_rgba(77,54,28,0.18)]">
+          <div className="absolute bottom-0 left-6 flex rotate-[2.5deg] items-center gap-2 rounded-[12px] border border-white/80 bg-raised px-3 py-2 shadow-[0_18px_38px_rgba(77,54,28,0.18)]">
             <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[#eef4ee] text-[#3d6b4a]">
               <Check size={11} strokeWidth={2.4} aria-hidden />
             </span>
