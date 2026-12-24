@@ -8,7 +8,7 @@ import {
   FileImage,
   FilePenLine,
   Images,
-  Sparkles,
+  Expand,
   Languages,
   LayoutGrid,
   MicVocal,
@@ -17,7 +17,7 @@ import {
   Scissors,
   Shrink,
   SquareSplitHorizontal,
-  WandSparkles,
+  MessageSquareText,
   type LucideIcon,
 } from "lucide-react";
 
@@ -26,14 +26,14 @@ const ICONS: Record<string, LucideIcon> = {
   "/image/compress": Shrink,
   "/image/resize": Crop,
   "/image/to-pdf": Images,
-  "/image/upscaler": Sparkles,
+  "/image/upscaler": Expand,
   "/image/remove-background": Eraser,
   "/document/edit-pdf": FilePenLine,
   "/document/merge-pdf": Combine,
   "/document/split-pdf": SquareSplitHorizontal,
   "/document/pdf-to-jpg": FileImage,
   "/document/ocr": ScanText,
-  "/document/ai-editor": WandSparkles,
+  "/document/ai-editor": MessageSquareText,
   "/audio/convert": FileAudio2,
   "/audio/trim": Scissors,
   "/audio/text-to-speech": AudioLines,
@@ -48,10 +48,10 @@ export function AppIcon({ path, size = 18, className = "" }: { path: string; siz
   return <Icon size={size} strokeWidth={1.9} className={className} aria-hidden />;
 }
 
-/** The icon on a small tile in its family's colour: images blue, documents coral, audio violet, video green. */
-export function AppIconTile({ path, className = "h-10 w-10 rounded-lg", size = 19 }: { path: string; className?: string; size?: number }) {
+/** The icon in a fixed box, so names in a list line up. Plain on purpose: no coloured tile behind it. */
+export function AppIconTile({ path, className = "h-10 w-10", size = 19 }: { path: string; className?: string; size?: number }) {
   return (
-    <span data-tint={path.split("/")[1]} className={`app-tint grid shrink-0 place-items-center ${className}`}>
+    <span className={`grid shrink-0 place-items-center text-ink ${className}`}>
       <AppIcon path={path} size={size} />
     </span>
   );

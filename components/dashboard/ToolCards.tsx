@@ -1,18 +1,18 @@
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
-import { AppIconTile } from "@/components/icons/AppIcon";
+import { ArrowRight } from "lucide-react";
+import { ToolArt } from "@/components/dashboard/ToolArt";
 import { seamLabel } from "@/components/ui/Seam";
 import type { Tool } from "@/lib/registry/tools";
 
 /** What each card says. Short enough to fit without being cut. */
 const LINE: Record<string, string> = {
-  "/image/convert": "JPG, PNG, WebP and HEIC",
+  "/image/convert": "JPG, PNG, WebP, HEIC and more",
   "/image/compress": "Hit an exact file size",
   "/image/resize": "Exact pixels or a shape",
   "/image/to-pdf": "Photos into one clean PDF",
   "/image/upscaler": "2× or 4× larger, still sharp",
   "/image/remove-background": "Cut out the subject",
-  "/document/edit-pdf": "Change text and pictures",
+  "/document/edit-pdf": "Change text, pictures and pages",
   "/document/merge-pdf": "Several PDFs into one",
   "/document/split-pdf": "Pull out pages or ranges",
   "/document/pdf-to-jpg": "Pages as JPG, PNG or WebP",
@@ -20,53 +20,69 @@ const LINE: Record<string, string> = {
   "/document/ai-editor": "Describe the edit you want",
   "/audio/convert": "MP3, WAV, M4A and OGG",
   "/audio/trim": "Cut to the exact moment",
-  "/audio/text-to-speech": "Natural voices for scripts",
+  "/audio/text-to-speech": "Natural voices for your script",
   "/audio/speech-to-text": "Recordings into a transcript",
   "/audio/vocal-remover": "Split vocals from music",
   "/video/dubbing": "Your video in a new language",
 };
 
-/** A grid of tools: icon, price, name and one line. */
+const CARD = "app-light group flex h-full overflow-hidden rounded-2xl border border-line bg-panel";
+
+function Price({ tool }: { tool: Tool }) {
+  const soon = tool.status === "soon";
+  return <span className="shrink-0 whitespace-nowrap text-[12.5px] font-medium text-muted">{soon ? "Soon" : seamLabel(tool)}</span>;
+}
+
+/** A grid of tools: a scene of the job, the name, the price and one line. */
 export function ToolCards({ tools }: { tools: Tool[] }) {
+  // Three to a row; when two are left over they share the last row, so it has no hole.
+  const wideFrom = tools.length > 2 && tools.length % 3 === 2 ? tools.length - 2 : tools.length;
   return (
-    <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,300px),1fr))] gap-3 max-sm:gap-2.5">
-      {tools.map((tool) => {
-        const soon = tool.status === "soon";
-        return (
-          <li key={tool.path} className="min-w-0">
-            <Link
-              href={tool.path}
-              className="group flex h-full gap-3.5 rounded-xl border border-line bg-panel p-4 transition-[border-color,box-shadow,transform] duration-150 hover:border-line-strong hover:shadow-[0_8px_24px_-12px_rgb(0_0_0/0.25)] motion-safe:hover:-translate-y-px sm:min-h-[140px] sm:flex-col sm:gap-0"
-            >
-              <span className="flex items-start justify-between">
-                <AppIconTile path={tool.path} />
-                <Price tool={tool} soon={soon} className="max-sm:hidden" />
+    <ul className="grid gap-4 max-sm:gap-2.5 sm:grid-cols-2 xl:grid-cols-6">
+      {tools.map((tool, index) => (
+        <li key={tool.path} className={`min-w-0 ${index >= wideFrom ? "xl:col-span-3" : "xl:col-span-2"}`}>
+          <Link href={tool.path} data-light className={`${CARD} max-sm:items-center sm:flex-col`}>
+            <ToolArt path={tool.path} className="shrink-0 max-sm:h-[82px] max-sm:w-[132px] sm:h-[156px]" />
+            <span className="min-w-0 flex-1 px-4 py-3 sm:flex-none sm:pb-4 sm:pt-3.5">
+              <span className="flex items-baseline justify-between gap-3">
+                <span className="min-w-0 truncate text-[15px] font-semibold tracking-[-0.018em]">{tool.name}</span>
+                <Price tool={tool} />
               </span>
-              <span className="mt-auto flex min-w-0 flex-1 items-end gap-2 max-sm:items-center sm:flex-none sm:pt-5">
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[14.5px] font-semibold leading-5 tracking-[-0.015em]">{tool.name}</span>
-                  <span className="mt-0.5 block truncate text-[13px] leading-5 text-muted">{LINE[tool.path] ?? tool.tagline}</span>
-                </span>
-                <Price tool={tool} soon={soon} className="sm:hidden" />
-                <ChevronRight
-                  size={17}
-                  strokeWidth={2}
-                  aria-hidden
-                  className="mb-0.5 shrink-0 text-faint transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-ink max-sm:hidden"
-                />
-              </span>
-            </Link>
-          </li>
-        );
-      })}
+              <span className="mt-0.5 block truncate text-[13px] text-muted">{LINE[tool.path] ?? tool.tagline}</span>
+            </span>
+          </Link>
+        </li>
+      ))}
     </ul>
   );
 }
 
-function Price({ tool, soon, className = "" }: { tool: Tool; soon: boolean; className?: string }) {
+/** The two biggest tools, half a page each. */
+export function FeaturedTools({ tools, words }: { tools: Tool[]; words: Record<string, string> }) {
   return (
-    <span className={`shrink-0 whitespace-nowrap text-[12px] font-medium ${className} ${soon ? "text-faint" : tool.tier === "free" ? "text-success" : "text-muted"}`}>
-      {soon ? "Soon" : seamLabel(tool)}
-    </span>
+    <ul className="grid gap-4 max-sm:gap-2.5 md:grid-cols-2">
+      {tools.map((tool) => (
+        <li key={tool.path} className="min-w-0">
+          <Link href={tool.path} data-light className={`${CARD} flex-col`}>
+            <ToolArt path={tool.path} className="h-[clamp(168px,19vw,236px)]" />
+            <span className="flex items-end gap-4 px-5 pb-5 pt-4">
+              <span className="min-w-0 flex-1">
+                <span className="flex items-baseline gap-2.5">
+                  <span className="text-[18px] font-semibold tracking-[-0.025em]">{tool.name}</span>
+                  <Price tool={tool} />
+                </span>
+                <span className="mt-1 block text-[14px] leading-[1.45] text-muted">{words[tool.path] ?? tool.tagline}</span>
+              </span>
+              <ArrowRight
+                size={20}
+                strokeWidth={1.9}
+                aria-hidden
+                className="mb-0.5 shrink-0 text-faint transition-[transform,color] duration-300 group-hover:translate-x-1 group-hover:text-ink"
+              />
+            </span>
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }

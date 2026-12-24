@@ -62,6 +62,7 @@ export function Dropzone({
       tabIndex={0}
       aria-label={`${title}. ${buttonLabel}`}
       data-slot="dropzone"
+      data-light
       data-dragging={dragging || undefined}
       onClick={onChoose}
       onKeyDown={onKeyDown}
@@ -120,13 +121,11 @@ function Sheets({ path, lifted }: { path: string; lifted: boolean }) {
   const sheet =
     "absolute left-1/2 top-0 h-[76px] w-[62px] rounded-xl border border-line-strong bg-raised shadow-[0_8px_20px_-10px_rgb(0_0_0/0.35)] transition-transform duration-300 ease-out motion-reduce:transition-none";
   return (
-    <span aria-hidden className="relative block h-[82px] w-[140px]">
+    <span aria-hidden className="app-lean relative block h-[82px] w-[140px]">
       <span className={`${sheet} ${lifted ? "-translate-x-[104%] -rotate-[16deg]" : "-translate-x-[84%] -rotate-[9deg] group-hover:-translate-x-[96%] group-hover:-rotate-[14deg]"}`} />
       <span className={`${sheet} ${lifted ? "translate-x-[4%] rotate-[16deg]" : "-translate-x-[16%] rotate-[9deg] group-hover:-translate-x-[4%] group-hover:rotate-[14deg]"}`} />
       <span className={`${sheet} grid -translate-x-1/2 place-items-center ${lifted ? "-translate-y-1.5" : "group-hover:-translate-y-1"}`}>
-        <span data-tint={path.split("/")[1]} className="app-tint grid h-9 w-9 place-items-center rounded-lg">
-          <AppIcon path={path} size={19} />
-        </span>
+        <AppIcon path={path} size={24} />
       </span>
     </span>
   );

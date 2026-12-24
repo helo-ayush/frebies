@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronDown, ChevronRight, Coins, LayoutGrid, Sparkles, X } from "lucide-react";
+import { ChevronDown, Coins, LayoutGrid, X } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthContext";
 import { LogoMark } from "@/components/brand/Wordmark";
 import { AppIcon } from "@/components/icons/AppIcon";
 import { seamLabel } from "@/components/ui/Seam";
 import { categories, toolsForCategory, type CategorySlug, type Tool } from "@/lib/registry/tools";
-import { FREE_OFFER } from "@/lib/site/offer";
+import { CreditMeter } from "./CreditMeter";
 import { useAuthSuffix } from "./Topbar";
 import { SIDE_MAX, SIDE_MIN } from "./sizes";
 
@@ -60,22 +60,58 @@ function onListKeys(event: KeyboardEvent<HTMLElement>) {
   rows[Math.min(rows.length - 1, Math.max(0, next))]?.focus();
 }
 
+/** One soft highlight that glides from row to row under the mouse. Rows ask for it with data-glide. */
+function useGlide() {
+  const [spot, setSpot] = useState<{ top: number; height: number; on: boolean } | null>(null);
+  return {
+    on: {
+      onPointerOver: (event: ReactPointerEvent<HTMLElement>) => {
+        if (event.pointerType !== "mouse") return;
+        const row = (event.target as Element).closest<HTMLElement>("[data-glide]");
+        const list = event.currentTarget;
+        if (!row) {
+          setSpot((now) => (now ? { ...now, on: false } : now));
+          return;
+        }
+        const top = row.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
+        setSpot({ top, height: row.offsetHeight, on: true });
+      },
+      onPointerLeave: () => setSpot((now) => (now ? { ...now, on: false } : now)),
+    },
+    mark: spot ? (
+      <span
+        aria-hidden
+        className={`pointer-events-none absolute left-3 right-3 top-0 rounded-md bg-hover transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+          spot.on ? "" : "opacity-0"
+        }`}
+        style={{ height: spot.height, transform: `translateY(${spot.top}px)` }}
+      />
+    ) : null,
+  };
+}
+
 export function Sidebar({
   open,
   collapsed,
   width,
-  dragging,
+  still,
   onDragging,
+  onDrag,
   onResize,
+  onFold,
   onResetWidth,
   onClose,
 }: {
   open: boolean;
   collapsed: boolean;
   width: number;
-  dragging: boolean;
+  /** No width animation: the edge is following the cursor. */
+  still: boolean;
   onDragging: (on: boolean) => void;
+  /** The edge was dragged to this x; far enough left folds the sidebar. */
+  onDrag: (x: number) => void;
   onResize: (width: number) => void;
+  onFold: (folded: boolean) => void;
   onResetWidth: () => void;
   onClose: () => void;
 }) {
@@ -113,7 +149,7 @@ export function Sidebar({
         id="workbench-sidebar"
         aria-label="Tools"
         className={`fixed inset-y-0 left-0 z-40 hidden w-[var(--fb-side)] flex-col border-r border-line bg-side lg:flex ${
-          dragging ? "" : "transition-[width] duration-200 motion-reduce:transition-none"
+          still ? "" : "transition-[width] duration-200 motion-reduce:transition-none"
         }`}
       >
         {collapsed ? (
@@ -145,9 +181,15 @@ export function Sidebar({
           </>
         )}
         <Foot collapsed={collapsed} />
-        {collapsed ? null : (
-          <ResizeHandle width={width} onDragging={onDragging} onResize={onResize} onReset={onResetWidth} />
-        )}
+        <ResizeHandle
+          width={width}
+          collapsed={collapsed}
+          onDragging={onDragging}
+          onDrag={onDrag}
+          onResize={onResize}
+          onFold={onFold}
+          onReset={onResetWidth}
+        />
       </aside>
 
       {/* ---------- Phone drawer ---------- */}
@@ -212,17 +254,20 @@ function Body({
   /** Taller rows for thumbs. */
   roomy?: boolean;
 }) {
+  const glide = useGlide();
   const baseId = useId();
   const row = roomy ? "h-10 text-[14.5px]" : "h-9 text-[13.5px]";
   const home = pathname === "/dashboard";
   return (
-      <div ref={listRef} onKeyDown={onListKeys} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-6 pt-1 [mask-image:linear-gradient(#000_calc(100%-24px),transparent)]">
+      <div ref={listRef} onKeyDown={onListKeys} {...glide.on} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-6 pt-1 [mask-image:linear-gradient(#000_calc(100%-24px),transparent)]">
+        {glide.mark}
         <Link
           href="/dashboard"
           onClick={onNavigate}
           aria-current={home ? "page" : undefined}
-          className={`flex items-center gap-2.5 rounded-md px-2.5 transition-colors ${row} ${
-            home ? "bg-active font-semibold" : "font-medium text-muted hover:bg-hover hover:text-ink"
+          data-glide
+          className={`relative flex items-center gap-2.5 rounded-md px-2.5 transition-colors ${row} ${
+            home ? "bg-active font-semibold" : "font-medium text-muted hover:text-ink"
           }`}
         >
           <LayoutGrid size={17} strokeWidth={1.9} className="shrink-0" aria-hidden />
@@ -293,8 +338,9 @@ function ToolRow({ tool, on, row, onNavigate }: { tool: Tool; on: boolean; row: 
         onClick={onNavigate}
         aria-current={on ? "page" : undefined}
         title={`${tool.name} (${tool.status === "soon" ? "Coming soon" : seamLabel(tool)})`}
-        className={`flex items-center gap-2.5 rounded-md pl-2.5 pr-2 transition-colors ${row} ${
-          on ? "bg-active font-semibold text-ink" : "font-medium text-muted hover:bg-hover hover:text-ink"
+        data-glide
+        className={`relative flex items-center gap-2.5 rounded-md pl-2.5 pr-2 transition-colors ${row} ${
+          on ? "bg-active font-semibold text-ink" : "font-medium text-muted hover:text-ink"
         }`}
       >
         <AppIcon path={tool.path} size={17} className="shrink-0" />
@@ -353,20 +399,7 @@ function Foot({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () =
   return (
     <div className="shrink-0 space-y-1.5 p-3 pt-2">
       {isLoaded && !isSignedIn ? (
-        <Link
-          href={`/sign-up${authSuffix}`}
-          onClick={onNavigate}
-          className="group flex items-center gap-3 rounded-xl border border-line bg-panel p-2.5 transition-colors hover:border-line-strong"
-        >
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent-text">
-            <Sparkles size={17} strokeWidth={1.9} aria-hidden />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-[13px] font-semibold leading-[18px]">{FREE_OFFER.button}, free</span>
-            <span className="block truncate text-[12px] leading-[16px] text-muted">Create an account</span>
-          </span>
-          <ChevronRight size={16} strokeWidth={2} className="shrink-0 text-faint transition-transform group-hover:translate-x-0.5" aria-hidden />
-        </Link>
+        <CreditMeter href={`/sign-up${authSuffix}`} onNavigate={onNavigate} />
       ) : null}
       <Link
         href="/pricing"
@@ -383,16 +416,22 @@ function Foot({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () =
   );
 }
 
-/** The sidebar's edge: drag it, use the arrow keys, or double-click for the usual width. */
+/** The sidebar's edge: drag it (far left folds the sidebar, back opens it), use the arrow keys, or double-click for the usual width. */
 function ResizeHandle({
   width,
+  collapsed,
   onDragging,
+  onDrag,
   onResize,
+  onFold,
   onReset,
 }: {
   width: number;
+  collapsed: boolean;
   onDragging: (on: boolean) => void;
+  onDrag: (x: number) => void;
   onResize: (width: number) => void;
+  onFold: (folded: boolean) => void;
   onReset: () => void;
 }) {
   function start(event: ReactPointerEvent<HTMLDivElement>) {
@@ -401,7 +440,7 @@ function ResizeHandle({
     const node = event.currentTarget;
     node.setPointerCapture(event.pointerId);
     onDragging(true);
-    const move = (next: PointerEvent) => onResize(next.clientX);
+    const move = (next: PointerEvent) => onDrag(next.clientX);
     const stop = () => {
       node.removeEventListener("pointermove", move);
       node.removeEventListener("pointerup", stop);
@@ -417,16 +456,22 @@ function ResizeHandle({
       role="separator"
       aria-orientation="vertical"
       aria-label="Sidebar width"
-      aria-valuemin={SIDE_MIN}
+      aria-valuemin={0}
       aria-valuemax={SIDE_MAX}
-      aria-valuenow={width}
+      aria-valuenow={collapsed ? 0 : width}
+      aria-valuetext={collapsed ? "Folded" : `${width} pixels`}
+      title={collapsed ? "Drag right to open" : undefined}
       tabIndex={0}
       onPointerDown={start}
       onDoubleClick={onReset}
       onKeyDown={(event) => {
-        if (event.key === "ArrowLeft") onResize(width - 12);
-        else if (event.key === "ArrowRight") onResize(width + 12);
-        else return;
+        if (event.key === "ArrowLeft" && !collapsed) {
+          if (width <= SIDE_MIN) onFold(true);
+          else onResize(width - 12);
+        } else if (event.key === "ArrowRight") {
+          if (collapsed) onFold(false);
+          else onResize(width + 12);
+        } else return;
         event.preventDefault();
       }}
       className="group absolute inset-y-0 -right-[5px] z-10 w-[10px] cursor-col-resize touch-none outline-none"

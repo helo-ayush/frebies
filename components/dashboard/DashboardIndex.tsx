@@ -1,56 +1,120 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { ToolCards } from "@/components/dashboard/ToolCards";
+import { useRouter } from "next/navigation";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
+import { FeaturedTools, ToolCards } from "@/components/dashboard/ToolCards";
 import { recentTools } from "@/components/dashboard/recent";
 import { getCategory, tools, toolsForCategory, type CategorySlug, type Tool } from "@/lib/registry/tools";
 import { searchTools } from "@/lib/search/tools";
-import { useRouter } from "next/navigation";
 
-type Filter = "all" | "free" | "ai";
+type Tab = "all" | CategorySlug | "free";
 
-const FILTERS: { value: Filter; label: string }[] = [
+const TABS: { value: Tab; label: string }[] = [
   { value: "all", label: "All" },
+  { value: "image", label: "Images" },
+  { value: "document", label: "Documents" },
+  { value: "audio", label: "Audio" },
+  { value: "video", label: "Video" },
   { value: "free", label: "Free" },
-  { value: "ai", label: "AI" },
 ];
 
-const matches = (tool: Tool, filter: Filter) =>
-  filter === "all" || (filter === "free" ? tool.tier === "free" : tool.tier === "credits");
+/** Jobs people come for most, one click away. */
+const JOBS: { label: string; path: string }[] = [
+  { label: "Photo under 100 KB", path: "/image/compress" },
+  { label: "HEIC to JPG", path: "/image/convert" },
+  { label: "Merge PDFs", path: "/document/merge-pdf" },
+  { label: "Trim an MP3", path: "/audio/trim" },
+];
 
-/** Three shelves of six: video has one tool, so it stands with audio. */
+const FEATURED = ["/document/edit-pdf", "/video/dubbing"];
+const FEATURED_WORDS: Record<string, string> = {
+  "/document/edit-pdf": "Click any text and type. Sign, draw, fill in forms and move pages.",
+  "/video/dubbing": "Hear a video in another language, in the speaker's own voice.",
+};
+
+/** Three shelves: video has one tool, so it stands with audio. The two featured tools are not repeated. */
 const SHELVES: CategorySlug[][] = [["image"], ["document"], ["audio", "video"]];
+const HEADING = "mb-4 text-[18px] font-semibold !tracking-[-0.025em]";
 
-const HEADING = "mb-3 text-[16px] font-semibold";
+const featured = FEATURED.map((path) => tools.find((tool) => tool.path === path)).filter((tool): tool is Tool => Boolean(tool));
 
-/** Every tool on one page: type the job, or pick a card. */
+/** The tabs, with one line that slides to the picked one. */
+function Tabs({ value, onChange }: { value: Tab; onChange: (tab: Tab) => void }) {
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [line, setLine] = useState<{ left: number; width: number } | null>(null);
+
+  const measure = () => {
+    const key = rowRef.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (key) setLine({ left: key.offsetLeft, width: key.offsetWidth });
+  };
+  useLayoutEffect(measure, [value]);
+  useEffect(() => {
+    void document.fonts?.ready.then(measure);
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
+
+  return (
+    <div
+      ref={rowRef}
+      role="tablist"
+      aria-label="Kinds of tools"
+      className="relative -mx-[var(--fb-pad)] mb-7 flex gap-7 overflow-x-auto border-b border-line px-[var(--fb-pad)] sm:mx-0 sm:px-0"
+    >
+      {TABS.map((option) => {
+        const on = value === option.value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            role="tab"
+            aria-selected={on}
+            onClick={() => onChange(option.value)}
+            className={`h-11 shrink-0 text-[14.5px] font-medium transition-colors ${on ? "text-ink" : "text-faint hover:text-ink"}`}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+      {line ? (
+        <span
+          aria-hidden
+          className="absolute bottom-0 left-0 h-[2px] w-px origin-left bg-ink transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+          style={{ transform: `translateX(${line.left}px) scaleX(${line.width})` }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** Every tool on one page: type the job, pick a tab, or take a card. */
 export function DashboardIndex() {
   const router = useRouter();
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
+  const [tab, setTab] = useState<Tab>("all");
   // Read after mount: the list lives in this browser.
   const [recent, setRecent] = useState<Tool[]>([]);
   useEffect(() => setRecent(recentTools()), []);
+
   const text = query.trim();
-  const found = useMemo(() => (text ? searchTools(text, tools.length).filter((tool) => matches(tool, filter)) : []), [text, filter]);
+  const found = useMemo(() => (text ? searchTools(text, tools.length) : []), [text]);
+  const picked = tab === "all" ? [] : tab === "free" ? tools.filter((tool) => tool.tier === "free") : toolsForCategory(tab);
 
   return (
-    <div className="mx-auto max-w-[1180px] px-[var(--fb-pad)] pb-16 pt-[clamp(24px,5vh,56px)]">
-      <h1 className="text-[clamp(25px,2.7vw,32px)] font-semibold !tracking-[-0.03em]">What do you need to do?</h1>
-      <p className="mt-1.5 text-[15px] text-muted">{tools.length} tools for images, documents, audio and video.</p>
-
-      <div className="mt-5 flex flex-wrap items-center gap-3">
+    <div className="mx-auto max-w-[1180px] px-[var(--fb-pad)] pb-24 pt-[clamp(32px,8vh,84px)]">
+      <header className="mx-auto max-w-[720px] text-center">
+        <h1 className="text-[clamp(30px,4vw,48px)] font-semibold leading-[1.08] !tracking-[-0.038em]">What do you need to do?</h1>
         <form
           role="search"
           onSubmit={(event) => {
             event.preventDefault();
             if (found[0]) router.push(found[0].path);
           }}
-          className="flex h-12 min-w-0 flex-1 basis-[280px] items-center gap-2.5 rounded-xl border border-line-strong bg-panel pl-4 pr-1.5 shadow-[var(--soft-shadow)] transition-shadow focus-within:border-ink focus-within:shadow-[0_0_0_3px_rgb(var(--c-ink)/0.1)]"
+          className="mt-7 flex h-[58px] items-center gap-3 rounded-2xl border border-line-strong bg-panel pl-5 pr-2 text-left shadow-[0_14px_36px_-22px_rgb(0_0_0/0.4)] transition-[border-color,box-shadow] duration-200 focus-within:border-ink focus-within:shadow-[0_0_0_4px_rgb(var(--c-ink)/0.08)]"
         >
-          <Search size={19} strokeWidth={2} className="shrink-0 text-faint" aria-hidden />
+          <Search size={20} strokeWidth={2} className="shrink-0 text-faint" aria-hidden />
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -58,84 +122,77 @@ export function DashboardIndex() {
               if (event.key === "Escape") setQuery("");
             }}
             aria-label="Search tools"
-            placeholder="Compress a photo, merge PDFs…"
-            className="h-full min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-faint focus-visible:outline-none"
+            placeholder="Search for a tool or a job"
+            className="h-full min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-faint focus-visible:outline-none"
           />
           {query ? (
             <button
               type="button"
               onClick={() => setQuery("")}
               aria-label="Clear search"
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-faint transition-colors hover:bg-hover hover:text-ink"
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-faint transition-colors hover:bg-hover hover:text-ink"
             >
-              <X size={17} strokeWidth={2} aria-hidden />
+              <X size={18} strokeWidth={2} aria-hidden />
             </button>
           ) : null}
         </form>
+        <p className="mt-4 flex flex-wrap justify-center gap-x-5 gap-y-1 text-[14px]">
+          <span className="py-1 text-faint">Popular</span>
+          {JOBS.map((job) => (
+            <Link key={job.path} href={job.path} className="app-underline py-1 font-medium text-muted transition-colors hover:text-ink">
+              {job.label}
+            </Link>
+          ))}
+        </p>
+      </header>
 
-        <div role="radiogroup" aria-label="Show" className="flex rounded-xl bg-active p-1">
-          {FILTERS.map((option) => {
-            const on = filter === option.value;
-            return (
-              <button
-                key={option.value}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                onClick={() => setFilter(option.value)}
-                className={`h-10 rounded-lg px-4 text-[13.5px] font-semibold transition-colors ${
-                  on ? "bg-key" : "text-muted hover:text-ink"
-                }`}
-              >
-                {option.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div id="tools" className="mt-9 scroll-mt-[calc(var(--fb-bar)+16px)]">
+      <div id="tools" className="mt-[clamp(36px,7vh,72px)] scroll-mt-[calc(var(--fb-bar)+16px)]">
         {text ? (
           <section aria-label="Search results" aria-live="polite">
             {found.length > 0 ? (
               <ToolCards tools={found} />
             ) : (
-              <div className="rounded-xl border border-dashed border-line-strong px-6 py-14 text-center">
-                <p className="text-[15px] font-medium">No tool for that yet</p>
+              <div className="rounded-2xl border border-dashed border-line-strong px-6 py-14 text-center">
+                <p className="text-[15px] font-semibold">No tool for that yet</p>
                 <p className="mt-1 text-[14px] text-muted">Try a format, a file type or the job itself.</p>
               </div>
             )}
           </section>
         ) : (
-          <div className="space-y-10">
-            {filter === "all" && recent.length > 0 ? (
-              <section aria-labelledby="tools-recent">
-                <h2 id="tools-recent" className={HEADING}>
-                  Recent
-                </h2>
-                <ToolCards tools={recent} />
-              </section>
-            ) : null}
-            {SHELVES.map((slugs) => {
-              const list = slugs.flatMap((slug) => toolsForCategory(slug)).filter((tool) => matches(tool, filter));
-              if (list.length === 0) return null;
-              return (
-                <section key={slugs.join()} aria-labelledby={`tools-${slugs[0]}`}>
-                  <h2 id={`tools-${slugs[0]}`} className={HEADING}>
-                    {slugs.map((slug, index) => (
-                      <span key={slug}>
-                        {index > 0 ? " and " : null}
-                        <Link href={`/${slug}`} className="hover:underline hover:underline-offset-4">
-                          {index > 0 ? getCategory(slug)?.name.toLowerCase() : getCategory(slug)?.name}
+          <>
+            <Tabs value={tab} onChange={setTab} />
+            {tab === "all" ? (
+              <div className="space-y-14">
+                <div className="space-y-5">
+                  {recent.length > 0 ? (
+                    <p className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[14px]">
+                      <span className="py-1 text-faint">Recent</span>
+                      {recent.map((tool) => (
+                        <Link key={tool.path} href={tool.path} className="app-underline py-1 font-medium text-muted transition-colors hover:text-ink">
+                          {tool.name}
                         </Link>
-                      </span>
-                    ))}
-                  </h2>
-                  <ToolCards tools={list} />
-                </section>
-              );
-            })}
-          </div>
+                      ))}
+                    </p>
+                  ) : null}
+                  <section aria-label="Biggest tools">
+                    <FeaturedTools tools={featured} words={FEATURED_WORDS} />
+                  </section>
+                </div>
+                {SHELVES.map((slugs) => (
+                  <section key={slugs.join()} aria-labelledby={`tools-${slugs[0]}`}>
+                    <h2 id={`tools-${slugs[0]}`} className={HEADING}>
+                      {getCategory(slugs[0])?.name}
+                    </h2>
+                    <ToolCards tools={slugs.flatMap((slug) => toolsForCategory(slug)).filter((tool) => !FEATURED.includes(tool.path))} />
+                  </section>
+                ))}
+              </div>
+            ) : (
+              <div key={tab} className="fb-unfold">
+                <ToolCards tools={picked} />
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>

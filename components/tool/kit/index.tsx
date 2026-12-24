@@ -675,12 +675,20 @@ export function Segmented<T extends string>({
   className?: string;
   disabled?: boolean;
 }) {
+  const at = options.findIndex((option) => option.value === value);
   return (
     <div
       role="radiogroup"
       aria-label={label}
-      className={`grid auto-cols-fr grid-flow-col rounded-lg bg-active p-[3px] ${className}`}
+      className={`relative isolate grid auto-cols-fr grid-flow-col rounded-lg bg-active p-[3px] ${className}`}
     >
+      {at >= 0 ? (
+        <span
+          aria-hidden
+          className="absolute inset-y-[3px] left-[3px] -z-[1] rounded-md bg-key transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+          style={{ width: `calc((100% - 6px) / ${options.length})`, transform: `translateX(${at * 100}%)` }}
+        />
+      ) : null}
       {options.map((option) => {
         const active = option.value === value;
         return (
@@ -693,7 +701,7 @@ export function Segmented<T extends string>({
             disabled={disabled || option.disabled}
             onClick={() => onChange(option.value)}
             className={`min-w-0 truncate rounded-md px-1.5 text-[13.5px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-45 h-8 max-lg:h-9 ${
-              active ? ON : "text-muted hover:text-ink"
+              active ? "text-ink" : "text-muted hover:text-ink"
             }`}
           >
             {option.label}
