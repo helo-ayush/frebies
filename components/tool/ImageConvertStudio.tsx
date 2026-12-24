@@ -15,11 +15,11 @@ import {
   StartOverAction,
   StudioFrame,
   StudioStage,
-  ToolText,
+  ToolIcon,
 } from "@/components/tool/kit";
 import { Filmstrip } from "@/components/tool/viewer/Filmstrip";
 import { ImageViewer, ViewTabs, type ViewMode } from "@/components/tool/viewer/ImageViewer";
-import { StudioDropzone, StudioChip } from "@/components/tool/studio/StudioDropzone";
+import { StudioDropzone } from "@/components/tool/studio/StudioDropzone";
 import { stripSource, useImageQueue } from "@/components/tool/studio/useImageQueue";
 import type { StudioImage } from "@/components/tool/studio/types";
 import {
@@ -42,7 +42,6 @@ import {
   roundSize,
   supportedFormats,
   type EncodeFormat,
-  type FormatCategory,
   type Size,
 } from "@/lib/image/encode";
 import {
@@ -105,7 +104,6 @@ function ImageConvertStudioInner() {
 
   const [available, setAvailable] = useState<EncodeFormat[]>(ALL_ENCODE_FORMATS);
   const [format, setFormat] = useState<EncodeFormat>("webp");
-  const [selectedCategory, setSelectedCategory] = useState<"all" | FormatCategory>("all");
 
   // Quality & Encoding settings
   const [quality, setQuality] = useState(90);
@@ -687,7 +685,6 @@ function ImageConvertStudioInner() {
   function resetSettings() {
     const fallback: EncodeFormat = available.includes("webp") ? "webp" : available[0] ?? "jpeg";
     setFormat(fallback);
-    setSelectedCategory("all");
     setQuality(90);
     setLosslessMode(false);
     setIcoSize(256);
@@ -828,12 +825,12 @@ function ImageConvertStudioInner() {
     );
 
   return (
-    <StudioFrame id="converter" label="Image conversion studio">
+    <StudioFrame id="converter" className="max-lg:bg-panel" label="Image conversion studio">
       <StudioStage flush>
         {count === 0 || !activeItem ? (
           <StudioDropzone
             title="Drop images to convert"
-            description={`Turn JPG, PNG, HEIC, WebP and more into any of ${available.length} formats. One image or a whole batch.`}
+            description={`One image or a whole batch, into any of ${available.length} formats.`}
             buttonLabel="Choose images"
             limits="JPG, PNG, WebP, AVIF, HEIC, SVG, TIFF, BMP, ICO · No file size limit"
             onChoose={() => openPicker()}
@@ -841,13 +838,6 @@ function ImageConvertStudioInner() {
             onDragOver={onDragOver}
             onDragLeave={onDragLeave}
             onDrop={onDrop}
-            chips={
-              <>
-                <StudioChip>{available.length} output formats</StudioChip>
-                <StudioChip>iPhone HEIC</StudioChip>
-                <StudioChip>Batch to ZIP</StudioChip>
-              </>
-            }
           />
         ) : (
           <div
@@ -875,14 +865,12 @@ function ImageConvertStudioInner() {
                 <ViewTabs mode={viewMode} onChange={setViewMode} afterLabel="Converted" />
               ) : null}
               {isBatch && activeResult ? (
-                <ToolText
+                <ToolIcon
+                  label={`Save only ${activeResult.name}`}
                   onClick={() => downloadBlob(activeResult.blob, activeResult.name)}
-                  title={`Download ${activeResult.name} (${formatBytes(activeResult.bytes)})`}
-                  icon={<Download size={14} aria-hidden />}
-                  compact
                 >
-                  Save this one
-                </ToolText>
+                  <Download size={16} aria-hidden />
+                </ToolIcon>
               ) : null}
             </FileRow>
 
@@ -961,14 +949,14 @@ function ImageConvertStudioInner() {
           data-error={error ?? (noticeTone === "error" ? notice : undefined)}
         />
 
-        {error ? <Note tone="error" className="m-3 shrink-0">{error}</Note> : null}
+        {error ? <Note tone="error" className="m-3 shrink-0 max-lg:-order-1">{error}</Note> : null}
         {activeFailure && !(notice && noticeTone === "error") ? (
-          <Note tone="error" className="m-3 shrink-0">
+          <Note tone="error" className="m-3 shrink-0 max-lg:-order-1">
             {activeItem?.file.name} could not be converted. {activeFailure.message}
           </Note>
         ) : null}
         {notice && (noticeTone !== "success" || count === 0) ? (
-          <Note tone={noticeTone === "error" ? "error" : "info"} className="m-3 shrink-0">
+          <Note tone={noticeTone === "error" ? "error" : "info"} className="m-3 shrink-0 max-lg:-order-1">
             {notice}
           </Note>
         ) : null}
@@ -981,12 +969,10 @@ function ImageConvertStudioInner() {
         action={action}
         settings={settings}
         available={available}
-        category={selectedCategory}
         dimensions={dimensions}
         targetSize={targetSize}
         longestEdge={longestEdge}
         hasImage={Boolean(activeItem)}
-        onCategory={setSelectedCategory}
         onPatch={patchSettings}
         onCustomWidth={handleCustomWidthChange}
         onCustomHeight={handleCustomHeightChange}

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { SignInClient } from "@/components/auth/SignInClient";
+import { AppTheme } from "@/components/shell/AppTheme";
 
 export const metadata: Metadata = {
   title: "Sign in · frebies",
@@ -10,9 +11,12 @@ export const metadata: Metadata = {
 
 export default function SignInPage() {
   return (
-    <Suspense fallback={<div className="min-h-dvh bg-canvas" />}>
-      <SignInClient />
-    </Suspense>
+    <>
+      <AppTheme />
+      <Suspense fallback={<div className="min-h-dvh bg-canvas" />}>
+        <SignInClient />
+      </Suspense>
+    </>
   );
 }
 

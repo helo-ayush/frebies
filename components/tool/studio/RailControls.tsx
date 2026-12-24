@@ -48,7 +48,7 @@ export function RailPick<T extends string | number>({
             disabled={disabled}
             onClick={() => onChange(option.value)}
             className={`flex min-w-0 items-center justify-center gap-1.5 rounded-md border px-1 text-[13px] font-medium tabular-nums transition-colors disabled:pointer-events-none disabled:opacity-45 ${
-              compact ? "h-8" : "h-9"
+              compact ? "h-8 max-lg:h-9" : "h-9 max-lg:h-10"
             } ${active ? PICKED : FREE}`}
           >
             {option.label}
@@ -203,7 +203,7 @@ export function RailStepper({
       <button type="button" onClick={() => onStep(1)} aria-label={`Increase ${label.toLowerCase()}`} className={key}>
         <Plus size={16} aria-hidden />
       </button>
-      {children ? <div className="shrink-0">{children}</div> : null}
+      {children ? <div className="shrink-0 [&_[role=radio]]:!h-9">{children}</div> : null}
     </div>
   );
 }
@@ -231,7 +231,7 @@ export function RailColors({
             type="button"
             aria-pressed={active}
             onClick={() => onChange(preset.value)}
-            className={`flex h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-md border px-1.5 text-[13px] font-medium transition-colors ${
+            className={`flex h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-md border max-lg:h-10 px-1.5 text-[13px] font-medium transition-colors ${
               active ? PICKED : FREE
             }`}
           >
@@ -246,7 +246,7 @@ export function RailColors({
       })}
       <label
         title="Pick any color"
-        className={`relative flex h-9 w-12 shrink-0 cursor-pointer items-center justify-center rounded-md border transition-colors focus-within:ring-2 focus-within:ring-ink ${
+        className={`relative flex h-9 w-12 shrink-0 max-lg:h-10 cursor-pointer items-center justify-center rounded-md border transition-colors focus-within:ring-2 focus-within:ring-ink ${
           custom ? PICKED : FREE
         }`}
       >

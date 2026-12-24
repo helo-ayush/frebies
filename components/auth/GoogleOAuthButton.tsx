@@ -1,11 +1,10 @@
 "use client";
 
 import { Loader2 } from "lucide-react";
-import { useStagePress } from "./AuthShell";
 
 function GoogleGlyph() {
   return (
-    <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden className="shrink-0">
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden className="shrink-0">
       <path
         fill="#4285F4"
         d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87z"
@@ -37,19 +36,16 @@ export function GoogleOAuthButton({
   disabled?: boolean;
   onClick: () => void;
 }) {
-  useStagePress(Boolean(loading));
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
-      className="group flex h-[56px] w-full select-none items-stretch border border-line-strong bg-raised text-[14.5px] font-semibold transition-colors hover:border-ink disabled:pointer-events-none disabled:opacity-55"
+      className="flex h-11 w-full select-none items-center justify-center gap-2.5 rounded-lg border border-line-strong bg-raised px-4 text-[14.5px] font-medium transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-55"
     >
-      <span className="grid w-[56px] shrink-0 place-items-center border-r border-line-strong transition-colors group-hover:border-ink">
-        {loading ? <Loader2 size={19} className="animate-spin" aria-hidden /> : <GoogleGlyph />}
-      </span>
-      <span className="flex flex-1 items-center px-5 text-left">{loading ? "Connecting to Google…" : label}</span>
+      {loading ? <Loader2 size={18} className="animate-spin" aria-hidden /> : <GoogleGlyph />}
+      {loading ? "Connecting to Google…" : label}
     </button>
   );
 }

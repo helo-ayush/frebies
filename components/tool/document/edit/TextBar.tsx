@@ -9,7 +9,6 @@ import {
   ALargeSmall,
   Bold,
   Check,
-  ChevronDown,
   Combine,
   Highlighter,
   IndentDecrease,
@@ -74,7 +73,7 @@ import {
   type TextObject,
 } from "./model";
 import { documentFonts, paraOfSelection, styleOfSelection, useEditor, type EditorStore } from "./store";
-import { BarButton, ColorPick, MenuRow, NumberBox, Pop, Rule, Slider } from "./ui";
+import { BarButton, Caret, ColorPick, MenuRow, NumberBox, Pop, QUIET, Rule, Slider } from "./ui";
 
 const SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64, 72, 96];
 
@@ -84,7 +83,7 @@ export function FontPick({
   store,
   value,
   onChange,
-  wide = 142,
+  wide = 126,
 }: {
   store: EditorStore;
   value: string;
@@ -112,12 +111,12 @@ export function FontPick({
               toggle();
             }}
             style={{ width: wide }}
-            className="flex h-9 shrink-0 items-center justify-between gap-2 border border-line-strong bg-white px-2.5 text-left text-[14px] hover:border-ink"
+            className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-md border border-line-strong bg-raised px-2.5 text-left text-[14px] transition-colors hover:bg-hover [@media(pointer:coarse)]:h-10"
           >
             <span className="truncate" style={labelCss(value)}>
               {fontLabel(value)}
             </span>
-            <ChevronDown size={13} className="shrink-0" aria-hidden />
+            <Caret open={open} />
           </button>
         )}
       >
@@ -184,17 +183,17 @@ function FontList({
         data-sound="select"
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => onPick(id)}
-        className={`flex min-h-[38px] w-full items-center justify-between gap-3 px-3 py-1.5 text-left ${on ? "fb-ed-row-on" : "hover:bg-hover"}`}
+        className={`mx-1.5 flex min-h-[36px] w-[calc(100%-0.75rem)] items-center justify-between gap-3 rounded-md px-2.5 py-1 text-left ${on ? "fb-ed-row-on" : "hover:bg-hover"}`}
       >
         <span className="truncate text-[16px] leading-tight" style={labelCss(id)}>
           {label}
         </span>
-        {like ? <span className={`shrink-0 text-[11.5px] text-faint`}>{like}</span> : null}
+        {like ? <span className="shrink-0 text-[12px] text-faint">{like}</span> : null}
       </button>
     );
   };
   const head = (text: string) => (
-    <p className="sticky top-0 z-[1] border-y border-line bg-canvas px-3 py-1.5 text-[12px] text-muted first:border-t-0">
+    <p className="sticky top-0 z-[1] bg-raised px-4 pb-1 pt-2.5 text-[12.5px] text-faint">
       {text}
     </p>
   );
@@ -218,7 +217,7 @@ function FontList({
           {LIBRARY.filter((family) => family.group === group).map((family) => row(family.id, family.name, family.like))}
         </div>
       ))}
-      <div className="sticky bottom-0 border-t border-line-strong bg-panel">
+      <div className="sticky bottom-0 z-[2] mt-1.5 border-t border-line bg-raised">
         {problem ? <p className="px-3 pt-2 text-[13px] text-danger">{problem}</p> : null}
         <MenuRow label="Add a font file" hint="TTF, OTF" icon={<Plus size={15} aria-hidden />} onClick={onAdd} />
       </div>
@@ -246,7 +245,7 @@ function ListPick({ store, type }: { store: EditorStore; type: "bullet" | "numbe
         hint={type === "bullet" ? "Ctrl Shift 8" : "Ctrl Shift 7"}
         active={on}
         onClick={() => set(on && now ? (now.level === 0 ? now.mark : marks[0]) : marks[0])}
-        className="!min-w-8 !px-1"
+        className="!px-1 [@media(pointer:fine)]:!min-w-8"
       >
         <Icon {...ICON} />
       </BarButton>
@@ -262,15 +261,15 @@ function ListPick({ store, type }: { store: EditorStore; type: "bullet" | "numbe
             title={`${label}, other kinds`}
             onMouseDown={(event) => event.preventDefault()}
             onClick={toggle}
-            className={`grid h-9 w-[18px] shrink-0 place-items-center ${open ? "bg-hover" : "hover:bg-hover"}`}
+            className={`grid h-9 w-[18px] shrink-0 place-items-center rounded-md [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-7 ${open ? "bg-hover" : "hover:bg-hover"}`}
           >
-            <ChevronDown size={11} aria-hidden />
+            <Caret open={open} size={11} />
           </button>
         )}
       >
         {(close) => (
           <div>
-            <div className="grid grid-cols-3 gap-px bg-line">
+            <div className="grid grid-cols-3 gap-0.5 p-1.5">
               {marks.map((mark) => (
                 <button
                   key={mark}
@@ -279,7 +278,7 @@ function ListPick({ store, type }: { store: EditorStore; type: "bullet" | "numbe
                   data-sound="select"
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => (set(mark), close())}
-                  className={`h-[46px] text-[16px] ${on && now?.mark === mark ? "fb-ed-on" : "bg-panel hover:bg-hover"}`}
+                  className={`h-11 rounded-md text-[16px] ${on && now?.mark === mark ? "fb-ed-on" : "hover:bg-hover"}`}
                   style={type === "bullet" ? { fontFamily: '"fb-symbols", "fb-arimo", sans-serif' } : undefined}
                 >
                   {type === "number" ? [1, 2, 3].map((n) => numberMark(mark, n)).join(" ") : mark}
@@ -349,7 +348,7 @@ export function LinkPick({ store, look }: { store: EditorStore; look: Style }) {
             setUrl(null);
             toggle();
           }}
-          className={`grid h-9 min-w-9 shrink-0 place-items-center px-1.5 ${look.link || open ? "bg-hover" : "hover:bg-hover"}`}
+          className={`grid h-9 min-w-9 shrink-0 place-items-center rounded-md px-1.5 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10 ${look.link || open ? "bg-hover" : "hover:bg-hover"}`}
         >
           <Link2 {...ICON} />
         </button>
@@ -384,7 +383,7 @@ export function LinkPick({ store, look }: { store: EditorStore; look: Style }) {
                 linkSelection(store, null);
                 close();
               }}
-              className="flex h-9 items-center justify-center gap-1.5 border border-line-strong text-[13px] font-medium hover:bg-hover disabled:opacity-35"
+              className={`${QUIET} !h-9 !px-3 !text-[13px]`}
             >
               <Unlink size={14} aria-hidden />
               Remove
@@ -452,7 +451,7 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
         hint="Ctrl B"
         active={isBold(look)}
         onClick={() => style((now) => withEmphasis(now, { bold: !isBold(look) }))}
-        className="!min-w-8 !px-1"
+        className="!px-1 [@media(pointer:fine)]:!min-w-8"
       >
         <Bold {...ICON} strokeWidth={2.2} />
       </BarButton>
@@ -461,7 +460,7 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
         hint="Ctrl I"
         active={isItalic(look)}
         onClick={() => style((now) => withEmphasis(now, { italic: !isItalic(look) }))}
-        className="!min-w-8 !px-1"
+        className="!px-1 [@media(pointer:fine)]:!min-w-8"
       >
         <Italic {...ICON} />
       </BarButton>
@@ -470,7 +469,7 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
         hint="Ctrl U"
         active={look.underline}
         onClick={() => style((now) => ({ ...now, underline: !look.underline }))}
-        className="!min-w-8 !px-1"
+        className="!px-1 [@media(pointer:fine)]:!min-w-8"
       >
         <Underline {...ICON} />
       </BarButton>
@@ -479,7 +478,7 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
         hint="Ctrl Shift X"
         active={look.strike}
         onClick={() => style((now) => ({ ...now, strike: !look.strike }))}
-        className="!min-w-8 !px-1"
+        className="!px-1 [@media(pointer:fine)]:!min-w-8"
       >
         <Strikethrough {...ICON} />
       </BarButton>
@@ -512,7 +511,7 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
           disabled={none}
           active={!none && align === value}
           onClick={keep(() => alignSelection(store, value))}
-          className="!min-w-8 !px-1"
+          className="!px-1 [@media(pointer:fine)]:!min-w-8"
         >
           <Icon {...ICON} />
         </BarButton>
@@ -525,7 +524,7 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
         hint="Shift Tab"
         disabled={none}
         onClick={keep(() => indentSelection(store, -1))}
-        className="!min-w-8 !px-1"
+        className="!px-1 [@media(pointer:fine)]:!min-w-8"
       >
         <IndentDecrease {...ICON} />
       </BarButton>
@@ -534,14 +533,14 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
         hint="Tab"
         disabled={none}
         onClick={keep(() => indentSelection(store, 1))}
-        className="!min-w-8 !px-1"
+        className="!px-1 [@media(pointer:fine)]:!min-w-8"
       >
         <IndentIncrease {...ICON} />
       </BarButton>
       <Drop label="Spacing between lines, paragraphs and letters" icon={<UnfoldVertical {...ICON} />} width={246}>
         {() => (
           <>
-            <div className="grid grid-cols-4 gap-px border-b border-line bg-line">
+            <div className="grid grid-cols-4 gap-0.5 border-b border-line p-1.5">
               {[1, 1.15, 1.5, 2].map((value) => (
                 <button
                   key={value}
@@ -549,7 +548,7 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
                   data-sound="select"
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => spaceLines(store, value * 1.15)}
-                  className={`fb-num h-9 text-[13px] ${Math.abs(spacing - value * 1.15) < 0.03 ? "fb-ed-on" : "bg-panel hover:bg-hover"}`}
+                  className={`fb-num h-9 rounded-md text-[13px] ${Math.abs(spacing - value * 1.15) < 0.03 ? "fb-ed-on font-medium" : "hover:bg-hover"}`}
                 >
                   {value}
                 </button>
@@ -607,7 +606,7 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
                 close();
                 requestAnimationFrame(() => backToText(store));
               }}
-              className="flex min-h-[40px] w-full items-center border-b border-line px-3 py-1.5 text-left last:border-b-0 hover:bg-hover"
+              className="mx-1.5 flex min-h-[38px] w-[calc(100%-0.75rem)] items-center rounded-md px-2.5 py-1.5 text-left first:mt-1.5 last:mb-1.5 hover:bg-hover"
             >
               <span
                 className="truncate leading-tight"
@@ -616,7 +615,9 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
                   fontWeight: preset.bold ? 700 : 400,
                   fontStyle: preset.italic ? "italic" : undefined,
                   fontFamily: preset.font ? '"fb-cousine", monospace' : '"fb-arimo", sans-serif',
-                  color: preset.color,
+                  // The look on paper is dark ink; here the words follow the panel.
+                  opacity: preset.color === "#57565c" ? 0.75 : 1,
+                  color: preset.color === "#d8431b" ? "rgb(var(--c-accent-text))" : undefined,
                 }}
               >
                 {preset.label}
@@ -630,15 +631,15 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
         active={Boolean(view.painter)}
         disabled={none && !view.painter}
         onClick={() => pickPainter(store)}
-        className="!min-w-8 !px-1"
+        className="!px-1 [@media(pointer:fine)]:!min-w-8"
       >
         <Paintbrush {...ICON} />
       </BarButton>
       <LinkPick store={store} look={look} />
-      <Drop label="More for text" icon={<ALargeSmall size={18} strokeWidth={1.8} aria-hidden />} width={232}>
+      <Drop label="More for text" icon={<ALargeSmall size={18} strokeWidth={1.8} aria-hidden />} width={272}>
         {(close) => (
           <>
-            <div className="grid grid-cols-4 gap-px border-b border-line bg-line">
+            <div className="grid grid-cols-4 gap-0.5 border-b border-line p-1.5">
               {(
                 [
                   ["upper", "ABC"],
@@ -655,7 +656,7 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
                   }
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={keep(() => setCase(store, how))}
-                  className="h-10 bg-panel text-[14px] hover:bg-hover"
+                  className="h-9 rounded-md text-[14px] hover:bg-hover"
                 >
                   {label}
                 </button>
@@ -677,7 +678,7 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
             />
             <MenuRow
               label="Clear the formatting"
-              hint="Ctrl \\"
+              hint={"Ctrl \\"}
               icon={<RemoveFormatting {...ICON} />}
               onClick={() => (clearLook(store), close(), requestAnimationFrame(() => backToText(store)))}
             />
@@ -704,7 +705,7 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
                     textBoxes(store, (box) => ({ wrap: !boxes[0].wrap, w: Math.max(box.w, 20), max: undefined }))
                   }
                 />
-                <span className="flex items-center gap-2 border-t border-line px-3 py-1.5 text-[13px]">
+                <span className="flex items-center gap-2 px-4 py-1 text-[14px]">
                   <span className="flex-1">Box colour</span>
                   <ColorPick
                     label="Box colour"
@@ -727,33 +728,35 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
                 ) : null}
               </>
             ) : null}
-            <label className="flex items-center gap-2.5 border-t border-line px-3 py-2.5 text-[13px]">
-              <input
-                type="checkbox"
-                checked={view.prefs.spell}
-                onChange={(event) => store.setPrefs({ spell: event.target.checked })}
-                className="h-4 w-4 accent-[#1d1c1f]"
-              />
-              Check spelling while typing
-            </label>
-            <label className="flex items-center gap-2.5 border-t border-line px-3 py-2.5 text-[13px]">
-              <input
-                type="checkbox"
-                checked={view.prefs.auto}
-                onChange={(event) => store.setPrefs({ auto: event.target.checked })}
-                className="h-4 w-4 accent-[#1d1c1f]"
-              />
-              Turn “1.” and “-” into lists
-            </label>
-            <label className="flex items-center gap-2.5 border-t border-line px-3 py-2.5 text-[13px]">
-              <input
-                type="checkbox"
-                checked={view.prefs.room}
-                onChange={(event) => store.setPrefs({ room: event.target.checked })}
-                className="h-4 w-4 accent-[#1d1c1f]"
-              />
-              Move what is below as text grows
-            </label>
+            <div className="mt-1.5 border-t border-line px-4 py-2">
+              <label className="flex items-center gap-2.5 py-1.5 text-[13.5px]">
+                <input
+                  type="checkbox"
+                  checked={view.prefs.spell}
+                  onChange={(event) => store.setPrefs({ spell: event.target.checked })}
+                  className="h-4 w-4 shrink-0 accent-ink"
+                />
+                Check spelling while typing
+              </label>
+              <label className="flex items-center gap-2.5 py-1.5 text-[13.5px]">
+                <input
+                  type="checkbox"
+                  checked={view.prefs.auto}
+                  onChange={(event) => store.setPrefs({ auto: event.target.checked })}
+                  className="h-4 w-4 shrink-0 accent-ink"
+                />
+                Turn “1.” and “-” into lists
+              </label>
+              <label className="flex items-center gap-2.5 py-1.5 text-[13.5px]">
+                <input
+                  type="checkbox"
+                  checked={view.prefs.room}
+                  onChange={(event) => store.setPrefs({ room: event.target.checked })}
+                  className="h-4 w-4 shrink-0 accent-ink"
+                />
+                Move what is below as text grows
+              </label>
+            </div>
           </>
         )}
       </Drop>

@@ -12,11 +12,11 @@ import {
   StartOverAction,
   StudioFrame,
   StudioStage,
-  ToolText,
+  ToolIcon,
 } from "@/components/tool/kit";
 import { Filmstrip } from "@/components/tool/viewer/Filmstrip";
 import { ImageViewer, ViewTabs, type ViewMode } from "@/components/tool/viewer/ImageViewer";
-import { StudioDropzone, StudioChip } from "@/components/tool/studio/StudioDropzone";
+import { StudioDropzone } from "@/components/tool/studio/StudioDropzone";
 import { stripSource, useImageQueue } from "@/components/tool/studio/useImageQueue";
 import type { StudioImage } from "@/components/tool/studio/types";
 import {
@@ -634,12 +634,12 @@ export function CompressorStudio() {
     );
 
   return (
-    <StudioFrame id="compressor" label="Image compression studio">
+    <StudioFrame id="compressor" className="max-lg:bg-panel" label="Image compression studio">
       <StudioStage flush>
         {count === 0 || !activeItem ? (
           <StudioDropzone
             title="Drop images to compress"
-            description="Hit an exact file size, pick a quality, or cut a percentage. One image or a whole batch."
+            description="Pick a file size, a quality or a percentage. One image or a whole batch."
             buttonLabel="Choose images"
             limits="JPG, PNG, WebP, AVIF, HEIC, BMP · No file size limit"
             onChoose={() => openPicker()}
@@ -647,13 +647,6 @@ export function CompressorStudio() {
             onDragOver={onDragOver}
             onDragLeave={onDragLeave}
             onDrop={onDrop}
-            chips={
-              <>
-                <StudioChip>Exact KB or MB target</StudioChip>
-                <StudioChip>Quality slider</StudioChip>
-                <StudioChip>Batch to ZIP</StudioChip>
-              </>
-            }
           />
         ) : (
           <div
@@ -681,14 +674,12 @@ export function CompressorStudio() {
                 <ViewTabs mode={viewMode} onChange={setViewMode} afterLabel="Compressed" />
               ) : null}
               {isBatch && activeResult ? (
-                <ToolText
+                <ToolIcon
+                  label={`Save only ${activeResult.name}`}
                   onClick={() => downloadBlob(activeResult.blob, activeResult.name)}
-                  title={`Download ${activeResult.name} (${formatBytes(activeResult.bytes)})`}
-                  icon={<Download size={14} aria-hidden />}
-                  compact
                 >
-                  Save this one
-                </ToolText>
+                  <Download size={16} aria-hidden />
+                </ToolIcon>
               ) : null}
             </FileRow>
 
@@ -772,14 +763,14 @@ export function CompressorStudio() {
           data-error={error ?? (noticeTone === "error" ? notice : undefined)}
         />
 
-        {error ? <Note tone="error" className="m-3 shrink-0">{error}</Note> : null}
+        {error ? <Note tone="error" className="m-3 shrink-0 max-lg:-order-1">{error}</Note> : null}
         {activeFailure && !(notice && noticeTone === "error") ? (
-          <Note tone="error" className="m-3 shrink-0">
+          <Note tone="error" className="m-3 shrink-0 max-lg:-order-1">
             {activeItem?.file.name} could not be compressed. {activeFailure.message}
           </Note>
         ) : null}
         {notice && noticeTone !== "success" ? (
-          <Note tone={noticeTone === "error" ? "error" : "info"} className="m-3 shrink-0">
+          <Note tone={noticeTone === "error" ? "error" : "info"} className="m-3 shrink-0 max-lg:-order-1">
             {notice}
           </Note>
         ) : null}

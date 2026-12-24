@@ -503,7 +503,6 @@ const sections: LegalSection[] = [
 export default function PrivacyPage() {
   return (
     <LegalPage
-      label="Legal"
       title="Privacy Policy"
       path="/privacy"
       intro={

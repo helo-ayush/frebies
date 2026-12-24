@@ -1,9 +1,8 @@
 "use client";
 
-import { ArrowRight, Download, Loader2 } from "lucide-react";
-import { FileIcon } from "@/components/site/kit";
+import { ChevronRight, Download, FileText, Loader2 } from "lucide-react";
 import { useEditor, type EditorStore, type Format } from "./store";
-import { PlusMark, Pop } from "./ui";
+import { Caret, Pop } from "./ui";
 
 /** Every kind of file the editor can make, in the order they are offered. */
 export const KINDS: { value: Format; label: string; ext: string; hint: string }[] = [
@@ -37,7 +36,7 @@ export function SaveKey({
   return (
     <Pop
       label="Save"
-      width={348}
+      width={336}
       align="right"
       button={(open, toggle, ref) => (
         <button
@@ -50,8 +49,7 @@ export function SaveKey({
           aria-label={saving ? "Saving" : "Save"}
           data-slot="save-key"
           data-sound={open ? "close" : "open"}
-          data-tone="done"
-          className="fb-run !min-h-0 min-w-0 flex-1"
+          className="fb-run h-full !min-h-0 min-w-0 flex-1 !px-3.5 !text-[14px]"
         >
           {saving ? (
             <span
@@ -60,13 +58,11 @@ export function SaveKey({
               style={{ width: `${Math.max(6, (saving.progress ?? 0) * 100)}%` }}
             />
           ) : null}
-          <span className="fb-run-icon !w-[52px]">
-            {saving ? <Loader2 size={18} className="animate-spin" aria-hidden /> : <Download size={18} aria-hidden />}
+          <span className="fb-run-icon">
+            {saving ? <Loader2 className="animate-spin" aria-hidden /> : <Download aria-hidden />}
           </span>
-          <span className="fb-run-label justify-between gap-3">
-            {saving ? "Saving…" : "Save"}
-            {saving ? null : <PlusMark open={open} />}
-          </span>
+          <span className="fb-run-label">{saving ? "Saving…" : "Save"}</span>
+          {saving ? null : <Caret open={open} size={14} />}
         </button>
       )}
     >
@@ -101,30 +97,23 @@ function SaveMenu({
   const others = KINDS.filter((kind) => kind !== best);
   const why = origin?.why ?? "Keeps every page exactly as it looks";
   return (
-    <div>
-      <div className="p-3">
-        <p className="fb-label mb-2 flex items-center gap-2 !text-[11.5px]">
-          <span aria-hidden className="h-[7px] w-[7px] bg-accent" />
-          Recommended
-        </p>
-        <button
-          type="button"
-          data-slot="primary-action"
-          data-tone="done"
-          onClick={() => onSave(best.value)}
-          className="fb-btn fb-ear !flex !h-auto w-full !justify-start gap-3.5 !px-3.5 !py-3 text-left !normal-case"
-          style={{ ["--ear" as string]: "14px" }}
-        >
-          <FileIcon ext={best.ext} lit />
-          <span className="min-w-0 flex-1">
-            <span className="block text-[15px] font-semibold leading-tight">Save as {best.label}</span>
-            <span className="mt-1 block text-[12.5px] leading-snug text-white/65">{why}</span>
-          </span>
-          <Download size={18} aria-hidden className="shrink-0" />
-        </button>
-      </div>
-      <p className="fb-label px-3.5 pb-2 !text-[11.5px]">Other kinds</p>
-      <div className="grid grid-cols-2 border-t border-line">
+    <div className="p-1.5">
+      <button
+        type="button"
+        data-slot="primary-action"
+        data-tone="done"
+        onClick={() => onSave(best.value)}
+        className="flex w-full items-center gap-3 rounded-lg bg-hover px-3 py-3 text-left transition-colors hover:bg-active"
+      >
+        <FileText size={22} strokeWidth={1.6} aria-hidden className="shrink-0" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-semibold leading-tight">Save as {best.label}</span>
+          <span className="mt-1 block text-[13px] leading-snug text-muted">{why}</span>
+        </span>
+        <Download size={17} aria-hidden className="shrink-0" />
+      </button>
+      <p className="px-3 pb-1 pt-3 text-[12.5px] text-faint">Or save as</p>
+      <div className="grid grid-cols-2 gap-x-1">
         {others.map((kind) => (
           <button
             key={kind.value}
@@ -133,22 +122,23 @@ function SaveMenu({
             data-slot="primary-action"
             data-tone="done"
             onClick={() => onSave(kind.value)}
-            className="group flex min-h-[46px] items-center gap-2.5 border-b border-line px-3.5 text-left text-[13.5px] transition-colors odd:border-r hover:bg-white"
+            className="flex min-h-[36px] items-center justify-between gap-2 rounded-md px-3 text-left text-[14px] transition-colors hover:bg-hover [@media(pointer:coarse)]:min-h-[42px]"
           >
-            <span className="fb-wide grid h-[20px] min-w-[40px] place-items-center bg-ink px-1 text-[9.5px] leading-none tracking-normal text-on-ink transition-colors group-hover:bg-accent-deep">
-              {kind.ext}
-            </span>
             <span className="min-w-0 truncate">{kind.label}</span>
+            {kind.label.toUpperCase() === kind.ext ? null : (
+              <span className="shrink-0 text-[12px] text-faint">.{kind.ext.toLowerCase()}</span>
+            )}
           </button>
         ))}
       </div>
+      <div className="mx-3 my-1.5 border-t border-line" />
       <button
         type="button"
         onClick={onMore}
-        className="group flex h-12 w-full items-center justify-between px-3.5 text-[13.5px] font-medium transition-colors hover:bg-white"
+        className="flex min-h-[40px] w-full items-center justify-between rounded-md px-3 text-[14px] font-medium transition-colors hover:bg-hover"
       >
         Pages, file size and password
-        <ArrowRight size={15} aria-hidden className="transition-transform duration-300 group-hover:translate-x-1" />
+        <ChevronRight size={16} aria-hidden className="text-muted" />
       </button>
     </div>
   );

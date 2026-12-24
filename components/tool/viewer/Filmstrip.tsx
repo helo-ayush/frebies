@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
-import { Check, Plus, X } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Check, ImageOff, Plus, X } from "lucide-react";
 
 export type FilmItem = {
   id: string;
@@ -69,12 +69,12 @@ export function Filmstrip({
         ref={listRef}
         aria-label={label}
         onKeyDown={onKeyDown}
-        className="relative flex min-w-0 flex-1 gap-3 overflow-x-auto px-3 pb-2 pt-3 sm:gap-3.5 sm:px-4"
+        className="relative flex min-w-0 gap-3 overflow-x-auto px-3 pb-2.5 pt-3 [scrollbar-width:thin] sm:px-4"
       >
         {items.map((item) => {
           const active = item.id === activeId;
           return (
-            <li key={item.id} data-frame={item.id} data-active={active} className="group relative w-[84px] shrink-0 sm:w-[96px]">
+            <li key={item.id} data-frame={item.id} data-active={active} className="group relative w-[84px] shrink-0 sm:w-[92px]">
               <button
                 type="button"
                 onClick={() => onSelect(item.id)}
@@ -85,25 +85,21 @@ export function Filmstrip({
                 className="block w-full focus-visible:outline-none"
               >
                 <span
-                  className={`fb-checker relative block h-[56px] w-full overflow-hidden transition-shadow group-focus-within:ring-2 group-focus-within:ring-accent group-focus-within:ring-offset-2 group-focus-within:ring-offset-panel ${
+                  className={`fb-checker relative block h-[56px] w-full overflow-hidden rounded-md ring-offset-panel transition-shadow group-has-[:focus-visible]:ring-2 group-has-[:focus-visible]:ring-ink group-has-[:focus-visible]:ring-offset-2 ${
                     active
-                      ? "shadow-[0_0_0_2px_#f4f4f1,0_0_0_4px_#1d1c1f]"
-                      : "shadow-[0_0_0_1px_#cfcfcb] group-hover:shadow-[0_0_0_1px_#1d1c1f]"
+                      ? "shadow-[0_0_0_2px_rgb(var(--c-ink))]"
+                      : "shadow-[0_0_0_1px_rgb(var(--c-line-strong))] group-hover:shadow-[0_0_0_1px_rgb(var(--c-faint))]"
                   }`}
                 >
-                  {item.src ? (
-                    <img src={item.src} alt="" draggable={false} className="h-full w-full object-cover" />
-                  ) : (
-                    <span className="grid h-full w-full place-items-center text-faint">{item.placeholder}</span>
-                  )}
+                  <FrameImage key={item.src} src={item.src} placeholder={item.placeholder} />
                 </span>
                 <span
-                  className={`fb-num mt-2 flex h-4 items-center gap-1.5 text-[12px] leading-none ${
-                    active ? "font-semibold text-ink" : "text-faint"
+                  className={`fb-num mt-2 flex h-4 items-center gap-1 px-0.5 text-[12px] leading-none ${
+                    active ? "font-medium text-ink" : "text-faint"
                   }`}
                 >
                   <span className="truncate">{item.badge}</span>
-                  {item.done ? <Check size={12} strokeWidth={2.6} className="ml-auto shrink-0 text-accent-deep" aria-label="Done" /> : null}
+                  {item.done ? <Check size={12} strokeWidth={2.6} className="ml-auto shrink-0 text-success" aria-label="Done" /> : null}
                 </span>
               </button>
               {onRemove ? (
@@ -112,7 +108,7 @@ export function Filmstrip({
                   onClick={() => onRemove(item.id)}
                   aria-label={`Remove ${item.name}`}
                   data-slot="queue-remove"
-                  className="absolute -right-2 -top-2 grid h-6 w-6 place-items-center bg-ink text-on-ink opacity-0 transition hover:bg-accent-deep focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+                  className="absolute right-1 top-1 grid h-[22px] w-[22px] place-items-center rounded-full bg-black/65 text-white opacity-0 transition after:absolute after:-inset-[7px] after:content-[''] hover:bg-black/85 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
                 >
                   <X size={12} aria-hidden />
                 </button>
@@ -122,18 +118,30 @@ export function Filmstrip({
         })}
       </ul>
       {onAdd ? (
-        <div className="shrink-0 border-l border-line px-3 pt-3 sm:px-4">
+        <div className="shrink-0 py-3 pl-1 pr-3 sm:pr-4">
           <button
             type="button"
             onClick={onAdd}
             aria-label={addLabel}
             title={addLabel}
-            className="grid h-[56px] w-[56px] place-items-center border border-dashed border-line-strong text-muted transition-colors hover:border-solid hover:bg-hover hover:text-ink sm:w-[72px]"
+            className="grid h-[56px] w-[56px] place-items-center rounded-md bg-hover text-muted transition-colors hover:bg-active hover:text-ink sm:w-[64px]"
           >
             <Plus size={19} aria-hidden />
           </button>
         </div>
       ) : null}
     </div>
+  );
+}
+
+function FrameImage({ src, placeholder }: { src?: string | null; placeholder?: ReactNode }) {
+  const [failed, setFailed] = useState(false);
+  if (src && !failed) {
+    return <img src={src} alt="" draggable={false} onError={() => setFailed(true)} className="h-full w-full object-cover" />;
+  }
+  return (
+    <span className="grid h-full w-full place-items-center bg-hover text-faint">
+      {failed ? <ImageOff size={17} aria-hidden /> : placeholder}
+    </span>
   );
 }

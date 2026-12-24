@@ -3,7 +3,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSignUp } from "@clerk/react";
-import { KeyRound, UserPlus } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { AUTH_ROUTES, afterAuthDestination, sanitizeRedirectUrl } from "@/lib/auth/clerk-config";
 import {
@@ -14,7 +13,7 @@ import {
 import { FREE_OFFER } from "@/lib/site/offer";
 import { useAuthSession } from "./AuthContext";
 import { AuthCodeVerification } from "./AuthCodeVerification";
-import { AuthDivider, AuthErrorBanner, AuthHeading, AuthLegalNote, AuthShell } from "./AuthShell";
+import { AUTH_QUIET_BUTTON, AuthDivider, AuthErrorBanner, AuthHeading, AuthLegalNote, AuthOtherPage, AuthShell } from "./AuthShell";
 import { AuthField, AuthSubmit, PasswordInput } from "./AuthSubmit";
 import { GoogleOAuthButton } from "./GoogleOAuthButton";
 
@@ -88,7 +87,7 @@ function SignUpView({
     error?.code === "identifier_already_exists";
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <AuthHeading title="Create an account">
         {step === "verify_email"
           ? "Type the code from your email. It opens your account on the last digit."
@@ -113,10 +112,8 @@ function SignUpView({
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -14 }}
             transition={{ duration: 0.2 }}
-            className="space-y-5"
+            className="space-y-4"
           >
-            <AuthLegalNote action="creating an account" />
-
             <GoogleOAuthButton
               label="Sign up with Google"
               loading={oauthBusy}
@@ -126,7 +123,7 @@ function SignUpView({
 
             <AuthDivider>or with email</AuthDivider>
 
-            <form onSubmit={onSubmitDetails} className="space-y-5">
+            <form onSubmit={onSubmitDetails} className="space-y-4">
               <AuthField id="signup-email" label="Email address">
                 <input
                   id="signup-email"
@@ -136,7 +133,7 @@ function SignUpView({
                   placeholder="you@domain.com"
                   value={email}
                   onChange={(e) => onEmailChange(e.target.value)}
-                  className="fb-input !h-[52px] !text-[16px]"
+                  className="fb-input !h-11 !text-[16px]"
                 />
               </AuthField>
 
@@ -147,7 +144,7 @@ function SignUpView({
                     animate={{ opacity: 1, height: "auto" }}
                     exit={{ opacity: 0, height: 0 }}
                     transition={{ duration: 0.2 }}
-                    className="overflow-hidden"
+                    className="-mx-1 overflow-hidden px-1 pb-1"
                   >
                     <AuthField id="signup-password" label="Password" hint="8 characters or more">
                       <PasswordInput
@@ -170,16 +167,15 @@ function SignUpView({
               <AuthSubmit
                 label={method === "code" ? "Send me a code" : "Create account"}
                 busyLabel="Setting up…"
-                busy={busy}
+                busy={busy && !oauthBusy}
                 disabled={oauthBusy || !email.trim() || (method === "password" && !password)}
-                icon={method === "code" ? <UserPlus size={19} aria-hidden /> : <KeyRound size={19} aria-hidden />}
               />
             </form>
 
             <button
               type="button"
               onClick={() => onSwitchMethod(method === "code" ? "password" : "code")}
-              className="text-[14px] font-semibold underline decoration-line-strong underline-offset-4 transition-colors hover:text-accent-deep"
+              className={AUTH_QUIET_BUTTON}
             >
               {method === "code" ? "Set a password instead" : "Use an email code instead"}
             </button>
@@ -216,7 +212,7 @@ function SignUpView({
             exit={{ opacity: 0, x: 14 }}
             transition={{ duration: 0.2 }}
             onSubmit={onSubmitMissingFields}
-            className="space-y-5"
+            className="space-y-4"
           >
             {(missingFields.includes("first_name") || missingFields.includes("last_name")) && (
               <div className="grid grid-cols-2 gap-3">
@@ -230,7 +226,7 @@ function SignUpView({
                       placeholder="Alex"
                       value={firstName}
                       onChange={(e) => onFirstNameChange(e.target.value)}
-                      className="fb-input !h-[52px] !text-[16px]"
+                      className="fb-input !h-11 !text-[16px]"
                     />
                   </AuthField>
                 )}
@@ -244,7 +240,7 @@ function SignUpView({
                       placeholder="Rivera"
                       value={lastName}
                       onChange={(e) => onLastNameChange(e.target.value)}
-                      className="fb-input !h-[52px] !text-[16px]"
+                      className="fb-input !h-11 !text-[16px]"
                     />
                   </AuthField>
                 )}
@@ -261,7 +257,7 @@ function SignUpView({
                   placeholder="alexrivera"
                   value={username}
                   onChange={(e) => onUsernameChange(e.target.value)}
-                  className="fb-input !h-[52px] !text-[16px]"
+                  className="fb-input !h-11 !text-[16px]"
                 />
               </AuthField>
             )}
@@ -285,11 +281,17 @@ function SignUpView({
               label="Finish"
               busyLabel="Finishing…"
               busy={busy}
-              icon={<UserPlus size={19} aria-hidden />}
             />
           </motion.form>
         )}
       </AnimatePresence>
+
+      {step !== "verify_email" && (
+        <div className="space-y-3">
+          {step === "details" && <AuthLegalNote action="creating an account" />}
+          <AuthOtherPage question="Already have an account?" label="Sign in" href={signInHref} />
+        </div>
+      )}
     </div>
   );
 }
@@ -628,7 +630,7 @@ export function SignUpClient() {
   const initialEmail = searchParams.get("email")?.trim() ?? "";
 
   return (
-    <AuthShell mode="sign-up" redirectUrl={redirectUrl} email={initialEmail}>
+    <AuthShell redirectUrl={redirectUrl}>
       {clerkEnabled ? (
         <ClerkSignUpFlow redirectUrl={redirectUrl} initialEmail={initialEmail} />
       ) : (

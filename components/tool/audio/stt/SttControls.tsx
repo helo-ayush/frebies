@@ -2,7 +2,7 @@
 
 import { Field, Segmented } from "@/components/tool/kit";
 import { PaidToggle } from "@/components/tool/paid/PaidControls";
-import { RailCards, RailHint } from "@/components/tool/studio/RailControls";
+import { RailHint } from "@/components/tool/studio/RailControls";
 import {
   STT_FORMATS,
   STT_LANGUAGES,
@@ -29,7 +29,7 @@ export function SttControls({
   const subtitles = settings.format !== "txt";
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-6">
       <Field label="Spoken language">
         <select
           aria-label="Spoken language"
@@ -56,11 +56,10 @@ export function SttControls({
       </Field>
 
       <Field label="Output format">
-        <RailCards
+        <Segmented
           label="Output format"
-          columns={3}
           value={settings.format}
-          options={STT_FORMATS.map((format) => ({ value: format.value, label: format.label, note: format.hint }))}
+          options={STT_FORMATS.map((format) => ({ value: format.value, label: format.label }))}
           onChange={(value) =>
             onPatch({
               format: value as SttFormat,
@@ -68,6 +67,7 @@ export function SttControls({
             })
           }
         />
+        <RailHint>{STT_FORMATS.find((entry) => entry.value === settings.format)?.hint}</RailHint>
       </Field>
 
       <Field label="Transcript">

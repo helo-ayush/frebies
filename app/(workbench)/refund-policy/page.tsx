@@ -199,7 +199,6 @@ const sections: LegalSection[] = [
 export default function RefundPolicyPage() {
   return (
     <LegalPage
-      label="Legal"
       title="Refunds and Cancellations"
       path="/refund-policy"
       intro={

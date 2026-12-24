@@ -130,7 +130,9 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
                     <span className="block text-[14px] font-medium">{row.tool.name}</span>
                     <span className="block truncate text-[13px] text-muted">{row.tool.tagline}</span>
                   </span>
-                  <span className="shrink-0 text-[12.5px] text-faint">{seamLabel(row.tool)}</span>
+                  <span className={`shrink-0 text-[12.5px] ${on ? "text-muted" : "text-faint"}`}>
+                    {row.tool.status === "soon" ? "Coming soon" : seamLabel(row.tool)}
+                  </span>
                 </>
               ) : (
                 <>

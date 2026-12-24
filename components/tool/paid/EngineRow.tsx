@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
 import { Loader2 } from "lucide-react";
-import { ToolText } from "@/components/tool/kit";
 
 const DOT = {
-  ready: "bg-accent",
-  booting: "fb-blink bg-accent",
+  ready: "bg-success",
+  booting: "animate-pulse bg-accent",
   error: "bg-danger",
   asleep: "bg-faint",
 } as const;
@@ -26,20 +25,21 @@ export function EngineRow({
   icon?: ReactNode;
 }) {
   return (
-    <div className="-mx-4 mt-3 flex min-h-[60px] items-center justify-between gap-3 border-t border-line px-4 pt-3 text-[13.5px] text-muted sm:-mx-5 sm:px-5">
+    <div className="-mx-4 mt-3 flex min-h-[52px] items-center justify-between gap-3 border-t border-line px-4 pt-3 text-[13px] text-muted sm:-mx-5 sm:px-5">
       <span role="status" className="flex min-w-0 items-center gap-2.5">
-        <span aria-hidden className={`h-2.5 w-2.5 shrink-0 ${DOT[state]}`} />
+        <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${DOT[state]}`} />
         <span className="fb-num min-w-0">{label}</span>
       </span>
       {actionLabel && onAction ? (
-        <ToolText
+        <button
+          type="button"
           onClick={onAction}
           disabled={busy}
-          icon={busy ? <Loader2 size={14} className="animate-spin" aria-hidden /> : icon}
-          className="shrink-0"
+          className="-mr-2.5 inline-flex h-9 shrink-0 items-center gap-2 rounded-md px-2.5 text-[13px] font-medium text-ink transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50"
         >
+          {busy ? <Loader2 size={14} className="animate-spin" aria-hidden /> : icon}
           {actionLabel}
-        </ToolText>
+        </button>
       ) : null}
     </div>
   );

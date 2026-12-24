@@ -108,7 +108,6 @@ const sections: LegalSection[] = [
 export default function AboutPage() {
   return (
     <LegalPage
-      label="Company"
       title="About frebies"
       path="/about"
       intro={<p>Every tool you need for everyday files, mostly free.</p>}

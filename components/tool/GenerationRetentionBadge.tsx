@@ -8,10 +8,10 @@ import {
 } from "@/lib/storage/retention";
 
 const TONE_STYLES = {
-  healthy: "border-line-strong text-muted",
-  warning: "border-accent text-accent-deep",
-  critical: "border-danger text-danger",
-  expired: "border-danger/50 text-danger",
+  healthy: "bg-hover text-muted",
+  warning: "bg-accent-soft text-accent-text",
+  critical: "bg-danger-soft text-danger",
+  expired: "bg-danger-soft text-danger",
 } as const;
 
 export function GenerationExpiryBadge({
@@ -30,7 +30,7 @@ export function GenerationExpiryBadge({
   return (
     <span
       title={title}
-      className={`fb-num inline-flex h-6 items-center gap-1.5 border px-2 text-[12px] font-medium ${TONE_STYLES[tone]}`}
+      className={`fb-num inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[12px] font-medium ${TONE_STYLES[tone]}`}
     >
       <Clock size={11} className="shrink-0 opacity-80" aria-hidden />
       <span>{label}</span>

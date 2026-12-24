@@ -286,7 +286,7 @@ export const ObjectArt = memo(function ObjectArt({ object, store }: { object: Ed
 
 export const NoteArt = ({ color, size = 20 }: { color: string; size?: number }) => (
   <span
-    className="grid place-items-center border border-ink text-ink"
+    className="grid place-items-center rounded-[3px] border border-ink/50 text-ink"
     style={{ width: size, height: size, background: color }}
   >
     <MessageSquare size={size * 0.62} strokeWidth={2} aria-hidden />

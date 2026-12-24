@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { ToolIcon } from "@/components/tool/kit";
 import { Filmstrip } from "./Filmstrip";
 import { ImageViewer } from "./ImageViewer";
 
@@ -63,22 +64,16 @@ export function Lightbox({
     >
       {open ? (
         <>
-          <div className="fb-result shrink-0 bg-ink text-on-ink">
-            <div className="flex min-h-[60px] flex-wrap items-stretch">
-              <div className="flex min-w-[120px] flex-1 flex-col justify-center px-5 py-2.5">
-                <p className="truncate text-[15px] font-semibold">{title}</p>
-                {meta ? <p className="fb-num truncate text-[13px] text-white/60">{meta}</p> : null}
+          <div className="fb-result shrink-0 border-b border-line bg-panel">
+            <div className="flex min-h-[56px] items-center gap-2 py-2 pl-4 pr-2 sm:pl-5 sm:pr-3">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[14.5px] font-semibold">{title}</p>
+                {meta ? <p className="fb-num mt-0.5 truncate text-[13px] text-muted">{meta}</p> : null}
               </div>
               {actions}
-              <button
-                type="button"
-                onClick={() => ref.current?.close()}
-                aria-label="Close viewer"
-                data-slot="viewer-close"
-                className="grid w-[60px] place-items-center border-l border-white/15 transition-colors hover:bg-raised hover:text-ink"
-              >
-                <X size={19} aria-hidden />
-              </button>
+              <ToolIcon label="Close viewer" onClick={() => ref.current?.close()} slot="viewer-close" className="[@media(hover:none)]:h-10 [@media(hover:none)]:w-10">
+                <X size={18} aria-hidden />
+              </ToolIcon>
             </div>
           </div>
           <div className="flex min-h-0 flex-1 flex-col">{children}</div>
@@ -148,7 +143,7 @@ export function ImageLightbox({
                 id: item.id,
                 name: item.name,
                 src: item.src,
-                badge: String(at + 1).padStart(2, "0"),
+                badge: String(at + 1),
               }))}
             />
           ) : null}

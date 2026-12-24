@@ -804,7 +804,7 @@ export function FieldBar({ store, object }: { store: EditorStore; object: FieldO
             type="checkbox"
             checked={Boolean(object.required)}
             onChange={(event) => store.patch<FieldObject>(object.id, { required: event.target.checked || undefined })}
-            className="h-4 w-4 accent-[#1d1c1f]"
+            className="h-4 w-4 accent-ink"
           />
           Has to be filled in
         </label>
@@ -838,9 +838,12 @@ export function NoteBar({ store, objects }: { store: EditorStore; objects: NoteO
             store.setPrefs({ note: item });
             if (ids.length > 0) store.patchMany(ids, () => ({ color: item }) as Partial<EditObject>);
           }}
-          className={`h-7 w-7 shrink-0 border-2 ${color === item ? "border-ink" : "border-transparent"}`}
+          className={`grid h-9 w-9 shrink-0 place-items-center rounded-md [@media(pointer:coarse)]:h-10 ${color === item ? "bg-active" : "hover:bg-hover"}`}
         >
-          <span className="block h-full w-full border border-ink/30" style={{ background: item }} />
+          <span
+            className={`block h-5 w-5 rounded-full ${color === item ? "ring-2 ring-ink ring-offset-2 ring-offset-active" : ""}`}
+            style={{ background: item }}
+          />
         </button>
       ))}
       {ids.length > 0 ? <Ends store={store} objects={objects} plain /> : <Hint>Click where the comment belongs.</Hint>}

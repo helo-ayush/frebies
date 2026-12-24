@@ -19,6 +19,7 @@ export function PdfDropzone({
   onDragLeave: (event: DragEvent<HTMLDivElement>) => void;
   onDrop: (event: DragEvent<HTMLDivElement>) => void;
   chips?: ReactNode;
+  children?: ReactNode;
 }) {
   return <Dropzone note={note} {...props} />;
 }

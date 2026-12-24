@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useId } from "react";
+import { TEXT_LINK } from "@/components/billing/styles";
 
 /**
  * The one box a run that copies a voice needs (Text to Speech with a cloned voice, a dub that clones anyone's
@@ -27,7 +28,7 @@ export function VoiceConsent({
         required
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
-        className="mt-[2px] h-4 w-4 shrink-0 cursor-pointer accent-[var(--fb-coral-deep)]"
+        className="mt-[2px] h-4 w-4 shrink-0 cursor-pointer accent-ink"
       />
       <span>
         <label htmlFor={id} className="cursor-pointer text-ink">
@@ -38,7 +39,7 @@ export function VoiceConsent({
           href="/terms#voices"
           target="_blank"
           rel="noopener"
-          className="font-semibold text-ink underline decoration-[color:var(--fb-line-strong)] underline-offset-[3px] hover:text-[var(--fb-coral-deep)]"
+          className={TEXT_LINK}
         >
           Terms
         </Link>

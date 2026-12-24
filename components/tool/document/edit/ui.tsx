@@ -6,6 +6,18 @@ import { Check, ChevronDown, Pipette } from "lucide-react";
 
 /** Small controls of the editor's bars. None of them take the caret out of the text being edited. */
 
+/** Shapes the bars, panels and dialogs share. */
+export const QUIET =
+  "inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-md border border-line-strong bg-raised px-4 text-[14px] font-medium transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-40";
+/** Choices on one soft track, the picked one raised. */
+export const TRACK = "flex rounded-lg bg-active p-0.5";
+export const segment = (on: boolean) =>
+  `inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-[13px] font-medium transition-colors [@media(pointer:coarse)]:h-9 ${
+    on ? "bg-key text-ink shadow-[0_1px_2px_rgb(0_0_0/0.12)]" : "text-muted hover:text-ink"
+  }`;
+/** Fingers get bigger keys. */
+const FINGER = "[@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10";
+
 const keepCaret = (event: { preventDefault: () => void; pointerType?: string }) => event.preventDefault();
 
 export function BarButton({
@@ -41,7 +53,7 @@ export function BarButton({
       data-sound={sound}
       onMouseDown={keepCaret}
       onClick={onClick}
-      className={`grid h-9 min-w-9 shrink-0 place-items-center px-1.5 transition-colors disabled:pointer-events-none disabled:opacity-30 ${
+      className={`grid h-9 min-w-9 shrink-0 place-items-center rounded-md px-1.5 transition-colors focus-visible:-outline-offset-2 disabled:pointer-events-none disabled:opacity-30 ${FINGER} ${
         active ? "fb-ed-on" : "hover:bg-hover"
       } ${className}`}
     >
@@ -79,7 +91,7 @@ export function BarText({
       data-sound={sound}
       onMouseDown={keepCaret}
       onClick={onClick}
-      className={`inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap px-2.5 text-[13px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-30 ${
+      className={`inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-2.5 text-[13px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-30 ${FINGER} ${
         active ? "fb-ed-on" : danger ? "hover:bg-danger-soft hover:text-danger" : "hover:bg-hover"
       }`}
     >
@@ -89,23 +101,16 @@ export function BarText({
   );
 }
 
-/** The landing page's plus: it turns into a cross while its panel is open. */
-export const PlusMark = ({ open }: { open?: boolean }) => (
-  <svg
+/** Says that a key opens a panel below it. */
+export const Caret = ({ open, size = 12 }: { open?: boolean; size?: number }) => (
+  <ChevronDown
+    size={size}
     aria-hidden
-    width="8"
-    height="8"
-    viewBox="0 0 10 10"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.6"
-    className={`shrink-0 transition-transform duration-300 ${open ? "rotate-45" : ""}`}
-  >
-    <path d="M5 0v10M0 5h10" />
-  </svg>
+    className={`shrink-0 opacity-60 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+  />
 );
 
-export const Rule = () => <span aria-hidden className="mx-1 h-6 w-px shrink-0 bg-line-strong" />;
+export const Rule = () => <span aria-hidden className="mx-1.5 h-5 w-px shrink-0 bg-line" />;
 
 /** A panel that opens under its button, above everything, and closes when left. */
 export function Pop({
@@ -191,7 +196,7 @@ export function Pop({
               aria-label={label}
               data-editor-panel
               data-up={place?.up || undefined}
-              className={`fixed z-[120] overflow-y-auto overscroll-contain border border-line-strong bg-panel text-ink ${place ? "fb-ed-pop" : ""}`}
+              className={`fixed z-[120] overflow-y-auto overscroll-contain rounded-xl border border-line bg-raised text-ink shadow-pop ${place ? "fb-ed-pop" : ""}`}
               style={{ left: place?.left ?? -9999, top: place?.top ?? 0, width, maxHeight: place?.max }}
             >
               {children(close)}
@@ -225,19 +230,15 @@ export function MenuRow({
       data-sound={sound}
       onMouseDown={keepCaret}
       onClick={onClick}
-      className={`group flex min-h-[42px] w-full items-center gap-3 border-b border-line px-3 py-2 text-left text-[14px] transition-[padding,background-color] duration-200 last:border-b-0 ${
-        active ? "fb-ed-row-on" : "hover:bg-hover hover:pl-4"
+      className={`mx-1.5 flex min-h-[36px] w-[calc(100%-0.75rem)] items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[14px] transition-colors first:mt-1.5 last:mb-1.5 [@media(pointer:coarse)]:min-h-[42px] ${
+        active ? "fb-ed-row-on font-medium" : "hover:bg-hover"
       }`}
     >
       {icon ? (
-        <span
-          className={`grid w-6 shrink-0 place-items-center transition-colors group-hover:text-accent-deep ${active ? "text-accent-deep" : ""}`}
-        >
-          {icon}
-        </span>
+        <span className={`grid min-w-5 shrink-0 place-items-center ${active ? "" : "text-muted"}`}>{icon}</span>
       ) : null}
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {hint ? <span className="fb-num shrink-0 text-[12px] text-faint">{hint}</span> : null}
+      {hint ? <span className="fb-num shrink-0 text-[12.5px] text-faint">{hint}</span> : null}
     </button>
   );
 }
@@ -286,7 +287,7 @@ export function ColorPick({
   return (
     <Pop
       label={label}
-      width={212}
+      width={236}
       button={(open, toggle, ref) => (
         <button
           ref={ref}
@@ -297,20 +298,20 @@ export function ColorPick({
           disabled={disabled}
           onMouseDown={keepCaret}
           onClick={toggle}
-          className={`flex h-9 shrink-0 items-center gap-1.5 px-1.5 transition-colors disabled:pointer-events-none disabled:opacity-30 ${open ? "bg-hover" : "hover:bg-hover"}`}
+          className={`flex h-9 shrink-0 items-center gap-1.5 rounded-md px-1.5 transition-colors [@media(pointer:coarse)]:h-10 disabled:pointer-events-none disabled:opacity-30 ${open ? "bg-hover" : "hover:bg-hover"}`}
         >
           {icon ? <span className="grid place-items-center">{icon}</span> : null}
           <span
-            className={`block h-[18px] w-[26px] border border-ink/40 ${value ? "" : "bg-white bg-[linear-gradient(to_top_right,transparent_calc(50%-1px),#d8431b_calc(50%-1px),#d8431b_calc(50%+1px),transparent_calc(50%+1px))]"}`}
+            className={`block h-[18px] w-[22px] rounded-[5px] border border-ink/30 ${value ? "" : "bg-white bg-[linear-gradient(to_top_right,transparent_calc(50%-1px),#d8431b_calc(50%-1px),#d8431b_calc(50%+1px),transparent_calc(50%+1px))]"}`}
             style={value ? { background: value } : undefined}
           />
-          <ChevronDown size={12} aria-hidden />
+          <Caret open={open} />
         </button>
       )}
     >
       {(close) => (
         <div className="p-3">
-          <div className="grid grid-cols-8 gap-1">
+          <div className="grid grid-cols-8 gap-1.5">
             {SWATCHES.map((color) => (
               <button
                 key={color}
@@ -322,13 +323,13 @@ export function ColorPick({
                   onChange(color);
                   close();
                 }}
-                className={`h-[19px] border ${value?.toLowerCase() === color ? "border-ink outline outline-2 outline-accent" : "border-ink/25 hover:border-ink"}`}
+                className={`aspect-square rounded-sm border border-ink/15 transition-transform hover:scale-110 ${value?.toLowerCase() === color ? "ring-2 ring-ink ring-offset-2 ring-offset-raised" : ""}`}
                 style={{ background: color }}
               />
             ))}
           </div>
           <div className="mt-3 flex items-center gap-2">
-            <label className="flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 border border-line-strong bg-white px-2 text-[12.5px]">
+            <label className="flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md border border-line-strong bg-raised px-2 text-[13px] hover:bg-hover">
               <input
                 type="color"
                 value={value ?? "#000000"}
@@ -351,7 +352,7 @@ export function ColorPick({
                     .then((result) => onChange(result.sRGBHex))
                     .catch(() => undefined);
                 }}
-                className="grid h-9 w-9 shrink-0 place-items-center border border-line-strong bg-white hover:border-ink hover:text-accent-deep"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-line-strong bg-raised hover:bg-hover"
               >
                 <Pipette size={15} aria-hidden />
               </button>
@@ -365,7 +366,7 @@ export function ColorPick({
                 onNone();
                 close();
               }}
-              className="mt-2 flex h-9 w-full items-center justify-between border border-line-strong bg-white px-2.5 text-[13px] hover:bg-hover"
+              className="mt-2 flex h-9 w-full items-center justify-between rounded-md px-2 text-[13px] font-medium hover:bg-hover"
             >
               None
               {value === null ? <Check size={14} aria-hidden /> : null}
@@ -416,7 +417,7 @@ export function NumberBox({
     setTyped(null);
   };
   return (
-    <span className="flex h-9 shrink-0 items-center border border-line-strong bg-white">
+    <span className="flex h-9 shrink-0 items-center overflow-hidden rounded-md border border-line-strong bg-raised transition-colors focus-within:border-ink hover:border-faint/70 focus-within:hover:border-ink [@media(pointer:coarse)]:h-10">
       <input
         aria-label={label}
         title={label}
@@ -440,7 +441,7 @@ export function NumberBox({
             onDone?.();
           }
         }}
-        className="fb-num h-full bg-transparent px-2 text-[13.5px] outline-none focus-visible:outline-none disabled:opacity-40"
+        className="fb-num h-full bg-transparent px-2 text-[13.5px] text-ink outline-none focus-visible:outline-none disabled:opacity-40"
         style={{ width }}
       />
       {suffix ? <span className="pr-2 text-[12px] text-faint">{suffix}</span> : null}
@@ -457,9 +458,9 @@ export function NumberBox({
               disabled={disabled}
               onMouseDown={keepCaret}
               onClick={toggle}
-              className="grid h-full w-6 place-items-center border-l border-line hover:bg-hover disabled:opacity-40"
+              className="grid h-full w-6 place-items-center hover:bg-hover disabled:opacity-40"
             >
-              <ChevronDown size={12} aria-hidden />
+              <Caret open={open} />
             </button>
           )}
         >
@@ -474,7 +475,7 @@ export function NumberBox({
                   set(preset);
                   close();
                 }}
-                className={`fb-num block h-8 w-full px-3 text-left text-[13.5px] ${value === preset ? "fb-ed-row-on" : "hover:bg-hover"}`}
+                className={`fb-num mx-1 block h-8 w-[calc(100%-0.5rem)] rounded-md px-2.5 text-left text-[13.5px] first:mt-1 last:mb-1 ${value === preset ? "fb-ed-row-on font-medium" : "hover:bg-hover"}`}
               >
                 {preset}
               </button>

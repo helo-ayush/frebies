@@ -25,8 +25,8 @@ export function ThemeSwitch({ className = "" }: { className?: string }) {
             aria-label={label}
             title={label}
             onClick={() => setTheme(value)}
-            className={`grid h-7 flex-1 place-items-center rounded-sm px-2 transition-colors ${
-              on ? "bg-raised text-ink shadow-[0_1px_2px_rgb(0_0_0/0.12)]" : "text-faint hover:text-ink"
+            className={`grid h-7 max-lg:h-9 flex-1 place-items-center rounded-sm px-2 transition-colors ${
+              on ? "bg-key text-ink shadow-[0_1px_2px_rgb(0_0_0/0.12)]" : "text-faint hover:text-ink"
             }`}
           >
             <Icon size={15} strokeWidth={1.8} aria-hidden />

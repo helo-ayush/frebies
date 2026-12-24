@@ -1,9 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from "react";
-import { ShieldCheck } from "lucide-react";
 import { AuthSubmit } from "./AuthSubmit";
-import { useAuthStage } from "./AuthShell";
 
 const OTP_LENGTH = 6;
 
@@ -32,17 +30,10 @@ export function AuthCodeVerification({
   const [resending, setResending] = useState(false);
   const inputsRef = useRef<Array<HTMLInputElement | null>>([]);
   const formRef = useRef<HTMLFormElement>(null);
-  const { show } = useAuthStage();
 
   useEffect(() => {
     inputsRef.current[0]?.focus();
   }, []);
-
-  // The machine reads the code back as it is typed.
-  useEffect(() => {
-    show(["CODE", code.padEnd(OTP_LENGTH, "·")]);
-  }, [code, show]);
-  useEffect(() => () => show(null), [show]);
 
   // The sixth digit is the go-ahead: no button to reach for.
   const sentFor = useRef("");
@@ -133,22 +124,22 @@ export function AuthCodeVerification({
   }
 
   return (
-    <form ref={formRef} onSubmit={onSubmit} className="space-y-6">
-      <div className="flex items-stretch border border-line-strong bg-raised">
-        <div className="min-w-0 flex-1 px-4 py-3">
+    <form ref={formRef} onSubmit={onSubmit} className="space-y-5">
+      <div className="flex items-center gap-2 rounded-lg bg-hover py-2 pl-3.5 pr-2">
+        <div className="min-w-0 flex-1">
           <p className="text-[13px] text-muted">{title}</p>
-          <p className="mt-0.5 truncate text-[15.5px] font-semibold">{email}</p>
+          <p className="truncate text-[14.5px] font-medium">{email}</p>
         </div>
         <button
           type="button"
           onClick={onChangeEmail}
-          className="shrink-0 border-l border-line-strong px-5 text-[13px] font-medium transition-colors hover:bg-hover hover:text-ink"
+          className="h-10 shrink-0 rounded-md px-3 text-[14px] font-medium text-muted transition-colors hover:bg-active hover:text-ink"
         >
           Change
         </button>
       </div>
 
-      <div role="group" aria-label="6-digit verification code" className="grid grid-cols-6">
+      <div role="group" aria-label="6-digit verification code" className="grid grid-cols-6 gap-2">
         {digits.map((digit, index) => (
           <input
             key={index}
@@ -164,9 +155,7 @@ export function AuthCodeVerification({
             onChange={(e) => setDigit(index, e.target.value)}
             onKeyDown={(e) => handleKeyDown(index, e)}
             onPaste={handlePaste}
-            className={`fb-wide -ml-px h-[68px] w-full border text-center !text-[28px] outline-none transition-colors first:ml-0 focus:relative focus:z-[1] focus:border-ink focus:shadow-[inset_0_-4px_0_#f2552c] focus-visible:outline-none ${
-              digit ? "border-line-strong bg-raised" : "border-line-strong bg-canvas hover:bg-raised"
-            }`}
+            className="fb-input fb-num !h-[52px] w-full !px-0 text-center !text-[21px] font-semibold"
           />
         ))}
       </div>
@@ -176,16 +165,15 @@ export function AuthCodeVerification({
         busyLabel="Checking the code…"
         busy={busy}
         disabled={code.length < OTP_LENGTH}
-        icon={<ShieldCheck size={19} aria-hidden />}
       />
 
-      <div className="flex items-center justify-between gap-4 text-[14px]">
+      <div className="flex items-center justify-center gap-1 text-[14px]">
         <span className="text-muted">No email yet?</span>
         <button
           type="button"
           onClick={handleResend}
           disabled={cooldown > 0 || resending || busy}
-          className="fb-num font-semibold underline decoration-line-strong underline-offset-4 transition-colors hover:text-accent-deep disabled:cursor-not-allowed disabled:text-faint disabled:no-underline"
+          className="fb-num h-10 rounded-md px-2 font-medium transition-colors hover:bg-hover disabled:pointer-events-none disabled:text-faint"
         >
           {resending ? "Sending…" : cooldown > 0 ? `Resend in ${cooldown}s` : "Resend code"}
         </button>

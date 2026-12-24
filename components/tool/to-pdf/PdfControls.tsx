@@ -1,11 +1,10 @@
 "use client";
 
-import { FileCog, Sparkles } from "lucide-react";
 import { Field, Segmented } from "@/components/tool/kit";
 import { RailSection } from "@/components/tool/studio/RailSection";
 import { RailSlider } from "@/components/tool/studio/RailSlider";
 import { RailSwitch } from "@/components/tool/studio/RailSwitch";
-import { RailCards, RailEnds, RailHint, RailLabel, RailPick } from "@/components/tool/studio/RailControls";
+import { RailHint, RailLabel, RailPick } from "@/components/tool/studio/RailControls";
 import {
   MARGINS,
   ORIENTATIONS,
@@ -17,7 +16,6 @@ import {
   type MarginId,
   type PageNumberPosition,
   type PageOrientation,
-  type PageSizeId,
   type PdfFit,
   type PdfSettings,
 } from "./model";
@@ -65,16 +63,10 @@ export function PdfControls({
   return (
     <div className="space-y-7">
       <Field label="Paper size" hint={size.detail}>
-        <RailCards
+        <RailPick
           label="Paper size"
-          columns={3}
           value={settings.pageSize}
-          options={PAGE_SIZES.map((option) => ({
-            value: option.id,
-            label: option.label,
-            title: option.detail,
-            icon: <PaperMiniature id={option.id} />,
-          }))}
+          options={PAGE_SIZES.map((option) => ({ value: option.id, label: option.label, title: option.detail }))}
           onChange={(pageSize) => onPatch({ pageSize })}
         />
       </Field>
@@ -123,49 +115,57 @@ export function PdfControls({
         </Field>
       )}
 
-      <Field label="Paper color">
-        <RailPick
-          label="Paper color"
-          columns={3}
-          value={settings.background}
-          options={PDF_BACKGROUNDS.map((background) => ({
-            value: background.id,
-            label: (
-              <>
-                <span
-                  aria-hidden
-                  className="h-4 w-4 shrink-0 border border-black/25"
-                  style={{ background: background.value }}
-                />
-                {background.label}
-              </>
-            ),
-          }))}
-          onChange={(background) => onPatch({ background })}
-        />
-      </Field>
-
-      <div>
-        <RailSwitch
-          label="Page numbers"
-          description={`Prints “1 / ${pageCount || 1}” at the bottom of every page.`}
-          checked={settings.pageNumbers}
-          onChange={(checked) => onPatch({ pageNumbers: checked })}
-        />
-        {settings.pageNumbers && (
-          <Segmented
-            label="Page number position"
-            className="mt-3"
-            options={NUMBER_POSITIONS}
-            value={settings.pageNumberPosition}
-            onChange={(pageNumberPosition) => onPatch({ pageNumberPosition })}
-          />
-        )}
-      </div>
-
-      <div className="-mx-4 border-t border-line px-4 sm:-mx-5 sm:px-5">
+      <div className="-mx-4 border-t border-line px-4 pt-3 sm:-mx-5 sm:px-5">
         <RailSection
-          icon={FileCog}
+          title="Paper color & numbers"
+          defaultOpen={false}
+          aside={settings.pageNumbers ? "Numbered" : undefined}
+        >
+          <div className="space-y-5">
+            <div>
+              <RailLabel>Color</RailLabel>
+              <RailPick
+                label="Paper color"
+                columns={3}
+                value={settings.background}
+                options={PDF_BACKGROUNDS.map((background) => ({
+                  value: background.id,
+                  label: (
+                    <>
+                      <span
+                        aria-hidden
+                        className="h-4 w-4 shrink-0 rounded-full border border-line-strong"
+                        style={{ background: background.value }}
+                      />
+                      {background.label}
+                    </>
+                  ),
+                }))}
+                onChange={(background) => onPatch({ background })}
+              />
+            </div>
+
+            <div>
+              <RailSwitch
+                label="Page numbers"
+                description={`Prints “1 / ${pageCount || 1}” at the bottom of every page.`}
+                checked={settings.pageNumbers}
+                onChange={(checked) => onPatch({ pageNumbers: checked })}
+              />
+              {settings.pageNumbers && (
+                <Segmented
+                  label="Page number position"
+                  className="mt-3"
+                  options={NUMBER_POSITIONS}
+                  value={settings.pageNumberPosition}
+                  onChange={(pageNumberPosition) => onPatch({ pageNumberPosition })}
+                />
+              )}
+            </div>
+          </div>
+        </RailSection>
+
+        <RailSection
           title="File name & quality"
           defaultOpen={false}
           aside={settings.grayscale ? "B&W" : `${settings.quality}%`}
@@ -180,7 +180,7 @@ export function PdfControls({
                   maxLength={60}
                   onChange={(event) => onPatch({ filename: event.target.value })}
                   placeholder="images"
-                  className="h-11 w-full pl-3 pr-12 text-[15px]"
+                  className="h-10 w-full pl-3 pr-12 text-[14px]"
                 />
                 <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-faint">
                   .pdf
@@ -196,7 +196,7 @@ export function PdfControls({
             />
 
             <div>
-              <RailLabel className="!mb-1" value={`${settings.quality}%`}>
+              <RailLabel className="!mb-0" value={`${settings.quality}%`}>
                 Image quality
               </RailLabel>
               <RailSlider
@@ -208,7 +208,6 @@ export function PdfControls({
                 onValueChange={(quality) => onPatch({ quality })}
                 className=""
               />
-              <RailEnds left="Smaller file" right="Sharper print" />
               <RailPick
                 className="mt-3"
                 label="Quality presets"
@@ -221,21 +220,5 @@ export function PdfControls({
         </RailSection>
       </div>
     </div>
-  );
-}
-
-/** The sheet's own proportions, in whatever colour the cell gives it. */
-function PaperMiniature({ id }: { id: PageSizeId }) {
-  if (id === "fit") return <Sparkles size={17} aria-hidden />;
-
-  const ratios: Record<string, number> = { a4: 210 / 297, letter: 8.5 / 11, a5: 148 / 210, legal: 8.5 / 14 };
-  const ratio = ratios[id] ?? 0.707;
-  const height = id === "a5" ? 18 : 22;
-  const width = Math.max(12, Math.round(height * ratio));
-
-  return (
-    <span aria-hidden className="grid h-6 w-5 shrink-0 place-items-center">
-      <span className="border-[1.5px] border-current" style={{ width: `${width}px`, height: `${height}px` }} />
-    </span>
   );
 }

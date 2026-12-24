@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowRightLeft, Download, Settings2, X } from "lucide-react";
+import { ArrowRightLeft, Download, X } from "lucide-react";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import { RailSection } from "@/components/tool/studio/RailSection";
 import {
@@ -10,7 +10,6 @@ import {
   Field,
   Note,
   PrimaryAction,
-  QuickPick,
   SecondaryAction,
   Segmented,
   StudioFrame,
@@ -20,7 +19,6 @@ import {
 import { RailHint, RailPick } from "@/components/tool/studio/RailControls";
 import { RailSwitch } from "@/components/tool/studio/RailSwitch";
 import { DropOver } from "@/components/tool/viewer/DropOver";
-import { DropChip } from "@/components/tool/kit/Dropzone";
 import { AudioDropzone } from "@/components/tool/audio/AudioDropzone";
 import { AudioFileMeta } from "@/components/tool/audio/AudioFileMeta";
 import { AudioPlayer } from "@/components/tool/audio/AudioPlayer";
@@ -247,7 +245,7 @@ export function AudioConverterStudio() {
   }
 
   return (
-    <StudioFrame id="audio-convert" label="Audio conversion studio">
+    <StudioFrame id="audio-convert" className="max-lg:bg-panel" label="Audio conversion studio">
       <StudioStage flush>
         <span
           aria-hidden
@@ -256,6 +254,7 @@ export function AudioConverterStudio() {
           data-error={runError ?? (decodeFailed ? "decode-failed" : error ?? undefined)}
         />
 
+        {!item ? notices("px-3 pt-3 sm:px-5 sm:pt-5") : null}
         {!item ? (
           <AudioDropzone
             title="Drop audio to convert"
@@ -267,13 +266,6 @@ export function AudioConverterStudio() {
             onDragOver={onDragOver}
             onDragLeave={onDragLeave}
             onDrop={onDrop}
-            chips={
-              <>
-                <DropChip>Bitrate control</DropChip>
-                <DropChip>Normalize volume</DropChip>
-                <DropChip>Trim silence</DropChip>
-              </>
-            }
           />
         ) : (
           <div
@@ -297,10 +289,9 @@ export function AudioConverterStudio() {
               src={result && listen === "after" ? result.url : item.url}
               duration={result && listen === "after" ? result.duration : item.duration}
               peaks={result && listen === "after" ? result.peaks : item.peaks}
-              formatLabel={result && listen === "after" ? `${result.format.toUpperCase()} converted` : `${sourceFormat} original`}
               fileName={item.name}
               keepPosition
-              className="min-h-[330px] lg:min-h-0"
+              className="min-h-[340px] lg:min-h-0"
             />
 
             {dragging ? <DropOver label="Drop to replace" /> : null}
@@ -316,8 +307,6 @@ export function AudioConverterStudio() {
           className="sr-only"
           onChange={onPick}
         />
-
-        {!item ? notices("p-3") : null}
       </StudioStage>
 
       <StudioRail
@@ -334,16 +323,10 @@ export function AudioConverterStudio() {
             </>
           ) : (
             <>
-              <QuickPick
-                label="Output format"
-                value={settings.format}
-                options={FORMAT_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
-                onChange={(format) => patch({ format })}
-              />
               <PrimaryAction
                 label={item ? `Convert to ${target}` : "Convert audio"}
                 busyLabel={busy ? stageLabel(progress.label) : readingLabel(item?.stage)}
-                icon={<ArrowRightLeft size={16} aria-hidden />}
+                icon={<ArrowRightLeft aria-hidden />}
                 busy={busy || reading}
                 progress={busy ? progress.value : reading ? item?.progress : undefined}
                 disabled={!canRun}
@@ -353,7 +336,7 @@ export function AudioConverterStudio() {
                     ? "Add an audio file to get started"
                     : decodeFailed
                       ? "This file can't be read. Try another one."
-                      : stale
+                      : stale && result
                         ? "Settings changed. Convert again to apply them."
                         : (estimateLine ?? "Reading audio…")
                 }
@@ -369,7 +352,7 @@ export function AudioConverterStudio() {
           )
         }
       >
-        <div className="space-y-7 pb-7">
+        <div className="space-y-6 pb-6">
           <Field label="Format">
             <Segmented
               label="Output format"
@@ -420,15 +403,17 @@ export function AudioConverterStudio() {
             </Field>
           )}
 
-          <Note>The first conversion downloads the audio engine once (about 32 MB).</Note>
+          <p className="text-[13px] leading-[1.5] text-faint">
+            The first conversion downloads the audio engine once (about 32 MB).
+          </p>
         </div>
 
-        <div className="-mx-4 border-t border-line px-4 sm:-mx-5 sm:px-5">
-          <RailSection icon={Settings2} title="More options" aside={advancedSummary} defaultOpen={false}>
+        <div className="-mx-4 border-t border-line px-4 pt-3 sm:-mx-5 sm:px-5">
+          <RailSection title="More options" aside={advancedSummary} defaultOpen={false}>
             <div className="space-y-5">
               <div className="grid grid-cols-2 gap-3">
                 <label className="block">
-                  <span className="block text-[14px] font-medium">Sample rate</span>
+                  <span className="block text-[13.5px] font-medium">Sample rate</span>
                   <select
                     value={settings.sampleRate}
                     onChange={(event) => patch({ sampleRate: Number(event.target.value) })}
@@ -443,10 +428,10 @@ export function AudioConverterStudio() {
                 </label>
 
                 <div>
-                  <span className="block text-[14px] font-medium">Channels</span>
+                  <span className="block text-[13.5px] font-medium">Channels</span>
                   <Segmented
                     label="Channels"
-                    className="mt-2 [&>button]:h-[42px]"
+                    className="mt-2 [&>button]:h-9"
                     options={CHANNEL_OPTIONS}
                     value={settings.channels}
                     onChange={(channels) => patch({ channels })}
@@ -476,7 +461,7 @@ export function AudioConverterStudio() {
               {settings.metadata && (
                 <div className="grid grid-cols-2 gap-3">
                   <label className="block">
-                    <span className="block text-[14px] font-medium">Title</span>
+                    <span className="block text-[13.5px] font-medium">Title</span>
                     <input
                       type="text"
                       value={settings.title}
@@ -486,7 +471,7 @@ export function AudioConverterStudio() {
                     />
                   </label>
                   <label className="block">
-                    <span className="block text-[14px] font-medium">Artist</span>
+                    <span className="block text-[13.5px] font-medium">Artist</span>
                     <input
                       type="text"
                       value={settings.artist}
@@ -499,7 +484,7 @@ export function AudioConverterStudio() {
               )}
 
               <label className="block">
-                <span className="block text-[14px] font-medium">File name</span>
+                <span className="block text-[13.5px] font-medium">File name</span>
                 <span className="relative mt-2 block">
                   <input
                     type="text"
@@ -524,7 +509,7 @@ export function AudioConverterStudio() {
 
 /** "Converting to MP3 · 40%" → "Converting to MP3": the button shows the percentage itself. */
 function stageLabel(label: string): string {
-  if (label.startsWith("Downloading")) return "Downloading the audio engine";
+  if (label.startsWith("Downloading")) return "Getting audio engine";
   return label.replace(/\s*·\s*\d+%$/, "").replace(/…$/, "") || "Working";
 }
 

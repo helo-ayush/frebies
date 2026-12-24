@@ -7,6 +7,7 @@ import { inkPath, strokePath, toSvg } from "./engine/shapes";
 import { faceCss, faceOf, registerLibrary } from "./engine/fonts";
 import { DEFAULT_STYLE, uid, type InkObject, type TextObject } from "./model";
 import type { EditorStore } from "./store";
+import { BarButton } from "./ui";
 
 /** A signature, kept in this browser only. */
 type Saved =
@@ -259,26 +260,20 @@ export function SignDialog({
       onPointerDown={(event) => {
         if (event.target === event.currentTarget) event.currentTarget.close();
       }}
-      className="m-auto max-h-[calc(100dvh-24px)] w-[min(640px,calc(100vw-24px))] max-w-none overflow-y-auto border border-line-strong bg-panel p-0 text-ink"
+      className="m-auto max-h-[calc(100dvh-24px)] w-[min(640px,calc(100vw-24px))] max-w-none overflow-y-auto rounded-2xl border border-line bg-panel p-0 text-ink shadow-pop"
     >
       {open ? (
         <div>
-          <div className="flex h-[58px] items-stretch justify-between border-b border-line">
-            <p className="fb-wide flex items-center px-5 text-[19px]">Sign</p>
-            <button
-              type="button"
-              aria-label="Close"
-              data-slot="viewer-close"
-              onClick={() => ref.current?.close()}
-              className="grid w-[58px] place-items-center border-l border-line transition-colors hover:bg-hover hover:text-accent-deep focus-visible:outline-offset-[-3px]"
-            >
+          <div className="flex h-14 items-center justify-between pl-5 pr-2.5">
+            <p className="text-[17px] font-semibold tracking-[-0.01em]">Sign</p>
+            <BarButton label="Close" slot="viewer-close" onClick={() => ref.current?.close()} className="text-muted">
               <X size={18} aria-hidden />
-            </button>
+            </BarButton>
           </div>
 
           {saved.length > 0 ? (
-            <div className="border-b border-line px-5 py-4">
-              <p className="mb-2.5 text-[13px] text-muted">Yours, kept in this browser only</p>
+            <div className="px-5 pb-5 pt-1">
+              <p className="mb-2 text-[13.5px] text-muted">Yours, kept in this browser only</p>
               <ul className="flex flex-wrap gap-2.5">
                 {saved.map((item) => (
                   <li key={item.id} className="relative">
@@ -286,7 +281,7 @@ export function SignDialog({
                       type="button"
                       aria-label="Use this signature"
                       onClick={() => put(item)}
-                      className="grid h-[74px] w-[176px] place-items-center overflow-hidden border border-line-strong bg-white px-3 hover:border-ink"
+                      className="fb-ed-paper grid h-[74px] w-[176px] place-items-center overflow-hidden rounded-lg border border-line-strong bg-white px-3 hover:border-faint"
                     >
                       <Preview item={item} />
                     </button>
@@ -300,7 +295,7 @@ export function SignDialog({
                         setSaved(list);
                         writeSaved(list);
                       }}
-                      className="absolute right-0 top-0 grid h-7 w-7 place-items-center bg-panel text-muted hover:bg-danger hover:text-white"
+                      className="fb-ed-paper absolute right-1 top-1 grid h-7 w-7 place-items-center rounded-sm !text-[#585858] hover:bg-danger-soft hover:!text-danger"
                     >
                       <Trash2 size={13} aria-hidden />
                     </button>
@@ -310,7 +305,7 @@ export function SignDialog({
             </div>
           ) : null}
 
-          <div className="px-5 py-4">
+          <div className="px-5 pb-5 pt-1">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <ToolTabs<Mode>
                 label="How to sign"
@@ -323,7 +318,7 @@ export function SignDialog({
                 ]}
               />
               {mode === "upload" ? null : (
-                <div role="group" aria-label="Ink" className="flex gap-2">
+                <div role="group" aria-label="Ink" className="flex gap-1">
                   {COLORS.map((item) => (
                     <button
                       key={item}
@@ -331,9 +326,9 @@ export function SignDialog({
                       aria-label={`Ink ${item}`}
                       aria-pressed={color === item}
                       onClick={() => setColor(item)}
-                      className={`h-8 w-8 border-2 ${color === item ? "border-accent" : "border-transparent"}`}
+                      className={`grid h-9 w-9 place-items-center rounded-md ${color === item ? "bg-active" : "hover:bg-hover"}`}
                     >
-                      <span className="block h-full w-full" style={{ background: item }} />
+                      <span className="block h-5 w-5 rounded-full border border-ink/40" style={{ background: item }} />
                     </button>
                   ))}
                 </div>
@@ -342,7 +337,7 @@ export function SignDialog({
 
             <div className="mt-4">
               {mode === "draw" ? (
-                <div className="relative border border-line-strong bg-white">
+                <div className="fb-ed-paper relative overflow-hidden rounded-xl border border-line-strong bg-white">
                   <svg
                     ref={pad}
                     viewBox="0 0 600 220"
@@ -369,7 +364,7 @@ export function SignDialog({
                       type="button"
                       data-slot="signature-clear"
                       onClick={() => setStrokes([])}
-                      className="absolute right-0 top-0 flex h-9 items-center gap-2 bg-panel px-3 text-[13px] hover:bg-white hover:text-accent-deep"
+                      className="absolute right-2 top-2 flex h-8 items-center gap-1.5 rounded-md bg-hover px-2.5 text-[13px] font-medium hover:bg-active"
                     >
                       <Eraser size={15} aria-hidden />
                       Clear
@@ -390,14 +385,14 @@ export function SignDialog({
                     maxLength={60}
                     className="fb-input"
                   />
-                  <div role="group" aria-label="Handwriting" className="mt-3 grid gap-2 sm:grid-cols-3">
+                  <div role="group" aria-label="Handwriting" className="mt-4 grid gap-3 sm:grid-cols-3">
                     {FONTS.map((id) => (
                       <button
                         key={id}
                         type="button"
                         aria-pressed={font === id}
                         onClick={() => setFont(id)}
-                        className={`grid h-[84px] place-items-center overflow-hidden border bg-white px-3 ${font === id ? "border-ink shadow-[inset_0_-3px_0_#f2552c]" : "border-line-strong hover:border-ink"}`}
+                        className={`grid h-[84px] place-items-center overflow-hidden rounded-lg border border-line-strong bg-white px-3 ${font === id ? "ring-2 ring-ink ring-offset-2 ring-offset-panel" : "hover:border-faint"}`}
                       >
                         <span
                           className="max-w-full truncate text-[30px] leading-[1.4]"
@@ -414,13 +409,13 @@ export function SignDialog({
                   <button
                     type="button"
                     onClick={() => file.current?.click()}
-                    className="fb-checker grid h-[180px] w-full place-items-center border border-line-strong hover:border-ink"
+                    className={`grid h-[180px] w-full place-items-center rounded-xl border border-dashed border-line-strong transition-colors ${image ? "bg-white" : "hover:bg-hover"}`}
                   >
                     {image ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={image} alt="Your signature" className="max-h-[160px] max-w-[92%] object-contain" />
                     ) : (
-                      <span className="flex items-center gap-2.5 bg-panel px-4 py-2.5 text-[14.5px]">
+                      <span className="flex items-center gap-2 text-[14px] font-medium">
                         <Upload size={17} aria-hidden />
                         Choose a photo of your signature
                       </span>
@@ -451,7 +446,7 @@ export function SignDialog({
               ) : null}
             </div>
 
-            <button type="button" disabled={!ready} onClick={use} className="fb-btn mt-5 w-full">
+            <button type="button" disabled={!ready} onClick={use} className="fb-btn ml-auto mt-5 !flex w-fit min-w-[180px] max-sm:w-full">
               Place it on the page
             </button>
           </div>

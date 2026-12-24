@@ -86,15 +86,11 @@ export function usePdfDocument(file: Blob | null): PdfDocumentState {
   return state;
 }
 
-/** One tone per output file, in the site's own colours. */
-const TAG_TONES = [
-  "bg-ink text-on-ink",
-  "bg-accent-deep text-white",
-  "bg-faint text-white",
-  "bg-[#8f2a10] text-white",
-  "bg-line-strong text-ink",
-  "bg-accent text-white",
-];
+/** Neighbouring output files alternate, so it is easy to see where one ends and the next begins. */
+const TAG_TONES = ["bg-active text-ink", "bg-raised text-muted shadow-[inset_0_0_0_1px_rgb(var(--c-line-strong))]"];
+
+/** Height over width of the space a page gets: an A4 sheet. Other shapes sit centred in it. */
+const CELL = 1.414;
 
 export type PageSize = "s" | "m" | "l";
 const PAGE_MIN: Record<PageSize, number> = { s: 96, m: 138, l: 214 };
@@ -177,77 +173,104 @@ const PageThumb = memo(function PageThumb({
   }, [pdf, page, cache, enqueue, key, renderWidth]);
 
   const selectable = Boolean(onToggle);
+  /** Width over height of the page itself, once its picture is there. */
+  const [shape, setShape] = useState(1 / CELL);
 
   const sheet = (
-    <div
-      ref={ref}
-      className={`relative overflow-hidden bg-raised transition-[box-shadow,opacity] ${
-        selected
-          ? "shadow-[0_0_0_3px_#1d1c1f]"
-          : "shadow-[0_0_0_1px_rgba(24,24,27,0.22)] group-hover:shadow-[0_0_0_2px_#1d1c1f]"
-      } ${dimmed ? "opacity-40" : ""}`}
-      style={{ aspectRatio: "1 / 1.34" }}
-    >
-      {src ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt="" draggable={false} className="h-full w-full object-contain" />
-      ) : (
-        <div className="fb-hatch h-full w-full" />
-      )}
-
-      <span
-        className={`fb-num absolute bottom-0 left-0 px-2 py-[5px] text-[12px] font-semibold leading-none ${
-          tag ? TAG_TONES[tagTone % TAG_TONES.length] : selected ? "bg-ink text-on-ink" : "bg-raised text-ink"
+    <div ref={ref} className="flex items-center justify-center" style={{ aspectRatio: `1 / ${CELL}` }}>
+      <div
+        className={`relative rounded-md bg-white transition-shadow ${
+          selected
+            ? "shadow-[0_0_0_2px_rgb(var(--c-canvas)),0_0_0_4px_rgb(var(--c-ink))]"
+            : `shadow-[0_0_0_1px_rgb(0_0_0/0.12),0_1px_4px_rgb(0_0_0/0.06)] ${
+                selectable ? "group-hover:shadow-[0_0_0_2px_rgb(var(--c-canvas)),0_0_0_3px_rgb(var(--c-faint))]" : ""
+              }`
         }`}
+        style={{ width: `${Math.min(1, shape * CELL) * 100}%`, aspectRatio: String(shape) }}
       >
-        {tag ? `${page} / ${tag}` : page}
-      </span>
+        {src ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={src}
+            alt=""
+            draggable={false}
+            onLoad={(event) => {
+              const { naturalWidth, naturalHeight } = event.currentTarget;
+              if (naturalWidth && naturalHeight) setShape(naturalWidth / naturalHeight);
+            }}
+            className="block h-full w-full rounded-md"
+          />
+        ) : (
+          <span aria-hidden className="block h-full w-full animate-pulse rounded-md bg-neutral-200/70 motion-reduce:animate-none" />
+        )}
 
-      {selectable ? (
-        <span
-          aria-hidden
-          className={`absolute right-0 top-0 grid h-7 w-7 place-items-center border-b border-l transition-colors ${
-            selected
-              ? "border-accent-deep bg-accent-deep text-white"
-              : "border-line-strong bg-raised text-transparent group-hover:text-faint"
-          }`}
-        >
-          <Check size={14} strokeWidth={3} />
-        </span>
-      ) : null}
+        {/* On white paper in both themes, so its colours do not change with the theme. */}
+        {selectable ? (
+          <span
+            aria-hidden
+            className={`absolute right-1.5 top-1.5 grid h-[22px] w-[22px] place-items-center rounded-full transition-colors ${
+              selected
+                ? "bg-neutral-900 text-white"
+                : "bg-white/90 text-transparent shadow-[inset_0_0_0_1.5px_rgb(0_0_0/0.3)] group-hover:text-neutral-400"
+            }`}
+          >
+            <Check size={13} strokeWidth={3} />
+          </span>
+        ) : null}
+      </div>
     </div>
   );
 
   return (
-    <div className="group relative">
+    <div className={`group relative transition-opacity ${dimmed ? "opacity-40" : ""}`}>
       {selectable ? (
         <button
           type="button"
           onClick={(event) => onToggle?.(page, event)}
           aria-pressed={selected}
           aria-label={`Page ${page}`}
-          className="block w-full text-left outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-4 focus-visible:ring-offset-canvas"
+          className="block w-full rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-[6px] focus-visible:ring-offset-canvas"
         >
           {sheet}
         </button>
       ) : (
         sheet
       )}
-      {onOpen ? (
-        <button
-          type="button"
-          onClick={() => onOpen(page)}
-          aria-label={`Read page ${page}`}
-          title="Read this page"
-          data-slot="viewer-open"
-          className="absolute bottom-0 right-0 grid h-8 w-8 place-items-center bg-ink text-on-ink opacity-0 transition hover:bg-accent-deep focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
-        >
-          <Maximize2 size={14} aria-hidden />
-        </button>
-      ) : null}
+      <div className="mt-2 flex h-9 items-center justify-between gap-1">
+        <span className="fb-num flex min-w-0 items-center gap-2 text-[13px]">
+          <span className={selected ? "font-medium text-ink" : "text-muted"}>{page}</span>
+          {tag ? (
+            <span className={`truncate rounded-full px-2 py-0.5 text-[12px] font-medium ${TAG_TONES[tagTone % TAG_TONES.length]}`}>
+              {tag}
+            </span>
+          ) : null}
+        </span>
+        {onOpen ? (
+          <button
+            type="button"
+            onClick={() => onOpen(page)}
+            aria-label={`Read page ${page}`}
+            title="Read this page"
+            data-slot="viewer-open"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-muted opacity-0 transition hover:bg-hover hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+          >
+            <Maximize2 size={14} aria-hidden />
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 });
+
+/** Drawn thumbnails, kept while the document is open so coming back to the grid shows them at once. */
+const caches = new WeakMap<PDFDocumentProxy, Map<string, string>>();
+function cacheOf(pdf: PDFDocumentProxy) {
+  const found = caches.get(pdf);
+  if (found) return found;
+  const made = new Map<string, string>();
+  caches.set(pdf, made);
+  return made;
+}
 
 /**
  * Real page thumbnails for an open PDF, rendered lazily as they scroll into
@@ -277,7 +300,7 @@ export function PdfPageGrid({
   className?: string;
 }) {
   // One cache and one render queue per open document.
-  const cache = useMemo(() => new Map<string, string>(), [pdf]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cache = useMemo(() => cacheOf(pdf), [pdf]);
   const enqueue = useMemo(() => createRenderQueue(), [pdf]); // eslint-disable-line react-hooks/exhaustive-deps
   const lastRef = useRef<number | null>(null);
   // The latest handlers, behind callbacks that never change, so the memoised pages keep their props.
@@ -303,7 +326,7 @@ export function PdfPageGrid({
 
   return (
     <div
-      className={`grid gap-4 ${className}`}
+      className={`grid gap-x-5 gap-y-2 ${className}`}
       style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${PAGE_MIN[size]}px, 29vw), 1fr))` }}
     >
       {pages.map((page) => {

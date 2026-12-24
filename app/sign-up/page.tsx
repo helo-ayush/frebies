@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { SignUpClient } from "@/components/auth/SignUpClient";
+import { AppTheme } from "@/components/shell/AppTheme";
 import { FREE_OFFER } from "@/lib/site/offer";
 
 export const metadata: Metadata = {
@@ -11,9 +12,12 @@ export const metadata: Metadata = {
 
 export default function SignUpPage() {
   return (
-    <Suspense fallback={<div className="min-h-dvh bg-canvas" />}>
-      <SignUpClient />
-    </Suspense>
+    <>
+      <AppTheme />
+      <Suspense fallback={<div className="min-h-dvh bg-canvas" />}>
+        <SignUpClient />
+      </Suspense>
+    </>
   );
 }
 

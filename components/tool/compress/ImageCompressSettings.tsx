@@ -2,17 +2,7 @@
 
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
-import {
-  FileOutput,
-  Frame,
-  Image as ImageIcon,
-  Lock,
-  Percent,
-  Scaling,
-  Target,
-  Unlock,
-  Wand2,
-} from "lucide-react";
+import { Frame, Image as ImageIcon, Lock, Percent, Scaling, Target, Unlock } from "lucide-react";
 import { Segmented, ToolIcon } from "@/components/tool/kit";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import { RailSlider } from "@/components/tool/studio/RailSlider";
@@ -21,7 +11,6 @@ import { RailSwitch } from "@/components/tool/studio/RailSwitch";
 import {
   RailCards,
   RailColors,
-  RailEnds,
   RailHint,
   RailLabel,
   RailNumber,
@@ -88,13 +77,13 @@ const TARGET_PRESETS: { value: string; unit: TargetUnit; label: string }[] = [
 ];
 
 const QUALITY_PRESETS = [
-  { label: "Max", value: 100 },
-  { label: "High", value: 90 },
-  { label: "Good", value: 80 },
-  { label: "Mid", value: 65 },
-  { label: "Compact", value: 40 },
-  { label: "Low", value: 20 },
-];
+  { name: "Low", value: 20 },
+  { name: "Compact", value: 40 },
+  { name: "Mid", value: 65 },
+  { name: "Good", value: 80 },
+  { name: "High", value: 90 },
+  { name: "Max", value: 100 },
+].map(({ name, value }) => ({ value, label: `${value}%`, title: name, ariaLabel: `${name}, ${value}%` }));
 
 const PERCENT_PRESETS = [25, 40, 50, 65, 75, 85];
 
@@ -220,7 +209,7 @@ export function ImageCompressSettings({
 
   return (
     <StudioRail label="Compression settings" action={action}>
-      <RailSection icon={Target} title="Compress by" aside={goalSummary}>
+      <RailSection title="Compress by" aside={goalSummary}>
         <Segmented
           label="Compression goal"
           options={GOAL_OPTIONS}
@@ -256,7 +245,7 @@ export function ImageCompressSettings({
                 options={UNIT_OPTIONS}
                 value={settings.targetUnit}
                 onChange={(targetUnit) => onPatch({ targetUnit })}
-                className="w-[104px] [&>button]:h-[46px]"
+                className="w-[96px]"
               />
             </RailStepper>
 
@@ -283,7 +272,7 @@ export function ImageCompressSettings({
 
         {settings.goal === "quality" && (
           <div className="mt-4">
-            <RailLabel value={`${settings.quality}%`}>{qualityBand(settings.quality)}</RailLabel>
+            <RailLabel className="!mb-0">{qualityBand(settings.quality)}</RailLabel>
             <RailSlider
               label="Quality percent"
               value={settings.quality}
@@ -291,16 +280,12 @@ export function ImageCompressSettings({
               max={100}
               onValueChange={(quality) => onPatch({ quality })}
             />
-            <RailEnds left="Smaller file" right="Best detail" />
             <RailPick
               className="mt-3"
+              columns={6}
               label="Quality presets"
               value={settings.quality}
-              options={QUALITY_PRESETS.map((preset) => ({
-                value: preset.value,
-                label: preset.label,
-                note: `${preset.value}%`,
-              }))}
+              options={QUALITY_PRESETS}
               onChange={(quality) => onPatch({ quality })}
             />
           </div>
@@ -308,7 +293,7 @@ export function ImageCompressSettings({
 
         {settings.goal === "percent" && (
           <div className="mt-4">
-            <RailLabel value={`${settings.percent}%`}>Cut off every image</RailLabel>
+            <RailLabel className="!mb-0">Cut off every image</RailLabel>
             <RailSlider
               label="Percentage reduction"
               value={settings.percent}
@@ -316,7 +301,6 @@ export function ImageCompressSettings({
               max={95}
               onValueChange={(percent) => onPatch({ percent })}
             />
-            <RailEnds left="Light trim" right="Heavy squeeze" />
             <RailPick
               className="mt-3"
               columns={6}
@@ -333,7 +317,7 @@ export function ImageCompressSettings({
         )}
       </RailSection>
 
-      <RailSection icon={FileOutput} title="Output format" aside={activeFormatMeta.label}>
+      <RailSection title="Output format" aside={activeFormatMeta.label}>
         <Segmented
           label="Output format"
           options={FORMAT_OPTIONS}
@@ -344,7 +328,7 @@ export function ImageCompressSettings({
 
         {(settings.format === "jpg" || !settings.preserveAlpha) && (
           <div className="mt-4">
-            <RailLabel value={<span className="uppercase">{settings.backgroundColor}</span>}>Background color</RailLabel>
+            <RailLabel value={settings.backgroundColor.toUpperCase()}>Background color</RailLabel>
             <RailColors
               presets={BG_COLOR_PRESETS}
               value={settings.backgroundColor}
@@ -354,7 +338,7 @@ export function ImageCompressSettings({
         )}
       </RailSection>
 
-      <RailSection icon={Scaling} title="Resize" aside={resizeSummary} defaultOpen={false}>
+      <RailSection title="Resize" aside={resizeSummary} defaultOpen={false}>
         <RailCards
           label="Resize mode"
           value={settings.resizeMode}
@@ -419,7 +403,7 @@ export function ImageCompressSettings({
               label={settings.lockAspect ? "Unlock aspect ratio" : "Lock aspect ratio"}
               active={settings.lockAspect}
               onClick={() => onPatch({ lockAspect: !settings.lockAspect })}
-              className="!h-11 !w-11"
+              className="!h-10 !w-10"
             >
               {settings.lockAspect ? <Lock size={15} aria-hidden /> : <Unlock size={15} aria-hidden />}
             </ToolIcon>
@@ -435,7 +419,6 @@ export function ImageCompressSettings({
       </RailSection>
 
       <RailSection
-        icon={Wand2}
         title="More options"
         aside={hasCustomOptions ? "Customized" : undefined}
         defaultOpen={false}

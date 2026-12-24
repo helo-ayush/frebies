@@ -8,7 +8,7 @@ import { FieldBar, ImageBar, InkBar, LinkBar, MarkBar, NoteBar, PathBar, ShapeBa
 import { TableBar } from "./TableBar";
 import { TextBar, TextControls } from "./TextBar";
 import { groupSelection, ungroupSelection } from "./commands";
-import { cropPages, sizeLabel, uncropPages } from "./pages";
+import { cropPages, uncropPages } from "./pages";
 import {
   mixes,
   type EditObject,
@@ -39,57 +39,54 @@ function PageBar({ store, onAddFiles }: { store: EditorStore; onAddFiles: (at: n
   const many = ids.length > 1;
   return (
     <>
-      <span className="fb-num shrink-0 whitespace-nowrap px-2 text-[13px]">
-        {many ? (
-          <>{ids.length} pages picked</>
-        ) : (
-          <>
-            Page {at + 1} <span className="text-faint">of {pages.length}</span>
-          </>
-        )}
+      {/* On phones the keys over each page already do this. */}
+      <span className={`flex shrink-0 items-center gap-0.5 ${many ? "" : "max-sm:hidden"}`}>
+        <span className="fb-num shrink-0 whitespace-nowrap px-2 text-[13px]">
+          {many ? (
+            <>{ids.length} pages picked</>
+          ) : (
+            <>
+              Page {at + 1} <span className="text-faint">of {pages.length}</span>
+            </>
+          )}
+        </span>
+        <Rule />
+        <BarButton
+          label={many ? "Turn these pages left" : "Turn the page left"}
+          onClick={() => store.rotatePages(ids, -90)}
+        >
+          <RotateCcw {...ICON} />
+        </BarButton>
+        <BarButton
+          label={many ? "Turn these pages right" : "Turn the page right"}
+          onClick={() => store.rotatePages(ids, 90)}
+        >
+          <RotateCw {...ICON} />
+        </BarButton>
+        <BarButton
+          label={many ? "Duplicate these pages" : "Duplicate the page"}
+          sound="page"
+          onClick={() => store.duplicatePages(ids)}
+        >
+          <Copy {...ICON} />
+        </BarButton>
+        <BarButton
+          label={many ? "Delete these pages" : "Delete the page"}
+          slot="page-remove"
+          disabled={pages.length <= ids.length}
+          onClick={() => store.deletePages(ids)}
+          className="hover:!bg-danger-soft hover:!text-danger"
+        >
+          <Trash2 {...ICON} />
+        </BarButton>
+        <Rule />
       </span>
-      <Rule />
-      <BarButton
-        label={many ? "Turn these pages left" : "Turn the page left"}
-        onClick={() => store.rotatePages(ids, -90)}
-      >
-        <RotateCcw {...ICON} />
-      </BarButton>
-      <BarButton
-        label={many ? "Turn these pages right" : "Turn the page right"}
-        onClick={() => store.rotatePages(ids, 90)}
-      >
-        <RotateCw {...ICON} />
-      </BarButton>
-      <BarButton
-        label={many ? "Duplicate these pages" : "Duplicate the page"}
-        sound="page"
-        onClick={() => store.duplicatePages(ids)}
-      >
-        <Copy {...ICON} />
-      </BarButton>
-      <BarButton
-        label={many ? "Delete these pages" : "Delete the page"}
-        slot="page-remove"
-        disabled={pages.length <= ids.length}
-        onClick={() => store.deletePages(ids)}
-        className="hover:!bg-danger hover:!text-white"
-      >
-        <Trash2 {...ICON} />
-      </BarButton>
-      <Rule />
       <MarginMenu store={store} />
-      <span
-        className="fb-num shrink-0 whitespace-nowrap px-2 text-[13px] text-muted max-[1280px]:hidden"
-        title="Size of this page in points"
-      >
-        {sizeLabel(page)} pt
-      </span>
       <Rule />
       <BarText label="Blank page" icon={<Plus {...ICON} />} sound="page" onClick={() => store.addBlank(at + 1)} />
       <BarText label="Add a file" icon={<FilePlus2 {...ICON} />} onClick={() => onAddFiles(at + 1)} />
-      <span className="ml-auto hidden shrink-0 whitespace-nowrap pl-4 pr-2 text-[13px] text-muted min-[1240px]:block">
-        Click to pick, double-click to type. Double-click empty space for new text
+      <span className="ml-auto hidden shrink-0 whitespace-nowrap pl-4 pr-3 text-[13px] text-faint min-[1240px]:block">
+        Click to pick, double-click to type
       </span>
     </>
   );
@@ -260,7 +257,7 @@ export function FormatBar({
   return (
     <div
       data-slot="format-bar"
-      className="flex min-h-[50px] shrink-0 items-center gap-0.5 overflow-x-auto border-b border-line bg-panel pl-2 [scrollbar-width:none] sm:pl-3 [&::-webkit-scrollbar]:hidden"
+      className="flex min-h-[48px] shrink-0 items-center gap-0.5 overflow-x-auto border-y border-line bg-panel pl-1.5 [scrollbar-width:none] sm:pl-2 [&::-webkit-scrollbar]:hidden"
     >
       {bar}
     </div>

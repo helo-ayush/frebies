@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { BarButton, TRACK, segment } from "../ui";
 
 /** The frame of every panel of the editor. */
 export function Sheet({
@@ -35,25 +36,19 @@ export function Sheet({
       onPointerDown={(event) => {
         if (event.target === event.currentTarget) event.currentTarget.close();
       }}
-      className="m-auto max-h-[calc(100dvh-24px)] max-w-none overflow-hidden border border-line-strong bg-panel p-0 text-ink"
+      className="m-auto max-h-[calc(100dvh-24px)] max-w-none overflow-hidden rounded-2xl border border-line bg-panel p-0 text-ink shadow-pop"
       style={{ width: `min(${width}px, calc(100vw - 24px))` }}
     >
       {open ? (
         <div className="flex max-h-[calc(100dvh-26px)] flex-col">
-          <div className="flex h-[58px] shrink-0 items-stretch justify-between border-b border-line">
-            <p className="fb-wide flex items-center px-5 text-[19px]">{title}</p>
-            <button
-              type="button"
-              aria-label="Close"
-              data-slot="viewer-close"
-              onClick={() => ref.current?.close()}
-              className="grid w-[58px] place-items-center border-l border-line transition-colors hover:bg-hover hover:text-accent-deep focus-visible:outline-offset-[-3px]"
-            >
+          <div className="flex h-14 shrink-0 items-center justify-between pl-5 pr-2.5">
+            <p className="text-[17px] font-semibold tracking-[-0.01em]">{title}</p>
+            <BarButton label="Close" slot="viewer-close" onClick={() => ref.current?.close()} className="text-muted">
               <X size={18} aria-hidden />
-            </button>
+            </BarButton>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
-          {foot ? <div className="shrink-0 border-t border-line p-4">{foot}</div> : null}
+          {foot ? <div className="shrink-0 border-t border-line px-5 py-3.5">{foot}</div> : null}
         </div>
       ) : null}
     </dialog>
@@ -62,8 +57,8 @@ export function Sheet({
 
 export function Part({ title, children, className = "" }: { title?: string; children: ReactNode; className?: string }) {
   return (
-    <div className={`border-b border-line px-5 py-4 last:border-b-0 ${className}`}>
-      {title ? <p className="mb-2.5 text-[13px] text-muted">{title}</p> : null}
+    <div className={`px-5 pb-5 first:pt-1 ${className}`}>
+      {title ? <p className="mb-2 text-[13.5px] font-medium">{title}</p> : null}
       {children}
     </div>
   );
@@ -83,8 +78,14 @@ export function Choice<T extends string>({
   options: readonly { value: T; label: ReactNode; title?: string }[];
   className?: string;
 }) {
+  // A long list reads better as single keys than as one track.
+  const many = options.length > 5;
   return (
-    <div role="group" aria-label={label} className={`flex flex-wrap gap-2 ${className}`}>
+    <div
+      role="group"
+      aria-label={label}
+      className={`${many ? "flex flex-wrap gap-1.5" : `max-w-full flex-wrap !inline-flex ${options.length === 4 ? "max-sm:!grid max-sm:grid-cols-2" : ""} ${TRACK}`} ${className}`}
+    >
       {options.map((option) => (
         <button
           key={option.value}
@@ -93,9 +94,13 @@ export function Choice<T extends string>({
           title={option.title}
           data-sound="select"
           onClick={() => onChange(option.value)}
-          className={`min-h-[38px] border px-3 text-[13.5px] transition-colors ${
-            value === option.value ? "fb-ed-tile-on font-medium" : "border-line-strong bg-white hover:border-ink"
-          }`}
+          className={
+            many
+              ? `min-h-9 rounded-md border px-3 text-[13.5px] transition-colors ${
+                  value === option.value ? "fb-ed-tile-on font-medium" : "border-line-strong bg-raised hover:bg-hover"
+                }`
+              : segment(value === option.value)
+          }
         >
           {option.label}
         </button>
@@ -119,7 +124,7 @@ export function Tick({
         type="checkbox"
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
-        className="mt-[2px] h-4 w-4 shrink-0 accent-[#1d1c1f]"
+        className="mt-[2px] h-4 w-4 shrink-0 accent-ink"
       />
       <span>{children}</span>
     </label>

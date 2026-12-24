@@ -22,7 +22,7 @@ import { PageView } from "./PageView";
 import { toPage } from "./interact";
 import { pageBox, shownSize, type Page } from "./model";
 import { useEditor, type EditorStore } from "./store";
-import { BarButton, MenuRow, Pop } from "./ui";
+import { BarButton, MenuRow, Pop, QUIET } from "./ui";
 import type { RenderQueue } from "@/components/tool/viewer/render-queue";
 
 const PT_TO_PX = 96 / 72;
@@ -44,6 +44,7 @@ function carried(event: DragEvent): "file" | "image" | "both" | null {
 }
 
 const ICON = { size: 15, strokeWidth: 1.8, "aria-hidden": true } as const;
+const SMALL = "[@media(pointer:fine)]:!h-8 [@media(pointer:fine)]:!min-w-8";
 
 /** The pages, one under the other, with room to add more between them. */
 export function Stage({
@@ -278,7 +279,7 @@ export function Stage({
       </div>
 
       {drop ? (
-        <p className="fb-ed-say pointer-events-none absolute left-1/2 top-3 z-[7] -translate-x-1/2 whitespace-nowrap px-4 py-2 text-[14px] font-medium">
+        <p className="fb-ed-say pointer-events-none absolute left-1/2 top-3 z-[7] -translate-x-1/2 whitespace-nowrap px-3.5 py-2 text-[13.5px] font-medium">
           {drop.kind === "file"
             ? slot === pages.length
               ? "Add its pages at the end"
@@ -294,7 +295,7 @@ export function Stage({
       {note ? (
         <p
           role="status"
-          className="fb-ed-say pointer-events-none absolute bottom-16 left-1/2 z-[6] w-max max-w-[min(92%,520px)] -translate-x-1/2 px-4 py-2 text-[14px] leading-snug"
+          className="fb-ed-say pointer-events-none absolute bottom-16 left-1/2 z-[6] w-max max-w-[min(92%,520px)] -translate-x-1/2 px-3.5 py-2 text-[13.5px] leading-snug"
         >
           {note.text}
         </p>
@@ -303,7 +304,7 @@ export function Stage({
       {busy && !busy.label.startsWith("Saving") ? (
         <p
           role="status"
-          className="fb-ed-say absolute left-1/2 top-3 z-[6] -translate-x-1/2 whitespace-nowrap px-4 py-2 text-[14px]"
+          className="fb-ed-say absolute left-1/2 top-3 z-[6] -translate-x-1/2 whitespace-nowrap px-3.5 py-2 text-[13.5px]"
         >
           <Loader2 size={15} className="animate-spin" aria-hidden />
           {busy.label}
@@ -316,7 +317,7 @@ export function Stage({
       <div
         role="group"
         aria-label="Zoom"
-        className="absolute bottom-3 right-3 z-[3] flex border border-line-strong bg-panel"
+        className={`right-3 ${FLOAT}`}
       >
         <button
           type="button"
@@ -340,7 +341,7 @@ export function Stage({
         >
           <Redo2 size={15} aria-hidden />
         </button>
-        <span aria-hidden className="w-[3px] shrink-0 border-l border-line-strong bg-canvas" />
+        <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-line" />
         <button type="button" aria-label="Zoom out" onClick={() => zoomTo(zoom / 1.2)} className={NAV_KEY}>
           <Minus size={14} aria-hidden />
         </button>
@@ -349,7 +350,7 @@ export function Stage({
           onClick={() => zoomTo(PT_TO_PX)}
           title="Show actual size"
           aria-label={`Zoom ${percent}%. Show actual size`}
-          className={`fb-num h-9 min-w-[56px] border-l border-line-strong px-2 text-[12.5px] font-medium transition-colors hover:bg-hover ${narrow ? "hidden" : ""}`}
+          className={`fb-num h-8 min-w-[50px] rounded-md px-1.5 text-[13px] font-medium transition-colors hover:bg-hover ${narrow ? "hidden" : ""}`}
         >
           {percent}%
         </button>
@@ -363,11 +364,11 @@ export function Stage({
             aria-pressed={fit === option}
             onClick={() => store.setView({ fit: option })}
             title={option === "width" ? "Fit the width" : "Fit the whole page"}
-            className={`h-9 border-l border-line-strong px-3 text-[12.5px] font-medium transition-colors ${fit === option ? "fb-ed-on" : "hover:bg-hover"} ${
+            className={`h-8 whitespace-nowrap rounded-md px-2.5 text-[13px] font-medium transition-colors [@media(pointer:coarse)]:h-9 ${fit === option ? "fb-ed-on" : "text-muted hover:bg-hover hover:text-ink"} ${
               narrow && option === "page" ? "hidden" : ""
             }`}
           >
-            {option}
+            {narrow ? "Fit" : option === "width" ? "Fit width" : "Fit page"}
           </button>
         ))}
       </div>
@@ -375,8 +376,10 @@ export function Stage({
   );
 }
 
+/** The two small bars that float over the pages. */
+const FLOAT = "absolute bottom-3 z-[3] flex items-center gap-0.5 rounded-lg bg-raised p-1 shadow-pop";
 const NAV_KEY =
-  "grid h-9 w-9 place-items-center border-l border-line-strong transition-colors first:border-l-0 hover:bg-white hover:text-accent-deep disabled:pointer-events-none disabled:opacity-35";
+  "grid h-8 w-8 place-items-center rounded-md transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-35 [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9";
 
 function PageNav({ store }: { store: EditorStore }) {
   const pages = useEditor(store, (s) => s.doc.pages);
@@ -391,7 +394,7 @@ function PageNav({ store }: { store: EditorStore }) {
     if (page) store.show(page.id);
   };
   return (
-    <div className="absolute bottom-3 left-3 z-[3] flex border border-line-strong bg-panel">
+    <div className={`left-3 ${FLOAT}`}>
       <button
         type="button"
         aria-label="Previous page"
@@ -401,7 +404,7 @@ function PageNav({ store }: { store: EditorStore }) {
       >
         <ChevronLeft size={16} aria-hidden />
       </button>
-      <label className="fb-num flex h-9 items-center border-l border-line-strong px-2.5 text-[12.5px]">
+      <label className="fb-num flex h-8 items-center rounded-md pr-1.5 text-[13px] focus-within:bg-hover hover:bg-hover">
         <span className="sr-only">Page</span>
         <input
           inputMode="numeric"
@@ -419,9 +422,9 @@ function PageNav({ store }: { store: EditorStore }) {
             event.currentTarget.blur();
           }}
           aria-label={`Page number, of ${pages.length}`}
-          className="w-8 bg-transparent text-right font-semibold outline-none focus-visible:outline-none"
+          className="w-7 bg-transparent text-right font-medium outline-none focus-visible:outline-none"
         />
-        <span className="pl-1.5 text-muted">/ {pages.length}</span>
+        <span className="pl-1 text-muted">/ {pages.length}</span>
       </label>
       <button
         type="button"
@@ -486,8 +489,10 @@ const PageItem = memo(function PageItem({
   }, [store]);
 
   const here = near || held;
+  // The ruler lies over the page, so the page's name moves up for it.
+  const rulers = useEditor(store, (s) => s.view.prefs.rulers);
   return (
-    <div ref={root} className="flex flex-col items-center">
+    <div ref={root} className="group/page flex flex-col items-center">
       {here || lit ? (
         <Gap store={store} index={index} lit={lit} first={index === 0} onAddFiles={onAddFiles} />
       ) : (
@@ -498,12 +503,12 @@ const PageItem = memo(function PageItem({
       ) : (
         <div className="h-10" />
       )}
-      <div className="relative">
+      <div className={`relative ${rulers ? "mt-4" : ""}`}>
         <PageView store={store} page={page} index={index} count={count} zoom={zoom} queue={queue} near={here} />
         {aimed ? (
           <span
             aria-hidden
-            className="pointer-events-none absolute inset-0 z-[5] border-[3px] border-accent bg-accent/[0.06]"
+            className="pointer-events-none absolute inset-0 z-[5] border-2 border-accent bg-accent/[0.06]"
           />
         ) : null}
       </div>
@@ -556,7 +561,7 @@ function Gap({
 }) {
   return (
     <div className={`relative flex w-full items-center justify-center ${first ? "h-4" : "h-14"}`}>
-      {lit ? <span aria-hidden className="absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 bg-accent" /> : null}
+      {lit ? <span aria-hidden className="absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-accent" /> : null}
       {first ? null : (
         <Pop
           label="Add a page here"
@@ -567,7 +572,7 @@ function Gap({
               type="button"
               aria-expanded={open}
               onClick={toggle}
-              className={`flex h-8 items-center gap-1.5 border px-3 text-[12.5px] font-medium transition-colors ${open ? "fb-ed-tile-on" : "border-transparent text-muted hover:border-line-strong hover:bg-white hover:text-ink"} ${lit ? "opacity-0" : ""}`}
+              className={`flex h-8 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors max-lg:h-10 ${open ? "bg-active text-ink" : "text-faint hover:bg-active hover:text-ink"} ${lit ? "opacity-0" : ""}`}
             >
               <Plus size={14} aria-hidden />
               Add a page here
@@ -596,21 +601,20 @@ function PageHead({
 }) {
   const on = useEditor(store, (s) => s.view.page === page.id);
   return (
-    <div className="flex h-10 items-center justify-between" style={{ width: Math.max(width, 250) }}>
+    <div className="flex h-10 items-center justify-between" style={{ width: Math.max(width, 290) }}>
       <span className={`fb-num whitespace-nowrap text-[13px] ${on ? "font-medium" : "text-muted"}`}>
         Page {index + 1}
-        <span className="text-faint"> of {count}</span>
       </span>
       <div
         role="group"
         aria-label={`Page ${index + 1}`}
-        className={`flex transition-opacity ${on ? "" : "opacity-60 hover:opacity-100 focus-within:opacity-100"}`}
+        className="flex text-muted transition-opacity focus-within:opacity-100 group-hover/page:opacity-100 [@media(hover:hover)]:opacity-0"
       >
         <BarButton
           label="Move up"
           disabled={index === 0}
           onClick={() => store.movePages([page.id], index - 1)}
-          className="!h-8 !min-w-8"
+          className={SMALL}
         >
           <ArrowUp {...ICON} />
         </BarButton>
@@ -618,21 +622,21 @@ function PageHead({
           label="Move down"
           disabled={index === count - 1}
           onClick={() => store.movePages([page.id], index + 2)}
-          className="!h-8 !min-w-8"
+          className={SMALL}
         >
           <ArrowDown {...ICON} />
         </BarButton>
-        <BarButton label="Turn left" onClick={() => store.rotatePages([page.id], -90)} className="!h-8 !min-w-8">
+        <BarButton label="Turn left" onClick={() => store.rotatePages([page.id], -90)} className={SMALL}>
           <RotateCcw {...ICON} />
         </BarButton>
-        <BarButton label="Turn right" onClick={() => store.rotatePages([page.id], 90)} className="!h-8 !min-w-8">
+        <BarButton label="Turn right" onClick={() => store.rotatePages([page.id], 90)} className={SMALL}>
           <RotateCw {...ICON} />
         </BarButton>
         <BarButton
           label="Duplicate this page"
           sound="page"
           onClick={() => store.duplicatePages([page.id])}
-          className="!h-8 !min-w-8"
+          className={SMALL}
         >
           <Copy {...ICON} />
         </BarButton>
@@ -641,7 +645,7 @@ function PageHead({
           slot="page-remove"
           disabled={count < 2}
           onClick={() => store.deletePages([page.id])}
-          className="!h-8 !min-w-8 hover:!bg-danger-soft hover:!text-danger"
+          className={`${SMALL} hover:!bg-danger-soft hover:!text-danger`}
         >
           <Trash2 {...ICON} />
         </BarButton>
@@ -666,19 +670,19 @@ function End({
   return (
     <div
       data-slot="add-pages"
-      className={`mt-9 flex shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-4 border border-dashed px-5 py-5 transition-colors ${lit ? "border-accent bg-accent/[0.08]" : "border-line-strong bg-panel/60"}`}
+      className={`mt-9 flex shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-4 rounded-2xl border border-dashed px-5 py-5 transition-colors ${lit ? "border-accent bg-accent-soft" : "border-line-strong"}`}
       style={{ width }}
     >
       <div>
-        <p className="fb-wide text-[18px]">{lit ? "Let go" : "Add more pages"}</p>
-        <p className="mt-2 text-[14px] text-muted">Drop a document or pictures here, or use the keys.</p>
+        <p className="text-[15px] font-semibold">{lit ? "Let go" : "Add more pages"}</p>
+        <p className="mt-1 text-[13.5px] text-muted">Drop a document or pictures here.</p>
       </div>
-      <div className="flex flex-wrap gap-2.5">
+      <div className="flex flex-wrap gap-2">
         <button
           type="button"
           data-sound="page"
           onClick={() => store.addBlank()}
-          className="inline-flex h-11 items-center gap-2 border border-line-strong bg-panel px-4 text-[14px] font-medium transition-colors hover:border-ink hover:bg-white hover:text-accent-deep"
+          className={QUIET}
         >
           <Plus size={16} aria-hidden />
           Blank page
@@ -686,7 +690,7 @@ function End({
         <button
           type="button"
           onClick={() => onAddFiles(count)}
-          className="inline-flex h-11 items-center gap-2 border border-line-strong bg-panel px-4 text-[14px] font-medium transition-colors hover:border-ink hover:bg-white hover:text-accent-deep"
+          className={QUIET}
         >
           <FilePlus2 size={16} aria-hidden />
           Document

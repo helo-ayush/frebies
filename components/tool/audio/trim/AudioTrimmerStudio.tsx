@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Download, RotateCcw, Scissors, X } from "lucide-react";
+import { Scissors, X } from "lucide-react";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import { RailSlider } from "@/components/tool/studio/RailSlider";
 import {
@@ -10,17 +10,15 @@ import {
   Field,
   Note,
   PrimaryAction,
-  QuickPick,
   SecondaryAction,
   Segmented,
   StudioFrame,
   StudioStage,
-  ToolText,
+  ToolIcon,
 } from "@/components/tool/kit";
-import { RailHint, RailLabel, RailPick } from "@/components/tool/studio/RailControls";
+import { RailHint, RailLabel, RailPick, RailReset } from "@/components/tool/studio/RailControls";
 import { RailSwitch } from "@/components/tool/studio/RailSwitch";
 import { DropOver } from "@/components/tool/viewer/DropOver";
-import { DropChip } from "@/components/tool/kit/Dropzone";
 import { AudioDropzone } from "@/components/tool/audio/AudioDropzone";
 import { AudioFileMeta } from "@/components/tool/audio/AudioFileMeta";
 import { AudioPlayer, type AudioSelection } from "@/components/tool/audio/AudioPlayer";
@@ -273,7 +271,7 @@ export function AudioTrimmerStudio() {
   }
 
   return (
-    <StudioFrame id="audio-trim" label="Audio trimming studio">
+    <StudioFrame id="audio-trim" className="max-lg:bg-panel" label="Audio trimming studio">
       <StudioStage flush>
         <span
           aria-hidden
@@ -282,6 +280,7 @@ export function AudioTrimmerStudio() {
           data-error={runError ?? (decodeFailed ? "decode-failed" : error ?? undefined)}
         />
 
+        {!item ? notices("px-3 pt-3 sm:px-5 sm:pt-5") : null}
         {!item ? (
           <AudioDropzone
             title="Drop audio to trim"
@@ -293,13 +292,6 @@ export function AudioTrimmerStudio() {
             onDragOver={onDragOver}
             onDragLeave={onDragLeave}
             onDrop={onDrop}
-            chips={
-              <>
-                <DropChip>Loop preview</DropChip>
-                <DropChip>Exact start and end times</DropChip>
-                <DropChip>Fade in / out</DropChip>
-              </>
-            }
           />
         ) : (
           <div
@@ -313,41 +305,27 @@ export function AudioTrimmerStudio() {
               formatLabel={sourceFormat}
               onReplace={() => openPicker()}
               onRemove={startOver}
-            >
-              <ToolText
-                onClick={resetSelection}
-                disabled={!item.duration}
-                icon={<RotateCcw size={14} aria-hidden />}
-                title="Put the two handles back"
-              >
-                Reset
-              </ToolText>
-            </AudioFileMeta>
+            />
 
             {notices("p-3")}
 
             {result ? (
-              <div className="flex shrink-0 items-stretch border-b border-line bg-panel">
-                  <AudioPlayer
-                    src={result.url}
-                    duration={result.duration}
-                    peaks={result.peaks}
-                    formatLabel={result.format.toUpperCase()}
-                    fileName="Trimmed audio"
-                    compact
-                    tone="light"
-                    className="min-w-0 flex-1 !border-0"
-                  />
-                <button
-                  type="button"
-                  onClick={discardResult}
-                  aria-label="Discard the trimmed file"
-                  title="Discard"
-                  data-slot="file-remove"
-                  className="grid w-12 shrink-0 place-items-center border-l border-line text-muted transition-colors hover:bg-hover hover:text-ink"
-                >
-                  <X size={16} aria-hidden />
-                </button>
+              <div className="shrink-0 border-b border-line bg-panel">
+                <div className="-mb-1.5 flex items-center justify-between pl-3 pr-2 pt-1 sm:pl-4">
+                  <span className="text-[13px] font-medium">Trimmed file</span>
+                  <ToolIcon label="Discard the trimmed file" slot="file-remove" onClick={discardResult}>
+                    <X size={16} aria-hidden />
+                  </ToolIcon>
+                </div>
+                <AudioPlayer
+                  src={result.url}
+                  duration={result.duration}
+                  peaks={result.peaks}
+                  fileName="Trimmed audio"
+                  compact
+                  flush
+                  className="sm:px-1.5"
+                />
               </div>
             ) : null}
 
@@ -359,42 +337,8 @@ export function AudioTrimmerStudio() {
               selection={selection ?? undefined}
               onSelectionChange={updateSelection}
               loopSelection
-              className="min-h-[300px] shrink-0 lg:shrink"
+              className="min-h-[340px] shrink-0 lg:shrink"
             />
-
-            <div className="grid shrink-0 grid-cols-3 border-t border-line bg-panel">
-              <TimeField
-                label="Start"
-                value={selection?.start ?? 0}
-                min={0}
-                max={selection ? Math.max(0, selection.end - minGap) : 0}
-                disabled={!selection}
-                onCommit={(value) => {
-                  if (selection) updateSelection({ ...selection, start: value });
-                }}
-              />
-              <TimeField
-                label="End"
-                value={selection?.end ?? 0}
-                min={selection ? Math.min(selection.start + minGap, selection.end) : 0}
-                max={item.duration}
-                disabled={!selection}
-                onCommit={(value) => {
-                  if (selection) updateSelection({ ...selection, end: value });
-                }}
-              />
-              <div className="min-w-0 border-l border-line px-3 py-3 sm:px-5 sm:py-4">
-                <p className="truncate text-[13px] text-muted">
-                  Length
-                  {item.duration ? (
-                    <span className="text-faint max-sm:hidden"> of {formatTime(item.duration, true)}</span>
-                  ) : null}
-                </p>
-                <p className="fb-wide fb-num mt-1 flex h-10 items-center text-[clamp(19px,2vw,28px)] text-accent-deep">
-                  {formatTime(trimDuration, true)}
-                </p>
-              </div>
-            </div>
 
             {dragging ? <DropOver label="Drop to replace" /> : null}
           </div>
@@ -409,8 +353,6 @@ export function AudioTrimmerStudio() {
           className="sr-only"
           onChange={onPick}
         />
-
-        {!item ? notices("p-3") : null}
       </StudioStage>
 
       <StudioRail
@@ -427,12 +369,6 @@ export function AudioTrimmerStudio() {
             </>
           ) : (
             <>
-              <QuickPick
-                label="Output format"
-                value={settings.format}
-                options={FORMAT_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
-                onChange={(format) => patch({ format })}
-              />
               <PrimaryAction
                 label={
                   item && selection
@@ -440,7 +376,7 @@ export function AudioTrimmerStudio() {
                     : "Trim audio"
                 }
                 busyLabel={busy ? stageLabel(progress.label) : readingLabel(item?.stage)}
-                icon={<Scissors size={16} aria-hidden />}
+                icon={<Scissors aria-hidden />}
                 busy={busy || reading}
                 progress={busy ? progress.value : reading ? item?.progress : undefined}
                 disabled={!canRun}
@@ -450,7 +386,7 @@ export function AudioTrimmerStudio() {
                     ? "Add an audio file to get started"
                     : decodeFailed
                       ? "This file can't be read. Try another one."
-                      : stale
+                      : stale && result
                         ? "Selection or settings changed. Trim again to update."
                         : (estimateLine ?? "Reading audio…")
                 }
@@ -466,7 +402,42 @@ export function AudioTrimmerStudio() {
           )
         }
       >
-        <div className="space-y-7">
+        <div className="space-y-6">
+          {item ? (
+            <div>
+              <RailLabel value={item.duration ? `of ${formatTime(item.duration, true)}` : undefined}>
+                Keep <span className="fb-num">{selection ? formatTime(trimDuration, true) : ""}</span>
+              </RailLabel>
+              <div className="grid grid-cols-2 gap-3">
+                <TimeField
+                  label="Start"
+                  value={selection?.start ?? 0}
+                  min={0}
+                  max={selection ? Math.max(0, selection.end - minGap) : 0}
+                  disabled={!selection}
+                  onCommit={(value) => {
+                    if (selection) updateSelection({ ...selection, start: value });
+                  }}
+                />
+                <TimeField
+                  label="End"
+                  value={selection?.end ?? 0}
+                  min={selection ? Math.min(selection.start + minGap, selection.end) : 0}
+                  max={item.duration}
+                  disabled={!selection}
+                  onCommit={(value) => {
+                    if (selection) updateSelection({ ...selection, end: value });
+                  }}
+                />
+              </div>
+              {item.duration ? (
+                <div className="-mb-2 mt-1">
+                  <RailReset label="Reset the handles" onClick={resetSelection} />
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
           <Field label="Format">
             <Segmented
               label="Output format"
@@ -494,16 +465,14 @@ export function AudioTrimmerStudio() {
             </Field>
           ) : null}
 
-          <Field label="Fades">
-            <div className="space-y-3">
-              <FadeSlider label="Fade in" value={settings.fadeIn} onChange={(fadeIn) => patch({ fadeIn })} />
-              <FadeSlider
-                label="Fade out"
-                value={settings.fadeOut}
-                onChange={(fadeOut) => patch({ fadeOut })}
-              />
-            </div>
-          </Field>
+          <div className="space-y-2">
+            <FadeSlider label="Fade in" value={settings.fadeIn} onChange={(fadeIn) => patch({ fadeIn })} />
+            <FadeSlider
+              label="Fade out"
+              value={settings.fadeOut}
+              onChange={(fadeOut) => patch({ fadeOut })}
+            />
+          </div>
 
           <RailSwitch
             label="Keep metadata"
@@ -512,7 +481,9 @@ export function AudioTrimmerStudio() {
             onChange={(metadata) => patch({ metadata })}
           />
 
-          <Note>The first trim downloads the audio engine once (about 32 MB).</Note>
+          <p className="text-[13px] leading-[1.5] text-faint">
+            The first trim downloads the audio engine once (about 32 MB).
+          </p>
         </div>
       </StudioRail>
     </StudioFrame>
@@ -521,7 +492,7 @@ export function AudioTrimmerStudio() {
 
 /** "Trimming to MP3 · 40%" → "Trimming to MP3": the button shows the percentage itself. */
 function stageLabel(label: string): string {
-  if (label.startsWith("Downloading")) return "Downloading the audio engine";
+  if (label.startsWith("Downloading")) return "Getting audio engine";
   return label.replace(/\s*·\s*\d+%$/, "").replace(/…$/, "") || "Working";
 }
 
@@ -546,7 +517,7 @@ function sizeDeltaLabel(sourceBytes: number, targetBytes: number): string {
   return `${delta}% larger`;
 }
 
-/** One editable time in the selection readout under the waveform. */
+/** One editable edge of the part to keep. */
 function TimeField({
   label,
   value,
@@ -580,7 +551,7 @@ function TimeField({
   }
 
   return (
-    <label className="block min-w-0 border-l border-line px-3 py-3 first:border-l-0 sm:px-5 sm:py-4">
+    <label className="block min-w-0">
       <span className="block text-[13px] text-muted">{label}</span>
       <input
         type="text"
@@ -595,7 +566,7 @@ function TimeField({
           }
         }}
         aria-label={`${label} time`}
-        className="fb-wide fb-num mt-1 h-10 w-full min-w-0 border-b-2 border-line-strong bg-transparent !text-[clamp(19px,2vw,28px)] outline-none transition-colors hover:border-ink focus:border-accent focus-visible:outline-none disabled:opacity-45"
+        className="fb-num mt-1.5 h-10 w-full min-w-0 px-3 text-[15px] font-medium disabled:opacity-50"
       />
     </label>
   );

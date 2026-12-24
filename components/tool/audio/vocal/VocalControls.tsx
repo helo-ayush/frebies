@@ -1,9 +1,8 @@
 "use client";
 
-import { SlidersHorizontal } from "lucide-react";
 import { Field, OptionCard, Segmented } from "@/components/tool/kit";
 import { PaidToggle } from "@/components/tool/paid/PaidControls";
-import { RailReset } from "@/components/tool/studio/RailControls";
+import { RailPick, RailReset } from "@/components/tool/studio/RailControls";
 import { RailSection } from "@/components/tool/studio/RailSection";
 import {
   DEFAULT_VOCAL_SETTINGS,
@@ -30,7 +29,7 @@ const STEM_HINT: Record<VocalStemOutputMode, string> = {
   instrumental: "Karaoke track only",
 };
 
-/** What each separation model is good at, in plain words. The model name stays as detail. */
+/** What each separation model is good at, in plain words. The model's name is in the track list. */
 const ENGINE_COPY: Record<VocalEngineModel, { title: string; detail: string }> = {
   bs_roformer: { title: "Best overall", detail: "Cleanest vocals and backing track" },
   kim_vocal_2: { title: "Cleanest vocals", detail: "Dry acapella with the least bleed" },
@@ -72,7 +71,7 @@ export function VocalControls({
       disabled={disabled}
       className={`min-w-0 transition-opacity ${disabled ? "opacity-60" : ""}`}
     >
-      <div className="space-y-7 pb-7">
+      <div className="space-y-6 pb-6">
       <Field label="What you need" hint={STEM_HINT[settings.stems]}>
         <Segmented
           label="Stems to extract"
@@ -91,7 +90,7 @@ export function VocalControls({
                 key={model.id}
                 active={settings.engineModel === model.id}
                 title={copy.title}
-                detail={`${copy.detail} · ${model.shortLabel}`}
+                detail={copy.detail}
                 onClick={() => onPatch({ engineModel: model.id })}
               />
             );
@@ -107,7 +106,7 @@ export function VocalControls({
           onChange={(format) => onPatch({ format })}
         />
         {settings.format === "mp3" ? (
-          <Segmented
+          <RailPick
             className="mt-2"
             label="MP3 bitrate"
             options={BITRATE_OPTIONS.map((bitrate) => ({
@@ -122,8 +121,8 @@ export function VocalControls({
 
       </div>
 
-      <div className="-mx-4 border-t border-line px-4 sm:-mx-5 sm:px-5">
-      <RailSection icon={SlidersHorizontal} title="Fine-tuning" defaultOpen={false}>
+      <div className="-mx-4 border-t border-line px-4 pt-3 sm:-mx-5 sm:px-5">
+      <RailSection title="Fine-tuning" defaultOpen={false}>
         <div className="space-y-6">
           <Field label="Sample rate" hint={SAMPLE_RATE_HINT[settings.sampleRate]}>
             <Segmented

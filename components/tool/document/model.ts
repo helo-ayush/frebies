@@ -16,8 +16,8 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-/** "1, 2, 5–8" style summary for a set of page numbers. */
-export function rangeLabel(pages: number[]): string {
+/** "1, 2, 5–8" style summary for a set of page numbers. `full` never shortens it, for text that is read back. */
+export function rangeLabel(pages: number[], full = false): string {
   if (pages.length === 0) return "No pages";
   const sorted = [...new Set(pages)].sort((a, b) => a - b);
   const parts: string[] = [];
@@ -36,7 +36,7 @@ export function rangeLabel(pages: number[]): string {
   }
 
   const label = parts.join(", ");
-  return label.length > 46 ? `${label.slice(0, 43)}…` : label;
+  return !full && label.length > 46 ? `${label.slice(0, 43)}…` : label;
 }
 
 /**

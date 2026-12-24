@@ -18,7 +18,7 @@ export function PaidSection({
   return (
     <section>
       <div className="mb-2.5 flex items-baseline justify-between gap-3">
-        <h3 className="text-[13px] font-semibold">{title}</h3>
+        <h3 className="text-[13.5px] font-medium">{title}</h3>
         {hint ? <span className="fb-num text-[13px] text-faint">{hint}</span> : null}
       </div>
       {children}
@@ -85,10 +85,9 @@ export function PaidSlider({
         value={value}
         min={min}
         max={max}
-        step={step ?? 1}
+        step={step}
         disabled={disabled}
         onValueChange={onChange}
-        className=""
       />
       {left || right ? <RailEnds left={left} right={right} /> : null}
     </div>

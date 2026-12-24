@@ -24,6 +24,8 @@
   --c-line-strong: 212 212 212;
   --c-hover: 243 243 243;
   --c-active: 235 235 235;
+  /* The picked key on an `active` track. */
+  --c-key: 255 255 255;
   --c-muted: 88 88 88;
   --c-faint: 108 108 108;
   --c-accent: 242 85 44;
@@ -76,6 +78,7 @@
   --c-line-strong: 60 60 60;
   --c-hover: 35 35 35;
   --c-active: 46 46 46;
+  --c-key: 74 74 74;
   --c-muted: 172 172 172;
   --c-faint: 145 145 145;
   --c-accent: 246 96 56;
@@ -307,3 +310,50 @@
 :root[data-app] .fb-ed-key:hover:not(:disabled) > svg { color: inherit; }
 :root[data-app] .fb-ed-say { border-radius: var(--r-lg); background: rgb(var(--c-raised)); box-shadow: var(--fb-shadow-pop); border-color: transparent; }
 :root[data-app] .fb-ed-say::before { border-radius: 50%; }
+
+/* ---------- editpdf: the PDF editor's own rules ---------- */
+/* The paper, and what lies on it, never follows the theme. */
+:root[data-app] .fb-ed-paper {
+  --c-canvas: 250 250 250;
+  --c-panel: 255 255 255;
+  --c-raised: 255 255 255;
+  --c-ink: 23 23 23;
+  --c-on-ink: 255 255 255;
+  --c-line: 232 232 232;
+  --c-line-strong: 212 212 212;
+  --c-hover: 243 243 243;
+  --c-active: 235 235 235;
+  --c-muted: 88 88 88;
+  --c-faint: 108 108 108;
+  --c-accent: 242 85 44;
+  --c-accent-text: 190 52 14;
+  --c-danger: 190 30 24;
+  --c-danger-soft: 254 240 239;
+  color: rgb(23 23 23);
+  color-scheme: light;
+}
+/* Panels stand higher than the bars, so their fills do too. */
+:root[data-app="dark"] :is([data-editor-panel], [role="search"].fb-ed-pop) {
+  --c-hover: 43 43 43;
+  --c-active: 55 55 55;
+  --c-key: 84 84 84;
+  --c-line: 50 50 50;
+}
+:root[data-app] .fb-ed-say { box-shadow: var(--fb-shadow-pop); border: 0; }
+:root[data-app] .fb-ed-say::before { display: none; }
+/* The tool's name is in the top bar now, so an open file no longer hides it. */
+:root[data-app][data-editor="open"] [data-slot="tool-header"] {
+  position: fixed;
+  width: auto;
+  height: var(--fb-bar);
+  overflow: visible;
+  clip-path: none;
+}
+/* ---------- end of editpdf ---------- */
+
+/* ---------- audio: round switches and slider knobs (their module CSS draws squares) ---------- */
+:root[data-app] button[role="switch"] > span:first-child,
+:root[data-app] button[role="switch"] > span:first-child > span { border-radius: 999px; }
+:root[data-app] [role="slider"][data-thumb] { border-radius: 50%; }
+:root[data-app] [role="slider"][data-thumb] + span > span { border-radius: var(--r-sm); }
+/* ---------- end of audio ---------- */

@@ -85,7 +85,7 @@ export function CropArea({ store, page, box }: { store: EditorStore; page: Page;
         <span
           key={`${handle.x}${handle.y}`}
           onPointerDown={(event) => pull(event, handle)}
-          className="absolute touch-none border-ink bg-white [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:inset-[calc(-9px/var(--z))] [@media(pointer:coarse)]:before:content-['']"
+          className="absolute touch-none border-[#171717] bg-white [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:inset-[calc(-9px/var(--z))] [@media(pointer:coarse)]:before:content-['']"
           style={{
             left: `${handle.x * 100}%`,
             top: `${handle.y * 100}%`,
@@ -93,6 +93,7 @@ export function CropArea({ store, page, box }: { store: EditorStore; page: Page;
             height: px(handle.y === 0.5 ? 18 : 12),
             borderWidth: px(1.5),
             borderStyle: "solid",
+            borderRadius: px(4),
             transform: "translate(-50%, -50%)",
             cursor:
               handle.x === 0.5

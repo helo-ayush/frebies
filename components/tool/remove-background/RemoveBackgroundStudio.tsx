@@ -5,7 +5,7 @@ import { ImageIcon } from "lucide-react";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import { useImageQueue } from "@/components/tool/studio/useImageQueue";
 import { FileRow, Note, StudioFrame, StudioStage } from "@/components/tool/kit";
-import { DropChip, Dropzone } from "@/components/tool/kit/Dropzone";
+import { Dropzone } from "@/components/tool/kit/Dropzone";
 import { ImageViewer } from "@/components/tool/viewer/ImageViewer";
 import { PreviewAction } from "@/components/tool/paid/PreviewAction";
 import { RemoverControls } from "./RemoverControls";
@@ -36,7 +36,7 @@ export function RemoveBackgroundStudio({ maxSizeMB = 25 }: { maxSizeMB?: number 
   }
 
   return (
-    <StudioFrame id="remove-background" label="Background removal studio">
+    <StudioFrame id="remove-background" className="max-lg:bg-panel" label="Background removal studio">
       <StudioStage flush>
         <span aria-hidden className="hidden" data-error={error} />
 
@@ -52,13 +52,6 @@ export function RemoveBackgroundStudio({ maxSizeMB = 25 }: { maxSizeMB?: number 
             onDragOver={onDragOver}
             onDragLeave={onDragLeave}
             onDrop={onDrop}
-            chips={
-              <>
-                <DropChip>Transparent PNG</DropChip>
-                <DropChip>Hair and fine edges</DropChip>
-                <DropChip>Solid color fills</DropChip>
-              </>
-            }
           />
         ) : (
           <div
@@ -104,16 +97,14 @@ export function RemoveBackgroundStudio({ maxSizeMB = 25 }: { maxSizeMB?: number 
           onChange={onPick}
         />
 
-        {error ? <Note tone="error" className="m-3 shrink-0">{error}</Note> : null}
+        {error ? <Note tone="error" className="m-3 shrink-0 max-lg:-order-1">{error}</Note> : null}
       </StudioStage>
 
       <StudioRail
         label="Cutout settings"
         action={<PreviewAction />}
       >
-        <div className="space-y-7">
-          <RemoverControls settings={settings} onPatch={patch} />
-        </div>
+        <RemoverControls settings={settings} onPatch={patch} />
       </StudioRail>
     </StudioFrame>
   );

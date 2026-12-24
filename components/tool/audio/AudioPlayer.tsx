@@ -1,20 +1,18 @@
 "use client";
 
 /**
- * The audio deck. An ink face with a time ruler, a waveform that fills in coral
- * as it plays, and the landing machine's round button. Three looks from the
- * same props:
- *  - default: grows to fill a flex column;
+ * The audio player: a thin waveform that fills in as it plays, a round play key, small times. Three looks
+ * from the same props:
+ *  - default: grows to fill a flex column, with its keys in a bar underneath;
  *  - `compact`: one strip, for results and lists;
  *  - with `selection` + `onSelectionChange`: a trim editor with two handles.
  *
- * Space plays and pauses, arrows seek, and only one deck plays at a time.
+ * Space plays and pauses, arrows seek, and only one player sounds at a time.
  */
 
 import {
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -24,6 +22,7 @@ import {
 import { Loader2, Volume2, VolumeX } from "lucide-react";
 import { bringToFront, registerDeck, type Deck } from "@/components/tool/viewer/decks";
 import { formatTime } from "./format";
+import { clamp, useBox, wavePath } from "./Waveform";
 
 export type AudioSelection = { start: number; end: number };
 
@@ -31,24 +30,8 @@ type DragMode = "seek" | "start" | "end";
 
 const PLAYBACK_RATES = [1, 1.25, 1.5, 2, 0.75, 0.5];
 
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-
-// ---- Waveform -------------------------------------------------------------------
-
-/** Loudest value in each of `count` slices. */
-function resample(peaks: readonly number[], count: number): number[] {
-  if (peaks.length <= count) return [...peaks];
-  return Array.from({ length: count }, (_, index) => {
-    const from = Math.floor((index / count) * peaks.length);
-    const to = Math.max(from + 1, Math.floor(((index + 1) / count) * peaks.length));
-    let max = 0;
-    for (let cursor = from; cursor < to; cursor += 1) max = Math.max(max, peaks[cursor]);
-    return max;
-  });
-}
-
 // Steps over 10 minutes only come into play for files longer than about 40 minutes (the free tools take
-// any length), so the ruler's labels never crowd.
+// any length), so the times under the wave never crowd.
 const STEPS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
 
 export function AudioPlayer({
@@ -61,7 +44,7 @@ export function AudioPlayer({
   onSelectionChange,
   loopSelection = false,
   compact = false,
-  tone,
+  flush = false,
   keepPosition = false,
   className = "",
 }: {
@@ -74,14 +57,16 @@ export function AudioPlayer({
   onSelectionChange?: (selection: AudioSelection) => void;
   loopSelection?: boolean;
   compact?: boolean;
-  /** Ink by default; light for strips inside lists. */
+  /** A compact strip without its frame, for a player that spans its container. */
+  flush?: boolean;
+  /** No longer changes anything: the player follows the page's theme. */
   tone?: "ink" | "light";
   /** Carry on from the same moment when `src` changes, for A/B listening. */
   keepPosition?: boolean;
   className?: string;
 }) {
   const audioRef = useRef<HTMLAudioElement>(null);
-  const trackRef = useRef<HTMLDivElement>(null);
+  const [trackRef, box] = useBox<HTMLDivElement>();
   const hoverRef = useRef<HTMLSpanElement>(null);
   const dragRef = useRef<DragMode | null>(null);
   const resumeRef = useRef<{ time: number; play: boolean } | null>(null);
@@ -91,11 +76,8 @@ export function AudioPlayer({
   const [audioDuration, setAudioDuration] = useState(0);
   const [volume, setVolume] = useState(1);
   const [rate, setRate] = useState(1);
-  const [box, setBox] = useState({ w: 0, h: 0 });
   const help = useId();
 
-  const look = tone ?? "ink";
-  const ink = look === "ink";
   const total = audioDuration || duration || 0;
   const progress = total > 0 ? Math.min(1, currentTime / total) : 0;
   const selectionStart = selection && total ? selection.start / total : 0;
@@ -135,34 +117,7 @@ export function AudioPlayer({
     return () => cancelAnimationFrame(frame);
   }, [loopSelection, playing, selection]);
 
-  // ---- Measure ----------------------------------------------------------------------
-  useLayoutEffect(() => {
-    const node = trackRef.current;
-    if (!node) return;
-    const measure = () => setBox({ w: node.clientWidth, h: node.clientHeight });
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-
-  const wave = useMemo(() => {
-    if (box.w === 0 || box.h === 0) return { path: "", width: 2 };
-    const source = peaks.length > 0 ? peaks : Array.from({ length: 80 }, () => 0.2);
-    const pitch = compact ? 4 : 5;
-    const bars = resample(source, clamp(Math.floor(box.w / pitch), 12, 400));
-    const step = box.w / bars.length;
-    const middle = box.h / 2;
-    const reach = box.h / 2 - (compact ? 4 : editing ? 16 : 10);
-    const path = bars
-      .map((peak, index) => {
-        const x = (index + 0.5) * step;
-        const half = Math.max(1.5, peak * reach);
-        return `M${x.toFixed(2)} ${(middle - half).toFixed(1)}V${(middle + half).toFixed(1)}`;
-      })
-      .join("");
-    return { path, width: Math.max(1.5, step * 0.62) };
-  }, [box.h, box.w, compact, editing, peaks]);
+  const wave = useMemo(() => wavePath(peaks, box.w, box.h, compact ? 4 : 5), [box.h, box.w, compact, peaks]);
 
   // ---- Seeking and trimming --------------------------------------------------------
   function timeAt(clientX: number) {
@@ -313,12 +268,6 @@ export function AudioPlayer({
   }
 
   // ---- Pieces ----------------------------------------------------------------------
-  const face = ink ? "bg-ink text-on-ink" : "bg-panel text-ink";
-  const rule = ink ? "border-white/15" : "border-line";
-  const idle = ink ? "rgba(255,255,255,.36)" : "#a5a4a2";
-  const quiet = ink ? "text-white/60 hover:bg-raised hover:text-ink" : "text-muted hover:bg-hover hover:text-ink";
-  const beyond = ink ? "rgba(255,255,255,.16)" : "#cfcfcb";
-
   const audioTag = (
     <audio
       ref={audioRef}
@@ -384,8 +333,8 @@ export function AudioPlayer({
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
       onKeyDown={onTrackKeyDown}
-      className={`group/track relative min-w-0 cursor-pointer select-none outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${
-        editing ? "mx-4 min-h-[150px] flex-1" : compact ? "h-14 flex-1" : "min-h-[120px] flex-1"
+      className={`group/track relative min-w-0 cursor-pointer select-none rounded-sm ${
+        compact ? "h-10 flex-1" : editing ? "mx-6 max-h-[280px] min-h-[140px] flex-1" : "mx-5 max-h-[240px] min-h-[120px] flex-1"
       }`}
       style={{ touchAction: editing ? "none" : "pan-y" }}
     >
@@ -397,58 +346,51 @@ export function AudioPlayer({
       {editing && total > 0 ? (
         <span
           aria-hidden
-          className="pointer-events-none absolute inset-y-0 border-y-[3px] border-accent bg-white/[0.07]"
+          className="pointer-events-none absolute -inset-y-3 bg-active"
           style={{ left: `${selectionStart * 100}%`, right: `${(1 - selectionEnd) * 100}%` }}
         />
       ) : null}
 
-      <svg aria-hidden width={box.w} height={box.h} className="pointer-events-none absolute inset-0">
-        <path d={wave.path} stroke={editing ? beyond : idle} strokeWidth={wave.width} fill="none" />
-      </svg>
+      <WaveLayer wave={wave} box={box} className="stroke-line-strong" />
       {editing && total > 0 ? (
-        <svg
-          aria-hidden
-          width={box.w}
-          height={box.h}
-          className="pointer-events-none absolute inset-0"
-          style={{ clipPath: `inset(0 ${(1 - selectionEnd) * 100}% 0 ${selectionStart * 100}%)` }}
-        >
-          <path d={wave.path} stroke="rgba(255,255,255,.78)" strokeWidth={wave.width} fill="none" />
-        </svg>
+        <WaveLayer
+          wave={wave}
+          box={box}
+          className="stroke-faint"
+          clip={`inset(0 ${(1 - selectionEnd) * 100}% 0 ${selectionStart * 100}%)`}
+        />
       ) : null}
-      <svg
-        aria-hidden
-        width={box.w}
-        height={box.h}
-        className="pointer-events-none absolute inset-0"
-        style={{
-          clipPath: editing
+      <WaveLayer
+        wave={wave}
+        box={box}
+        className="stroke-ink"
+        clip={
+          editing
             ? `inset(0 ${(1 - clamp(progress, selectionStart, selectionEnd)) * 100}% 0 ${selectionStart * 100}%)`
-            : `inset(0 ${(1 - progress) * 100}% 0 0)`,
-        }}
-      >
-        <path d={wave.path} stroke="#f2552c" strokeWidth={wave.width} fill="none" />
-      </svg>
+            : `inset(0 ${(1 - progress) * 100}% 0 0)`
+        }
+      />
 
       {/* Under the pointer */}
       <span
         ref={hoverRef}
         aria-hidden
         data-time=""
-        className={`pointer-events-none absolute inset-y-0 left-0 w-px opacity-0 transition-opacity group-hover/track:opacity-100 ${
-          ink ? "bg-white/45" : "bg-ink/40"
-        } ${
+        className={`pointer-events-none absolute inset-y-0 left-0 w-px bg-ink/40 opacity-0 transition-opacity [@media(hover:hover)]:group-hover/track:opacity-100 ${
           compact
             ? ""
-            : "after:absolute after:left-1.5 after:top-1 after:whitespace-nowrap after:text-[11.5px] after:tabular-nums after:text-white/70 after:content-[attr(data-time)]"
+            : "after:absolute after:bottom-full after:left-0 after:mb-1.5 after:-translate-x-1/2 after:whitespace-nowrap after:text-[12px] after:tabular-nums after:text-muted after:content-[attr(data-time)]"
         }`}
       />
 
       {/* Playhead */}
-      <span aria-hidden className="pointer-events-none absolute inset-y-0 z-10" style={{ left: `${progress * 100}%` }}>
-        <span className={`absolute inset-y-0 -left-px w-[2px] ${ink ? "bg-raised" : "bg-ink"}`} />
-        {!compact ? <span className="absolute -left-[5px] -top-[5px] h-[10px] w-[10px] bg-accent" /> : null}
-      </span>
+      {progress > 0 ? (
+        <span
+          aria-hidden
+          className={`pointer-events-none absolute z-10 -ml-px w-0.5 rounded-full bg-ink ${editing ? "-inset-y-3" : compact ? "inset-y-0.5" : "-inset-y-2"}`}
+          style={{ left: `${progress * 100}%` }}
+        />
+      ) : null}
 
       {selection && onSelectionChange && total > 0 ? (
         <>
@@ -497,13 +439,16 @@ export function AudioPlayer({
     </button>
   );
 
+  const quietKey =
+    "grid h-9 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink max-lg:h-10";
+
   const rateKey = (
     <button
       type="button"
       onClick={cycleRate}
       aria-label={`Playback speed ${rate}×`}
       title={`Playback speed ${rate}×`}
-      className={`fb-num h-full min-w-[52px] px-2 text-[13px] font-medium transition-colors ${quiet}`}
+      className={`${quietKey} fb-num min-w-[40px] px-1 text-[13px] font-medium`}
     >
       {rate}×
     </button>
@@ -514,7 +459,8 @@ export function AudioPlayer({
       type="button"
       onClick={() => changeVolume(volume > 0 ? 0 : 1)}
       aria-label={volume > 0 ? "Mute" : "Unmute"}
-      className={`grid h-full w-12 shrink-0 place-items-center transition-colors ${quiet}`}
+      title={volume > 0 ? "Mute" : "Unmute"}
+      className={`${quietKey} w-9 max-lg:w-10`}
     >
       {volume > 0 ? <Volume2 size={17} aria-hidden /> : <VolumeX size={17} aria-hidden />}
     </button>
@@ -522,23 +468,21 @@ export function AudioPlayer({
 
   if (compact) {
     return (
-      <div className={`fb-deckrow min-w-0 ${face} ${ink ? "" : "border border-line"} ${className}`}>
+      <div
+        className={`fb-deckrow min-w-0 bg-panel text-ink ${flush ? "" : "rounded-lg border border-line"} ${className}`}
+      >
         {audioTag}
-        <div className="flex min-w-0 items-center">
-          <span className={`grid w-[68px] shrink-0 place-items-center self-stretch ${ink ? "bg-black/40" : "border-r border-line"}`}>
-            {playKey(44)}
-          </span>
-          <div className="flex min-w-0 flex-1 items-center px-3 py-2.5">{track}</div>
-          <span className="fb-num shrink-0 px-3 text-[13px]">
-            <span className="font-semibold">{formatTime(currentTime)}</span>
-            <span className={ink ? "text-white/50" : "text-faint"}> / {formatTime(total)}</span>
+        <div className="flex min-h-[60px] min-w-0 items-center gap-3 py-2 pl-2.5 pr-3.5">
+          {playKey(40)}
+          {track}
+          <span className="fb-num shrink-0 text-[13px]">
+            <span className="font-medium">{formatTime(currentTime)}</span>
+            <span className="text-faint"> / {formatTime(total)}</span>
           </span>
           {formatLabel ? (
-            <span className={`shrink-0 border-l px-3 text-[12.5px] max-md:hidden ${rule} ${ink ? "text-white/60" : "text-muted"}`}>
-              {formatLabel}
-            </span>
+            <span className="max-w-[160px] shrink-0 truncate text-[13px] text-faint max-xl:hidden">{formatLabel}</span>
           ) : null}
-          <span className={`fb-deckrow-keys flex shrink-0 self-stretch border-l ${rule}`}>
+          <span className="fb-deckrow-keys -ml-1 -mr-1.5 flex shrink-0">
             {rateKey}
             {muteKey}
           </span>
@@ -547,123 +491,112 @@ export function AudioPlayer({
     );
   }
 
-  return (
-    <div className={`flex min-w-0 flex-1 flex-col ${face} ${className}`}>
-      {audioTag}
-      <TimeRuler total={total} inset={editing ? 16 : 0} />
-      <div className="flex min-h-0 flex-1 flex-col py-4">{track}</div>
+  const skipKey = (seconds: number) => (
+    <button
+      type="button"
+      onClick={() => seekTo(currentTime + seconds)}
+      aria-label={seconds < 0 ? "Back 5 seconds" : "Forward 5 seconds"}
+      title={seconds < 0 ? "Back 5 seconds" : "Forward 5 seconds"}
+      className={`${quietKey} fb-num min-w-[44px] px-1 text-[13px] font-medium`}
+    >
+      {seconds < 0 ? "−5 s" : "+5 s"}
+    </button>
+  );
 
-      <div className={`flex shrink-0 flex-wrap items-stretch border-t ${rule}`}>
-        <span className="grid w-[92px] shrink-0 place-items-center bg-black/40 py-3">{playKey(64)}</span>
-        <span className="flex min-w-[168px] flex-1 flex-col justify-center px-5 py-3">
-          <span className="fb-wide fb-num text-[clamp(22px,2.2vw,32px)] normal-case !tracking-[-0.02em]">
-            {formatTime(currentTime, true)}
-          </span>
-          <span className="fb-num mt-1.5 text-[13px] text-white/55">
-            {editing && selection ? (
-              <>
-                of {formatTime(total, true)}, keeping {formatTime(selection.end - selection.start, true)}
-              </>
-            ) : (
-              <>
-                of {formatTime(total, true)}
-                {formatLabel ? ` · ${formatLabel}` : ""}
-              </>
-            )}
-          </span>
+  return (
+    <div className={`flex min-w-0 flex-1 flex-col text-ink ${className}`}>
+      {audioTag}
+      <div className="flex min-h-0 flex-1 flex-col justify-center py-8">
+        {track}
+        <TimeLabels total={total} className={editing ? "mx-6 mt-6" : "mx-5 mt-4"} />
+      </div>
+
+      <div className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-x-2 border-t border-line bg-panel px-3 py-2.5 sm:px-4">
+        <span className="fb-num min-w-0 text-[14px] leading-snug max-sm:text-[13px]">
+          <span className="font-medium">{formatTime(currentTime, true)}</span>{" "}
+          <span className="whitespace-nowrap text-faint">/ {formatTime(total, true)}</span>
+          {formatLabel ? <span className="ml-3 text-[13px] text-faint max-xl:hidden">{formatLabel}</span> : null}
         </span>
-        <span className={`flex items-stretch max-sm:w-full max-sm:border-t ${rule}`}>
-          <button
-            type="button"
-            onClick={() => seekTo(currentTime - 5)}
-            aria-label="Back 5 seconds"
-            className={`min-h-[52px] min-w-[58px] flex-1 border-l px-2 text-[13px] font-medium transition-colors max-sm:border-l-0 ${rule} ${quiet}`}
-          >
-            −5 s
-          </button>
-          <button
-            type="button"
-            onClick={() => seekTo(currentTime + 5)}
-            aria-label="Forward 5 seconds"
-            className={`min-w-[58px] flex-1 border-l px-2 text-[13px] font-medium transition-colors ${rule} ${quiet}`}
-          >
-            +5 s
-          </button>
-          <span className={`flex border-l ${rule}`}>{rateKey}</span>
-          <span className={`flex items-center border-l ${rule}`}>
-            {muteKey}
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.01}
-              value={volume}
-              aria-label="Volume"
-              onChange={(event) => changeVolume(Number(event.target.value))}
-              className="range fb-deck-range mr-4 hidden !w-[84px] md:block"
-              style={{ ["--fill" as string]: `${volume * 100}%` }}
-            />
-          </span>
+        <span className="flex items-center gap-1.5">
+          {skipKey(-5)}
+          {playKey(48)}
+          {skipKey(5)}
+        </span>
+        <span className="flex min-w-0 items-center justify-end">
+          {rateKey}
+          {muteKey}
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.01}
+            value={volume}
+            aria-label="Volume"
+            onChange={(event) => changeVolume(Number(event.target.value))}
+            className="range fb-deck-range ml-1.5 mr-1 hidden !w-[84px] xl:block"
+            style={{ ["--fill" as string]: `${volume * 100}%` }}
+          />
         </span>
       </div>
     </div>
   );
 }
 
-/** Seconds along the top edge of a deck. */
-function TimeRuler({ total, inset }: { total: number; inset: number }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
-  useLayoutEffect(() => {
-    const node = ref.current;
-    if (!node) return;
-    const measure = () => setWidth(node.clientWidth);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
+/** One colour of the waveform, cut to the part it covers. */
+function WaveLayer({
+  wave,
+  box,
+  className,
+  clip,
+}: {
+  wave: { d: string; width: number };
+  box: { w: number; h: number };
+  className: string;
+  clip?: string;
+}) {
+  return (
+    <svg
+      aria-hidden
+      width={box.w}
+      height={box.h}
+      className="pointer-events-none absolute inset-0"
+      style={clip ? { clipPath: clip } : undefined}
+    >
+      <path d={wave.d} className={className} strokeWidth={wave.width} strokeLinecap="round" fill="none" />
+    </svg>
+  );
+}
 
-  const span = Math.max(0, width - inset * 2);
-  const perSecond = total > 0 ? span / total : 0;
-  const step = STEPS.find((value) => value * perSecond >= 76) ?? STEPS[STEPS.length - 1];
-  const minor = step / 5;
-  const count = perSecond > 0 ? Math.floor(total / minor + 1e-6) : 0;
+/** A few times along the bottom of the waveform. */
+function TimeLabels({ total, className }: { total: number; className: string }) {
+  const [ref, { w }] = useBox<HTMLDivElement>();
+  const perSecond = total > 0 ? w / total : 0;
+  const step = STEPS.find((value) => value * perSecond >= 96) ?? STEPS[STEPS.length - 1];
+  const count = perSecond > 0 ? Math.floor(total / step + 1e-6) : 0;
 
   return (
-    <div ref={ref} aria-hidden className="relative h-[26px] shrink-0 border-b border-white/15 text-white/55">
-      {count > 0 && count < 900 ? (
-        <>
-          <svg width={width} height={26} className="absolute inset-0">
-            <path
-              d={Array.from({ length: count + 1 }, (_, index) => {
-                const x = Math.round(inset + index * minor * perSecond) + 0.5;
-                return `M${x} ${index % 5 === 0 ? 14 : 20}V26`;
-              }).join("")}
-              stroke="currentColor"
-              strokeOpacity="0.6"
-              fill="none"
-              shapeRendering="crispEdges"
-            />
-          </svg>
-          {Array.from({ length: Math.floor(count / 5) + 1 }, (_, index) => {
-            const x = inset + index * step * perSecond;
-            if (x > width - 34) return null;
-            return (
-              <span key={index} className="fb-num absolute top-[4px] text-[11px] leading-none" style={{ left: x + 4 }}>
-                {formatTime(index * step, step < 1)}
-              </span>
-            );
-          })}
-        </>
-      ) : null}
+    <div ref={ref} aria-hidden className={`relative h-4 shrink-0 text-[12px] leading-4 text-faint ${className}`}>
+      {Array.from({ length: count + 1 }, (_, index) => {
+        const x = index * step * perSecond;
+        // A label that would run past the end is left out.
+        if (x > w - 14) return null;
+        return (
+          <span
+            key={index}
+            className={`fb-num absolute top-0 ${index === 0 ? "" : "-translate-x-1/2"}`}
+            style={{ left: x }}
+          >
+            {formatTime(index * step, step < 1)}
+          </span>
+        );
+      })}
     </div>
   );
 }
 
 /**
- * One edge of the trim selection. The hit area is 44px wide for touch; the
- * visible bar sits just outside the selection so it never covers kept audio.
+ * One edge of the trim selection. The hit area is 44px wide for touch; the bar sits just outside the selection
+ * so it never covers kept audio, and shows its time while it is held.
  */
 function SelectionHandle({
   side,
@@ -685,24 +618,23 @@ function SelectionHandle({
     <button
       type="button"
       aria-label={label}
-      title={label}
       onPointerDown={onPointerDown}
       onKeyDown={onKeyDown}
-      className="group absolute inset-y-0 z-20 w-11 -translate-x-1/2 cursor-ew-resize touch-none outline-none"
+      className="group absolute -inset-y-3 z-20 w-11 -translate-x-1/2 cursor-ew-resize touch-none [--focus-outline:transparent]"
       style={{ left: `${left * 100}%` }}
     >
       <span
         aria-hidden
-        className={`absolute inset-y-0 grid w-4 place-items-center bg-accent transition-colors group-hover:bg-accent-deep group-focus-visible:bg-raised group-active:bg-accent-deep ${
-          start ? "right-1/2" : "left-1/2"
+        className={`absolute inset-y-0 grid w-3 place-items-center bg-ink group-focus-visible:ring-2 group-focus-visible:ring-ink group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-canvas ${
+          start ? "right-1/2 rounded-l-md" : "left-1/2 rounded-r-md"
         }`}
       >
-        <span className="h-9 w-[3px] bg-white/90 group-focus-visible:bg-accent" />
+        <span className="h-6 w-0.5 rounded-full bg-on-ink/80" />
       </span>
       <span
         aria-hidden
-        className={`fb-num pointer-events-none absolute bottom-0 whitespace-nowrap bg-accent-deep px-1.5 py-1 text-[11.5px] font-semibold leading-none text-white ${
-          start ? "left-1/2" : "right-1/2"
+        className={`fb-num pointer-events-none absolute bottom-full mb-1.5 whitespace-nowrap rounded-sm bg-raised px-1.5 py-1 text-[12.5px] font-medium leading-none text-ink opacity-0 shadow-pop transition-opacity group-hover:opacity-100 group-focus:opacity-100 group-active:opacity-100 ${
+          start ? "left-1/2 -translate-x-3" : "right-1/2 translate-x-3"
         }`}
       >
         {formatTime(time, true)}

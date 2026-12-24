@@ -7,7 +7,7 @@ import { pageBox, shownSize, type Margin, type Page } from "./model";
 import { pagesLike } from "./pages";
 import { useEditor, type EditorStore } from "./store";
 
-const THICK = 16;
+const THICK = 18;
 
 /** Along the top and the left of a page: lengths, and the margins to pull. */
 export function Rulers({ store, page, zoom }: { store: EditorStore; page: Page; zoom: number }) {
@@ -55,25 +55,25 @@ export function Rulers({ store, page, zoom }: { store: EditorStore; page: Page; 
     );
   };
 
-  const grip = "absolute z-[2] touch-none bg-[#1c6fb3] hover:bg-accent";
+  const grip = "absolute z-[2] touch-none rounded-[2px] bg-faint hover:bg-ink";
   return (
     <>
       <div
-        className="absolute left-0 overflow-hidden border-b border-line-strong bg-panel"
+        className="absolute left-0 overflow-hidden bg-active text-muted"
         style={{ top: -THICK - 1, width: size.w * zoom, height: THICK }}
       >
         {margin && page.rotate === 0 ? (
           <span
-            className="absolute inset-y-0 bg-white"
+            className="absolute inset-y-0 bg-raised"
             style={{ left: margin.left * zoom, width: Math.max(0, (box.w - margin.left - margin.right) * zoom) }}
           />
         ) : null}
         <svg width={size.w * zoom} height={THICK} className="absolute inset-0" aria-hidden>
           {marks.x.map(({ at, label }, i) => (
             <g key={i}>
-              <path d={`M${at} ${THICK}V${label ? 8 : 12}`} stroke="#57565c" strokeWidth="1" />
+              <path d={`M${at} ${THICK}V${label ? 9 : 14}`} stroke="currentColor" strokeOpacity="0.7" strokeWidth="1" />
               {label && label !== "0" ? (
-                <text x={at + 2} y={9} fontSize="8.5" fill="#57565c" className="fb-num">
+                <text x={at + 3} y={10.5} fontSize="10.5" fill="currentColor" className="fb-num">
                   {label}
                 </text>
               ) : null}
@@ -98,27 +98,27 @@ export function Rulers({ store, page, zoom }: { store: EditorStore; page: Page; 
         ) : null}
       </div>
       <div
-        className="absolute top-0 overflow-hidden border-r border-line-strong bg-panel"
+        className="absolute top-0 overflow-hidden bg-active text-muted"
         style={{ left: -THICK - 1, width: THICK, height: size.h * zoom }}
       >
         {margin && page.rotate === 0 ? (
           <span
-            className="absolute inset-x-0 bg-white"
+            className="absolute inset-x-0 bg-raised"
             style={{ top: margin.top * zoom, height: Math.max(0, (box.h - margin.top - margin.bottom) * zoom) }}
           />
         ) : null}
         <svg width={THICK} height={size.h * zoom} className="absolute inset-0" aria-hidden>
           {marks.y.map(({ at, label }, i) => (
             <g key={i}>
-              <path d={`M${THICK} ${at}H${label ? 8 : 12}`} stroke="#57565c" strokeWidth="1" />
+              <path d={`M${THICK} ${at}H${label ? 9 : 14}`} stroke="currentColor" strokeOpacity="0.7" strokeWidth="1" />
               {label && label !== "0" ? (
                 <text
-                  x={9}
-                  y={at + 2}
-                  fontSize="8.5"
-                  fill="#57565c"
+                  x={10.5}
+                  y={at + 3}
+                  fontSize="10.5"
+                  fill="currentColor"
                   className="fb-num"
-                  transform={`rotate(-90 9 ${at + 2})`}
+                  transform={`rotate(-90 10.5 ${at + 3})`}
                   textAnchor="end"
                 >
                   {label}

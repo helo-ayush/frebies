@@ -8,6 +8,7 @@ import { creditWord, dayText, pricePerCredit } from "@/components/billing/format
 import { buyOffLabel, catalogMatchesBundle } from "@/components/billing/rules";
 import { useCatalog } from "@/components/billing/useCatalog";
 import { useCheckout, type CheckoutPhase } from "@/components/billing/useCheckout";
+import { buttonClasses } from "@/components/ui/Button";
 import { sanitizeRedirectUrl } from "@/lib/auth/clerk-config";
 import { MONTHLY_PLANS, TOPUP_PACKS, formatInr, type MonthlyPlan, type TopupPack } from "@/lib/billing/catalog";
 import { CREDITS_LIVE } from "@/lib/site/business";
@@ -82,24 +83,26 @@ function passRelation(offer: Offer, buy: BuyState): PassRelation {
   return offer.pricePaise > current.pricePaise ? "upgrade" : "smaller";
 }
 
-/** A buy button that can't be used: plain, readable text in a hairline box, so the reason is easy to read. */
+/** A buy button that can't be used: readable text on a flat grey, so the reason is easy to read. */
 function OffButton({ children }: { children: ReactNode }) {
   return (
     <button
       type="button"
       disabled
-      className="flex h-[46px] w-full cursor-not-allowed items-center justify-center border border-[var(--fb-line-strong)] bg-transparent px-4 text-[14px] font-medium text-[var(--fb-ink)]"
+      className="flex h-10 w-full cursor-not-allowed items-center justify-center rounded-md bg-hover px-3 text-[14px] font-medium text-muted"
     >
       {children}
     </button>
   );
 }
 
-function BuyButton({ offer, buy }: { offer: Offer; buy: BuyState }) {
+function BuyButton({ offer, buy, strong }: { offer: Offer; buy: BuyState; strong: boolean }) {
   const { checkout, offLabel, isSignedIn, signInHref } = buy;
   const phase = checkout.state.phase;
   const mine = checkout.state.productId === offer.id;
   const busy = phase === "starting" || phase === "open" || phase === "verifying" || phase === "confirming";
+
+  const look = buttonClasses(strong ? "primary" : "secondary", "md", "!h-10 w-full !text-[14px]");
 
   if (offLabel) return <OffButton>{offLabel}</OffButton>;
   const relation = passRelation(offer, buy);
@@ -109,7 +112,7 @@ function BuyButton({ offer, buy }: { offer: Offer; buy: BuyState }) {
     relation === "upgrade" ? `Upgrade to ${offer.name}` : relation === "current-used" ? `Buy ${offer.name} again` : offer.buyLabel;
   if (!isSignedIn) {
     return (
-      <Link href={signInHref} className="fb-btn w-full">
+      <Link href={signInHref} className={look}>
         Sign in to buy
       </Link>
     );
@@ -122,7 +125,7 @@ function BuyButton({ offer, buy }: { offer: Offer; buy: BuyState }) {
       onClick={() =>
         void checkout.start({ id: offer.id, pricePaise: offer.pricePaise, credits: offer.credits, currency: offer.currency }, { email: true })
       }
-      className="fb-btn w-full"
+      className={look}
     >
       {busy && mine ? (BUSY_LABEL[phase] ?? "Working…") : label}
     </button>
@@ -134,44 +137,40 @@ function OfferCard({ offer, buy, lead }: { offer: Offer; buy: BuyState; lead: bo
   const relation = passRelation(offer, buy);
   const isCurrent = relation === "current" || relation === "current-used";
   return (
-    <li className="relative flex flex-col border-b border-line px-5 pb-6 pt-6 sm:px-6 md:border-b-0 md:border-r md:last:border-r-0">
-      {lead ? <span aria-hidden className="absolute inset-x-0 top-0 h-[3px] bg-[var(--fb-coral)]" /> : null}
-      <p className="fb-label flex items-center justify-between gap-3">
+    <li className="flex flex-col rounded-xl border border-line bg-panel p-5">
+      <p className="flex min-h-6 items-center justify-between gap-3 text-[15px] font-semibold">
         <span>{offer.kind === "plan" ? `${offer.name} pass` : offer.name}</span>
-        {isCurrent ? (
-          <span className="flex items-center gap-1.5 !text-[12.5px] font-semibold text-[var(--fb-ink)]">
-            <span aria-hidden className="h-2 w-2 bg-[var(--fb-coral)]" />
-            Your pass
-          </span>
-        ) : lead ? (
-          <span className="flex items-center gap-1.5 !text-[12.5px] font-semibold text-[var(--fb-ink)]">
-            <span aria-hidden className="h-2 w-2 bg-[var(--fb-coral)]" />
-            Best value
+        {isCurrent || lead ? (
+          <span className="rounded-full bg-hover px-2.5 py-0.5 text-[12.5px] font-medium text-muted">
+            {isCurrent ? "Your pass" : "Best value"}
           </span>
         ) : null}
       </p>
-      <p className="fb-wide fb-num mt-4 text-[clamp(34px,3.4vw,52px)]">{formatInr(offer.pricePaise)}</p>
-      <p className="mt-3 text-[15.5px] font-semibold">{creditWord(offer.credits)}</p>
-      <p className="mt-1 text-[14px] text-muted">
-        <span className="fb-num">{perCredit}</span> a credit
+      <p className="fb-num mt-3 text-[30px] font-semibold leading-none tracking-[-0.025em]">{formatInr(offer.pricePaise)}</p>
+      <p className="mt-3 text-[14px]">
+        {/* A top-up's name is its credits already. */}
+        {offer.kind === "plan" ? <span className="font-medium">{creditWord(offer.credits)} · </span> : null}
+        <span className="text-muted">
+          <span className="fb-num">{perCredit}</span> a credit
+        </span>
       </p>
-      <p className="mt-4 text-[13px] text-[var(--fb-muted)]">{offer.terms}</p>
+      <p className="mt-1 text-[13.5px] text-muted">{offer.terms}</p>
       {isCurrent && buy.activePlan ? (
-        <p className="mt-2 text-[14px] font-medium">
+        <p className="mt-2 text-[13.5px] font-medium">
           Active until {dayText(buy.activePlan.expiresAt)}
           {relation === "current-used" ? " · all its credits used" : ` · ${creditWord(buy.planLeft)} left`}
         </p>
       ) : relation === "upgrade" ? (
-        <p className="mt-2 text-[14px] text-muted">Adds its credits to what you have and runs 30 days from today.</p>
+        <p className="mt-2 text-[13.5px] leading-[1.45] text-muted">Adds its credits to what you have and runs 30 days from today.</p>
       ) : null}
-      <div className="mt-6 pt-1 md:mt-auto">
-        <BuyButton offer={offer} buy={buy} />
+      <div className="mt-auto pt-5">
+        <BuyButton offer={offer} buy={buy} strong={lead} />
       </div>
     </li>
   );
 }
 
-/** The best price per credit in a group, which gets the coral edge. */
+/** The best price per credit in a group, which gets the "Best value" mark and the dark button. */
 function leadId(offers: Offer[]): string | null {
   let best: Offer | null = null;
   for (const offer of offers) if (!best || offer.pricePaise / offer.credits < best.pricePaise / best.credits) best = offer;
@@ -181,7 +180,7 @@ function leadId(offers: Offer[]): string | null {
 function OfferGrid({ offers, buy }: { offers: Offer[]; buy: BuyState }) {
   const lead = leadId(offers);
   return (
-    <ul className={`grid border border-line bg-panel ${offers.length === 2 ? "md:grid-cols-2" : "md:grid-cols-3"}`}>
+    <ul className={`grid gap-3 ${offers.length === 2 ? "sm:grid-cols-2" : "md:grid-cols-3"}`}>
       {offers.map((offer) => (
         <OfferCard key={offer.id} offer={offer} buy={buy} lead={offer.id === lead} />
       ))}
@@ -196,22 +195,20 @@ function CheckoutMessage({ buy, offers }: { buy: BuyState; offers: Offer[] }) {
   const here = Boolean(productId && offers.some((offer) => offer.id === productId));
   const tone =
     phase === "failed" || phase === "unconfirmed"
-      ? "border-[var(--fb-danger)]"
+      ? "bg-danger-soft text-danger"
       : phase === "paid"
-        ? "border-[var(--fb-ink)]"
-        : phase === "closed"
-          ? "border-[var(--fb-line-strong)]"
-          : "border-[var(--fb-coral)]";
+        ? "bg-success-soft"
+        : "bg-hover";
   return (
     <div aria-live="polite">
       {here && message ? (
-        <div className={`mb-4 flex flex-wrap items-center justify-between gap-3 border-l-2 bg-panel px-4 py-3 text-[14px] ${tone}`}>
-          <p className="min-w-0 flex-1">{message}</p>
+        <div className={`mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg px-4 py-2 text-[14px] leading-[1.45] ${tone}`}>
+          <p className="min-w-0 flex-1 basis-[220px] py-1">{message}</p>
           {phase === "confirming" || phase === "failed" || phase === "unconfirmed" || phase === "paid" || phase === "closed" ? (
             <button
               type="button"
               onClick={checkout.reset}
-              className="text-[13px] font-semibold text-muted underline decoration-[color:var(--fb-line-strong)] underline-offset-[3px] hover:text-ink"
+              className="-mr-2 h-9 shrink-0 rounded-md px-2.5 text-[13.5px] font-medium text-ink transition-colors hover:bg-active"
             >
               {phase === "confirming" ? "Stop checking" : "Dismiss"}
             </button>
@@ -235,17 +232,17 @@ function OffersBody({ returnTo, passesHeading, topupsHeading, className = "", se
   const { isSignedIn, user, offLabel } = buy;
   return (
     <div className={className}>
-      <section id="passes" aria-label="Monthly passes" className={`scroll-mt-[calc(var(--fb-nav)+16px)] ${sectionClassName}`}>
+      <section id="passes" aria-label="Monthly passes" className={`scroll-mt-[calc(var(--fb-bar)+16px)] ${sectionClassName}`}>
         {passesHeading}
         {isSignedIn && user?.email && !offLabel ? (
-          <p className="mb-4 text-[14px] text-muted">
-            Buying as <span className="font-semibold text-ink">{user.email}</span>. Credits go to this account.
+          <p className="mb-3 text-[14px] text-muted">
+            Buying as <span className="font-medium text-ink">{user.email}</span>. Credits go to this account.
           </p>
         ) : null}
         <CheckoutMessage buy={buy} offers={PASSES} />
         <OfferGrid offers={PASSES} buy={buy} />
       </section>
-      <section id="top-ups" aria-label="Top-ups" className={`scroll-mt-[calc(var(--fb-nav)+16px)] ${sectionClassName}`}>
+      <section id="top-ups" aria-label="Top-ups" className={`scroll-mt-[calc(var(--fb-bar)+16px)] ${sectionClassName}`}>
         {topupsHeading}
         <CheckoutMessage buy={buy} offers={TOPUPS} />
         <OfferGrid offers={TOPUPS} buy={buy} />

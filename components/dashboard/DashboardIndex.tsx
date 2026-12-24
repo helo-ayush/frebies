@@ -48,7 +48,7 @@ export function DashboardIndex() {
               if (event.key === "Escape") setQuery("");
             }}
             aria-label="Search tools"
-            placeholder="Compress to 100 KB, merge PDFs, trim an MP3"
+            placeholder="Compress a photo, merge PDFs…"
             className="h-full min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-faint focus-visible:outline-none"
           />
           {query ? (
@@ -74,7 +74,7 @@ export function DashboardIndex() {
                 aria-checked={on}
                 onClick={() => setFilter(option.value)}
                 className={`h-9 rounded-md px-4 text-[14px] font-medium transition-colors ${
-                  on ? "bg-raised shadow-[0_1px_2px_rgb(0_0_0/0.12)]" : "text-muted hover:text-ink"
+                  on ? "bg-key shadow-[0_1px_2px_rgb(0_0_0/0.12)]" : "text-muted hover:text-ink"
                 }`}
               >
                 {option.label}

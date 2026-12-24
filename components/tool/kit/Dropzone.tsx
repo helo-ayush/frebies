@@ -42,7 +42,7 @@ export function Dropzone({
   onDragLeave,
   onDrop,
   chips,
-  minHeightClass = "max-lg:min-h-[calc(100svh-var(--fb-bar)-var(--fb-head)-92px)] lg:min-h-[440px]",
+  minHeightClass = "max-lg:min-h-[max(440px,calc(100svh-var(--fb-bar)-var(--fb-head)-var(--fb-dock,92px)-24px))] sm:max-lg:min-h-[max(440px,calc(100svh-var(--fb-bar)-var(--fb-head)-var(--fb-dock,92px)-40px))] lg:min-h-[440px]",
   className = "",
   children,
 }: DropzoneProps) {
@@ -109,8 +109,8 @@ export function Dropzone({
 
       {limits || note ? (
         <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1 px-6 pb-5 text-[13px] text-faint">
-          {limits ? <span>{limits}</span> : null}
-          {note ? <span className="max-sm:hidden">{note}</span> : null}
+          {limits ? <span className="[text-wrap:balance]">{limits}</span> : null}
+          {note ? <span className="[text-wrap:balance]">{note}</span> : null}
         </div>
       ) : null}
     </div>

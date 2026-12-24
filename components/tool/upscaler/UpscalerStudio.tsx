@@ -27,7 +27,6 @@ import {
   useRunCredits,
   type PriceAsk,
 } from "@/components/billing/RunCredits";
-import { GenerationExpiryBadge } from "@/components/tool/GenerationRetentionBadge";
 import {
   ActionRow,
   DownloadAction,
@@ -41,7 +40,6 @@ import {
   StudioFrame,
   StudioStage,
   ToolIcon,
-  ToolText,
 } from "@/components/tool/kit";
 import {
   HistoryButton,
@@ -60,6 +58,7 @@ import { asFileList } from "@/lib/held-file";
 import { EngineRow } from "@/components/tool/paid/EngineRow";
 import { StudioDropzone } from "@/components/tool/studio/StudioDropzone";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
+import { formatRemainingHoursVerbose, formatRemainingWindow, getRetentionTone } from "@/lib/storage/retention";
 import { upscaleJobRequest, upscaleRetryRequest } from "@/lib/worker/paid-requests";
 import type { StudioImage } from "@/components/tool/studio/types";
 import { useImageQueue } from "@/components/tool/studio/useImageQueue";
@@ -116,6 +115,19 @@ const LEFT_COLUMN = "lg:col-start-1 lg:self-stretch";
 
 function tierLabel(tier: UpscaleJobSnapshot["tier"]) {
   return tier === "pro" ? "Best detail" : "Fast";
+}
+
+/** "21h 59m left" at the end of a row; it turns coral, then red, as the file's last hours run out. */
+function TimeLeft({ expiresAt, nowMs }: { expiresAt: number; nowMs: number }) {
+  const tone = getRetentionTone(expiresAt, nowMs);
+  return (
+    <span
+      title={formatRemainingHoursVerbose(expiresAt, nowMs)}
+      className={`whitespace-nowrap ${tone === "healthy" ? "" : tone === "warning" ? "text-accent-text" : "text-danger"}`}
+    >
+      {formatRemainingWindow(expiresAt, nowMs).replace("remaining", "left")}
+    </span>
+  );
 }
 
 async function buildSampleImageFile(preset: SampleUpscalePreset): Promise<StudioImage> {
@@ -696,12 +708,20 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
               onDragLeave={queue.onDragLeave}
               onDrop={queue.onDrop}
             >
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <span className="text-[13px] text-muted">Or try a sample</span>
+              <div className="flex flex-wrap items-center justify-center text-[13px]">
+                <span className="mr-1 text-faint">Or try a sample:</span>
                 {SAMPLE_UPSCALE_IMAGES.map((sample) => (
-                  <ToolText key={sample.id} onClick={() => void handleSelectSample(sample)}>
-                    {sample.label}
-                  </ToolText>
+                  <button
+                    key={sample.id}
+                    type="button"
+                    onClick={() => void handleSelectSample(sample)}
+                    title={sample.label}
+                    aria-label={`Try the sample ${sample.label}`}
+                    className="h-9 rounded-md px-2.5 font-medium text-muted transition-colors hover:bg-hover hover:text-ink max-sm:h-10"
+                  >
+                    {/* "Golden Portrait" -> "Portrait": enough to pick by. */}
+                    {sample.label.split(" ").pop()}
+                  </button>
                 ))}
               </div>
             </StudioDropzone>
@@ -717,23 +737,28 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
                 className="border-b border-line"
                 icon={<ImageIcon size={17} aria-hidden />}
                 name={stagedSource.file.name}
-                meta={`${formatBytes(stagedSource.file.size)}${
-                  stagedSource.width && stagedSource.height
-                    ? ` · ${stagedSource.width} × ${stagedSource.height}${hasTarget ? ` → ${targetText}` : ""} px`
-                    : ""
-                }`}
+                meta={
+                  stagedSource.width && stagedSource.height ? (
+                    <>
+                      {stagedSource.width} × {stagedSource.height}
+                      {hasTarget ? ` → ${targetText}` : ""} px
+                      <span className="max-sm:hidden"> · {formatBytes(stagedSource.file.size)}</span>
+                    </>
+                  ) : (
+                    formatBytes(stagedSource.file.size)
+                  )
+                }
                 onReplace={() => queue.openPicker()}
                 onRemove={clearSource}
               />
 
               {runningJob ? (
-                <Note className="border-x-0 border-t-0">
-                  {STATUS_LABELS[runningJob.status]}. It keeps running if you leave this page, and the
-                  result is saved under Your upscales.
+                <Note className="mx-3 mt-3 shrink-0">
+                  It keeps running if you leave this page, and the result is saved under Your upscales.
                 </Note>
               ) : null}
               {failedJob ? (
-                <Note tone="error" className="border-x-0 border-t-0">
+                <Note tone="error" className="mx-3 mt-3 shrink-0">
                   {failedJob.error || "The upscale failed."} Change a setting or try again.
                 </Note>
               ) : null}
@@ -791,9 +816,7 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
                 <ActionRow>
                   {/* Free: it only goes back to the image and its settings (running again is the run button's job). */}
                   {stagedSource ? (
-                    <SecondaryAction onClick={dismissResult} icon={<Sparkles size={13} aria-hidden />}>
-                      {compareJob ? "Back to image" : "Change settings"}
-                    </SecondaryAction>
+                    <SecondaryAction onClick={dismissResult}>{compareJob ? "Back to image" : "Change settings"}</SecondaryAction>
                   ) : null}
                   <StartOverAction onClick={startOver} label="New image" />
                 </ActionRow>
@@ -895,7 +918,6 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
                 {pagedJobs.map((job) => {
                   const isRunning = ACTIVE_STATUSES.has(job.status);
                   const isFailed = job.status === "failed";
-                  const elapsed = isRunning ? nowMs - job.createdAt : job.elapsedMs;
 
                   return (
                     <HistoryRow
@@ -911,12 +933,7 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
                         </HistoryThumb>
                       }
                       title={job.sourceFileName}
-                      badge={
-                        job.status === "completed" ? (
-                          <GenerationExpiryBadge expiresAt={job.expiresAt} nowMs={nowMs} />
-                        ) : null
-                      }
-                      metaTitle={`${job.modelLabel} · ${job.precision}`}
+                      metaTitle={`${job.modelLabel} · ${job.precision}${isRunning ? "" : ` · took ${formatElapsedClock(job.elapsedMs)}`}`}
                       meta={
                         <>
                           {job.originalWidth || "?"} × {job.originalHeight || "?"} → {job.width || "?"} ×{" "}
@@ -925,9 +942,14 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
                           {job.format.toUpperCase()}
                           {job.byteLength ? ` · ${formatBytes(job.byteLength)}` : ""}
                           {" · "}
-                          {tierLabel(job.tier)} ({job.modelLabel})
-                          {" · "}
-                          {formatElapsedClock(elapsed)}
+                          {tierLabel(job.tier)}
+                          {isRunning ? ` · ${formatElapsedClock(nowMs - job.createdAt)}` : ""}
+                          {job.status === "completed" && job.expiresAt ? (
+                            <>
+                              {" · "}
+                              <TimeLeft expiresAt={job.expiresAt} nowMs={nowMs} />
+                            </>
+                          ) : null}
                         </>
                       }
                       progress={isRunning ? job.progress : undefined}
@@ -946,7 +968,6 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
                               </HistoryButton>
                               {job.downloadUrl ? (
                                 <HistoryButton
-                                  loud
                                   href={job.downloadUrl}
                                   filename={job.fileName}
                                   label={`Download ${job.fileName}`}

@@ -59,10 +59,11 @@ import { SaveKey } from "./SaveMenu";
 import { ShapeGrid } from "./ShapeGrid";
 import { insertTable } from "./commands";
 import type { Tool } from "./model";
+import { sizeLabel } from "./pages";
 import type { Format } from "./store";
 import { STAMPS, addDate, addStamp } from "./stamps";
 import { useEditor, type EditorStore } from "./store";
-import { MenuRow, NumberBox, PlusMark, Pop } from "./ui";
+import { Caret, MenuRow, NumberBox, Pop, QUIET } from "./ui";
 
 const ICON = { size: 19, strokeWidth: 1.6, "aria-hidden": true } as const;
 const SMALL = { size: 17, strokeWidth: 1.7, "aria-hidden": true } as const;
@@ -151,24 +152,15 @@ function Key({
       data-slot={slot}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
-      className={`fb-ed-key group relative flex h-full shrink-0 flex-col items-center justify-center gap-[6px] transition-colors disabled:pointer-events-none disabled:opacity-30 ${
-        active ? "bg-white/75 [&_svg]:text-accent-deep" : expanded ? "bg-white/60" : "hover:bg-white/45"
+      className={`fb-ed-key flex h-12 shrink-0 flex-col items-center justify-center gap-[5px] self-center transition-colors focus-visible:-outline-offset-2 disabled:pointer-events-none disabled:opacity-30 ${
+        active ? "bg-active text-ink" : expanded ? "bg-hover text-ink" : "text-muted hover:bg-hover hover:text-ink"
       }`}
     >
       {icon}
-      <span className="fb-ed-word flex items-center gap-1 whitespace-nowrap text-[12px] leading-none">
-        <span className="fb-roll">
-          <span>{label}</span>
-          <span aria-hidden>{label}</span>
-        </span>
-        {caret ? <PlusMark open={expanded} /> : null}
+      <span className="fb-ed-word flex items-center gap-0.5 whitespace-nowrap text-[12px] font-medium leading-none">
+        {label}
+        {caret ? <Caret open={expanded} size={10} /> : null}
       </span>
-      <span
-        aria-hidden
-        className={`absolute inset-x-2 bottom-0 h-[2px] origin-left bg-accent transition-transform duration-300 ${
-          active || expanded ? "scale-x-100" : "scale-x-0"
-        }`}
-      />
     </button>
   );
 }
@@ -211,7 +203,7 @@ function Menu({
 }
 
 const Head = ({ children }: { children: ReactNode }) => (
-  <p className="border-t border-line px-3 pb-1.5 pt-3 text-[11.5px] tracking-[0.02em] text-muted first:border-t-0">
+  <p className="mt-1.5 border-t border-line px-4 pb-1 pt-2.5 text-[12.5px] text-faint first:mt-0 first:border-t-0">
     {children}
   </p>
 );
@@ -260,12 +252,12 @@ function TablePick({ onPick }: { onPick: (rows: number, cols: number) => void })
               onPointerEnter={() => setOver({ r, c })}
               onFocus={() => setOver({ r, c })}
               onClick={() => onPick(r + 1, c + 1)}
-              className={`h-[21px] border ${on ? "border-accent-deep bg-accent/30" : "border-line-strong bg-white"}`}
+              className={`h-[21px] rounded-[4px] border ${on ? "border-ink bg-active" : "border-line-strong bg-raised"}`}
             />
           );
         })}
       </div>
-      <p className="fb-num mt-2 text-center text-[13px]">
+      <p className="fb-num mt-2 text-center text-[13px] font-medium">
         {over ? `${over.r + 1} rows, ${over.c + 1} columns` : "Choose a size"}
       </p>
       <div className="mt-2.5 flex items-center gap-1.5 border-t border-line pt-2.5 text-[12.5px] text-muted">
@@ -277,12 +269,12 @@ function TablePick({ onPick }: { onPick: (rows: number, cols: number) => void })
           type="button"
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => onPick(rows, cols)}
-          className="fb-btn ml-auto !h-9 !px-4 !text-[13px]"
+          className="fb-btn ml-auto !h-9 !px-3.5 !text-[13px]"
         >
           Add
         </button>
       </div>
-      <p className="mt-2.5 text-[12px] leading-snug text-muted">
+      <p className="mt-2.5 text-[12.5px] leading-snug text-muted">
         Cells copied from Excel or Sheets come in as a table when you paste them.
       </p>
     </div>
@@ -335,8 +327,8 @@ export function Ribbon({
   const filling = on([...TICKS, ...FIELDS]);
 
   return (
-    <div data-slot="ribbon" className="fb-ed-bar flex h-[64px] shrink-0 items-stretch border-b border-line bg-panel">
-      <div className="fb-ed-file flex min-w-0 items-center border-r border-line">
+    <div data-slot="ribbon" className="fb-ed-bar flex h-[60px] shrink-0 items-stretch bg-panel">
+      <div className="fb-ed-file flex min-w-0 items-center pl-1.5">
         <NameBox store={store} />
         <CloseFile dirty={dirty} onClose={onClose}>
           {(open, press, ref) => (
@@ -348,7 +340,7 @@ export function Ribbon({
               aria-expanded={open}
               data-slot="file-close"
               onClick={press}
-              className="grid h-full w-10 shrink-0 place-items-center hover:bg-hover"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink"
             >
               <X size={16} aria-hidden />
             </button>
@@ -357,7 +349,7 @@ export function Ribbon({
       </div>
 
       <div className="flex min-w-0 flex-1 items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div className="mx-auto flex shrink-0 items-stretch">
+        <div className="mx-auto flex shrink-0 items-stretch gap-px px-1.5">
           <Menu label="File" icon={<FileText {...ICON} />} width={250}>
             {(close) => {
               const go = (work: () => void) => () => {
@@ -477,7 +469,7 @@ export function Ribbon({
                   }}
                 />
                 <Head>Stamps</Head>
-                <div className="grid grid-cols-2 gap-1.5 p-2">
+                <div className="grid grid-cols-2 gap-1.5 px-3 pb-3 pt-1">
                   {STAMPS.map((stamp) => (
                     <button
                       key={stamp.text}
@@ -487,7 +479,7 @@ export function Ribbon({
                         close();
                         addStamp(store, stamp, spot());
                       }}
-                      className="truncate border-2 bg-white px-1.5 py-1.5 text-[11.5px] font-bold leading-none hover:bg-hover"
+                      className="truncate rounded-md border-2 bg-white px-1.5 py-2 text-[11.5px] font-bold leading-none hover:bg-[#f3f3f3]"
                       style={{ color: stamp.color, borderColor: stamp.color }}
                     >
                       {stamp.text}
@@ -546,7 +538,7 @@ export function Ribbon({
             }}
           </Menu>
           {line}
-          <Menu label="Page" icon={<PanelTop {...ICON} />} active={tool === "crop"} width={232}>
+          <Menu label="Page" icon={<PanelTop {...ICON} />} active={tool === "crop"} width={276}>
             {(close) => {
               const go = (work: () => void) => () => {
                 close();
@@ -557,6 +549,7 @@ export function Ribbon({
                   <MenuRow
                     label="Size and margins"
                     icon={<Scaling {...SMALL} />}
+                    hint={store.here ? `${sizeLabel(store.here)} pt` : undefined}
                     onClick={go(() => onDialog("size"))}
                   />
                   <MenuRow label="Crop" icon={<Crop {...SMALL} />} onClick={go(() => store.setTool("crop"))} />
@@ -608,7 +601,7 @@ export function Ribbon({
         </div>
       </div>
 
-      <div className="fb-ed-save flex shrink-0 items-stretch border-l border-line max-lg:hidden">
+      <div className="flex shrink-0 items-center gap-2 pl-1 pr-3 max-lg:hidden">
         <Key
           label={full ? "Exit full" : "Full screen"}
           icon={full ? <Minimize2 {...ICON} /> : <Maximize2 {...ICON} />}
@@ -616,7 +609,7 @@ export function Ribbon({
           onClick={onFull}
           slot={full ? "viewer-close" : "viewer-open"}
         />
-        <div className="fb-ed-savekey flex">
+        <div className="fb-ed-give flex h-10">
           <SaveKey store={store} onSave={onSave} onMore={() => onDialog("save")} />
         </div>
       </div>
@@ -642,12 +635,12 @@ function CloseFile({
     >
       {(close) => (
         <div className="p-3.5">
-          <p className="text-[14.5px] leading-snug">Close without saving? The changes are only in this browser.</p>
+          <p className="text-[14px] leading-snug">Close without saving? The changes are only in this browser.</p>
           <div className="mt-3 grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={close}
-              className="h-10 border border-line-strong text-[13px] font-medium hover:bg-hover"
+              className={`${QUIET} !px-3 !text-[13.5px]`}
             >
               Keep editing
             </button>
@@ -658,7 +651,7 @@ function CloseFile({
                 close();
                 onClose();
               }}
-              className="fb-btn !h-10 !px-3 !text-[13px]"
+              className="fb-btn !h-10 !px-3 !text-[13.5px]"
             >
               Close
             </button>
@@ -672,7 +665,7 @@ function CloseFile({
 function NameBox({ store }: { store: EditorStore }) {
   const name = useEditor(store, (s) => s.name);
   return (
-    <label className="fb-ed-name flex h-full min-w-0 flex-1 items-center pl-4" title="File name">
+    <label className="fb-ed-name flex h-full min-w-0 flex-1 items-center" title="File name">
       <span className="sr-only">File name</span>
       <input
         value={name}
@@ -681,7 +674,7 @@ function NameBox({ store }: { store: EditorStore }) {
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === "Escape") event.currentTarget.blur();
         }}
-        className="h-9 w-full min-w-0 truncate border border-transparent bg-transparent px-1.5 text-[14px] font-medium outline-none hover:border-line-strong focus:border-ink focus:bg-white focus-visible:outline-none"
+        className="h-9 w-full min-w-0 truncate rounded-md border border-transparent bg-transparent px-2.5 text-[14px] font-medium outline-none transition-colors hover:bg-hover focus:border-ink focus:bg-raised focus-visible:outline-none"
       />
     </label>
   );

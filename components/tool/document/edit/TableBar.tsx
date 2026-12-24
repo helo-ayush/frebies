@@ -58,7 +58,7 @@ function LookArt({ id }: { id: string }) {
   const table = { ...newTable(3, 3, 54, { ...DEFAULT_STYLE, size: 6 }), id: "look", x: 0, y: 0 } as TableObject;
   const look = applyLook(table, id);
   return (
-    <svg width="54" height="36" viewBox="0 0 54 36" aria-hidden className="bg-white">
+    <svg width="54" height="36" viewBox="0 0 54 36" aria-hidden className="rounded-[4px] bg-white">
       {look.cells.map((row, r) =>
         row.map((cell, c) =>
           cell.fill ? <rect key={`${r}${c}`} x={c * 18} y={r * 12} width="18" height="12" fill={cell.fill} /> : null,
@@ -182,7 +182,8 @@ function TableControls({ store, table }: { store: EditorStore; table: TableObjec
                   <svg width="20" height="20" viewBox="0 0 18 18" aria-hidden>
                     <path
                       d="M1 1H17V17H1ZM1 9H17M9 1V17"
-                      stroke="#c9c8c4"
+                      stroke="currentColor"
+                      strokeOpacity="0.3"
                       strokeWidth="1"
                       fill="none"
                       strokeDasharray="1.5 1.5"
@@ -213,7 +214,7 @@ function TableControls({ store, table }: { store: EditorStore; table: TableObjec
                 <span className="block w-4 border-t-2 border-dashed border-current" />
               </BarButton>
             </div>
-            <p className="pt-2 text-[12px] text-muted">Set the line, then choose where it goes.</p>
+            <p className="pt-2 text-[12.5px] text-muted">Set the line, then choose where it goes.</p>
           </div>
         )}
       </Drop>
@@ -229,15 +230,15 @@ function TableControls({ store, table }: { store: EditorStore; table: TableObjec
           label={label}
           active={(first.valign ?? "top") === valign}
           onClick={() => cellValign(store, valign)}
-          className="!min-w-8 !px-1"
+          className="!px-1 [@media(pointer:fine)]:!min-w-8"
         >
           <Icon {...ICON} />
         </BarButton>
       ))}
       <Rule />
-      <Drop label="Table looks" text="Looks" width={252}>
+      <Drop label="Table looks" text="Looks" width={316}>
         {(close) => (
-          <div className="grid grid-cols-3 gap-2 p-3">
+          <div className="grid grid-cols-3 gap-1 p-2">
             {LOOKS.map((look) => (
               <button
                 key={look.id}
@@ -246,10 +247,10 @@ function TableControls({ store, table }: { store: EditorStore; table: TableObjec
                 data-sound="select"
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => (tableLook(store, look.id), close())}
-                className="grid place-items-center gap-1 border border-line p-1.5 hover:border-ink"
+                className="grid place-items-center gap-1.5 rounded-lg p-2 hover:bg-hover"
               >
                 <LookArt id={look.id} />
-                <span className="truncate text-[11px] leading-none">{look.label}</span>
+                <span className="max-w-full truncate text-[12px] leading-none">{look.label}</span>
               </button>
             ))}
           </div>

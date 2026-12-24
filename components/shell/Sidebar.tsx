@@ -283,7 +283,7 @@ function Body({
                 onClick={() => groups.toggle(category.slug)}
                 aria-expanded={unfolded}
                 aria-controls={panelId}
-                className="group flex h-7 w-full items-center gap-1 rounded-md px-2.5 text-left text-[12.5px] font-medium text-faint transition-colors hover:text-ink"
+                className="group flex h-7 w-full items-center gap-1 max-lg:h-9 rounded-md px-2.5 text-left text-[12.5px] font-medium text-faint transition-colors hover:text-ink"
               >
                 {category.name}
                 <ChevronDown
@@ -338,14 +338,14 @@ function ToolRow({ tool, on, row, onNavigate }: { tool: Tool; on: boolean; row: 
         href={tool.path}
         onClick={onNavigate}
         aria-current={on ? "page" : undefined}
-        title={`${tool.name} (${seamLabel(tool)})`}
+        title={`${tool.name} (${tool.status === "soon" ? "Coming soon" : seamLabel(tool)})`}
         className={`flex items-center gap-2.5 rounded-md px-2.5 transition-colors ${row} ${
           on ? "bg-active font-medium text-ink" : "text-muted hover:bg-hover hover:text-ink"
         }`}
       >
         <ToolGlyph path={tool.path} size={17} className="shrink-0" />
         <span className="min-w-0 flex-1 truncate">{tool.name}</span>
-        {tag ? <span className="text-[11.5px] font-normal text-faint">{tag}</span> : null}
+        {tag ? <span className={`text-[11.5px] font-normal ${on ? "text-muted" : "text-faint"}`}>{tag}</span> : null}
       </Link>
     </li>
   );
@@ -423,13 +423,13 @@ function Account({ collapsed }: { collapsed: boolean }) {
           {signedIn && user?.email ? <p className="truncate px-2.5 pb-1.5 pt-1 text-[13px] text-muted">{user.email}</p> : null}
           <div className="flex items-center justify-between gap-3 px-2.5 py-1.5">
             <span className="text-[14px]">Theme</span>
-            <ThemeSwitch className="w-[112px]" />
+            <ThemeSwitch className="w-[112px] max-lg:w-[136px]" />
           </div>
           <div className="flex items-center justify-between gap-3 px-2.5 py-1">
             <span className="text-[14px]">Sounds</span>
             <SoundToggle
               aria-label="Interface sounds"
-              className="grid h-8 w-8 place-items-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink"
+              className="grid h-8 w-8 place-items-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink max-lg:h-10 max-lg:w-10"
             />
           </div>
           {signedIn ? (

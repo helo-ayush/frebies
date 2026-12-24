@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { useCredits } from "@/components/billing/CreditsProvider";
 import { SUPPORT_HREF, creditWord, dailyNote, getsDaily, refillLine } from "@/components/billing/format";
 import { RUN_BLOCK_LABEL, runBlock, type RunBlockReason } from "@/components/billing/rules";
+import { TEXT_LINK } from "@/components/billing/styles";
 import { ToolText } from "@/components/tool/kit";
 import { buttonClasses } from "@/components/ui/Button";
 import { CREDITS_LIVE } from "@/lib/site/business";
@@ -236,9 +237,6 @@ function useMinute(): number {
   return now;
 }
 
-const NOTICE_LINK =
-  "font-semibold text-ink underline decoration-[color:var(--fb-line-strong)] underline-offset-[3px] hover:text-[var(--fb-coral-deep)]";
-
 /** "3 more are held by a run that's still going; they come back if it fails." Null when none are held. */
 export function heldLine(held: number | null | undefined): string | null {
   if (!held || held <= 0) return null;
@@ -266,14 +264,14 @@ export function CreditShortNotice({
 }) {
   const credits = useCredits();
   const now = useMinute();
-  const box = `border-l-2 border-[var(--fb-coral)] bg-canvas px-3 py-2 text-[13px] leading-[1.45] text-muted ${className}`;
+  const box = `rounded-lg bg-hover px-3.5 py-2.5 text-[13px] leading-[1.45] text-muted ${className}`;
 
   if (credits.frozen) {
     return (
       <div role="status" className={box}>
         <p>
           <span className="font-semibold text-ink">This account is on hold.</span> It can&apos;t run paid tools right now.{" "}
-          <Link href={SUPPORT_HREF} className={NOTICE_LINK}>
+          <Link href={SUPPORT_HREF} className={TEXT_LINK}>
             Contact support
           </Link>
         </p>
@@ -289,13 +287,13 @@ export function CreditShortNotice({
       <p>
         <span className="font-semibold text-ink">Not enough credits.</span> This run needs {estimate ? "about " : ""}
         <span className="fb-num">{cost}</span> and you have <span className="fb-num">{total}</span>.{" "}
-        <Link href="/pricing" className={NOTICE_LINK}>
+        <Link href="/pricing" className={TEXT_LINK}>
           {paymentsOff ? "See credit options" : "Get credits"}
         </Link>
       </p>
       {cheaper ? (
         <p className="mt-1">
-          <button type="button" onClick={cheaper.onSwitch} className={NOTICE_LINK}>
+          <button type="button" onClick={cheaper.onSwitch} className={TEXT_LINK}>
             {cheaper.label}: switch
           </button>
         </p>
@@ -517,8 +515,8 @@ export function PaidAgainIcon({
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         onClick={toggle}
-        className={`grid h-9 w-9 shrink-0 place-items-center border bg-panel text-ink transition-colors hover:bg-hover ${
-          open ? "border-ink" : "border-line-strong"
+        className={`grid h-9 w-9 shrink-0 place-items-center rounded-md transition-colors ${
+          open ? "bg-active text-ink" : "text-muted hover:bg-hover hover:text-ink"
         }`}
       >
         {children}
@@ -529,12 +527,11 @@ export function PaidAgainIcon({
           role="dialog"
           aria-label={title}
           style={{ left: place.left, width: place.width }}
-          className={`fb-unfold absolute z-40 border border-line-strong bg-panel p-4 text-left ${
+          className={`fb-unfold absolute z-40 rounded-xl bg-raised p-4 text-left shadow-pop ${
             place.above ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]"
           }`}
         >
-          <span aria-hidden className="absolute inset-x-0 top-0 h-[2px] bg-accent" />
-          <p className="text-[14.5px] font-semibold leading-snug text-ink">{title}</p>
+          <p className="break-words text-[14px] font-semibold leading-snug text-ink">{title}</p>
           <p className="mt-1.5 text-[13px] leading-[1.45] text-muted">
             {paid ? (
               <>
@@ -560,14 +557,14 @@ export function PaidAgainIcon({
           {blocked && run.reason === "frozen" ? (
             <p className="mt-1.5 text-[13px] leading-[1.45] text-muted">
               This account is on hold.{" "}
-              <Link href={SUPPORT_HREF} className={NOTICE_LINK}>
+              <Link href={SUPPORT_HREF} className={TEXT_LINK}>
                 Contact support
               </Link>
             </p>
           ) : blocked && run.reason === "short" ? (
             <p className="mt-1.5 text-[13px] leading-[1.45] text-muted">
               Not enough credits for it.{" "}
-              <Link href="/pricing" className={NOTICE_LINK}>
+              <Link href="/pricing" className={TEXT_LINK}>
                 {credits.paymentsMode === "off" ? "See credit options" : "Get credits"}
               </Link>
             </p>
@@ -578,11 +575,11 @@ export function PaidAgainIcon({
               type="button"
               onClick={go}
               disabled={blocked}
-              className={buttonClasses("accent", "sm", "!px-3")}
+              className={buttonClasses("primary", "md", "!px-3")}
             >
               {paid ? (blocked ? (run.blockLabel ?? NOT_ENOUGH) : `Run again · ${creditWord(cost)}`) : "Run again"}
             </button>
-            <button ref={cancelRef} type="button" onClick={() => setOpen(false)} className={buttonClasses("secondary", "sm")}>
+            <button ref={cancelRef} type="button" onClick={() => setOpen(false)} className={buttonClasses("secondary", "md")}>
               Cancel
             </button>
           </div>

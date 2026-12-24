@@ -3,7 +3,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSignIn } from "@clerk/react";
-import { KeyRound, Mail } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { AUTH_ROUTES, afterAuthDestination, sanitizeRedirectUrl } from "@/lib/auth/clerk-config";
 import {
@@ -13,7 +12,7 @@ import {
 } from "@/lib/auth/clerk-errors";
 import { useAuthSession } from "./AuthContext";
 import { AuthCodeVerification } from "./AuthCodeVerification";
-import { AuthDivider, AuthErrorBanner, AuthHeading, AuthLegalNote, AuthShell } from "./AuthShell";
+import { AUTH_QUIET_BUTTON, AuthDivider, AuthErrorBanner, AuthHeading, AuthLegalNote, AuthOtherPage, AuthShell } from "./AuthShell";
 import { AuthField, AuthSubmit, PasswordInput } from "./AuthSubmit";
 import { GoogleOAuthButton } from "./GoogleOAuthButton";
 
@@ -69,7 +68,7 @@ function SignInView({
     error?.code === "identifier_not_found";
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <AuthHeading title="Sign in">
         {step === "credentials"
           ? "With Google, or a code sent to your email."
@@ -92,10 +91,8 @@ function SignInView({
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -14 }}
             transition={{ duration: 0.2 }}
-            className="space-y-5"
+            className="space-y-4"
           >
-            <AuthLegalNote action="continuing" />
-
             <GoogleOAuthButton
               label="Continue with Google"
               loading={oauthBusy}
@@ -105,7 +102,7 @@ function SignInView({
 
             <AuthDivider>or with email</AuthDivider>
 
-            <form onSubmit={onSubmitCredentials} className="space-y-5">
+            <form onSubmit={onSubmitCredentials} className="space-y-4">
               <AuthField id="signin-email" label="Email address">
                 <input
                   id="signin-email"
@@ -115,7 +112,7 @@ function SignInView({
                   placeholder="you@domain.com"
                   value={email}
                   onChange={(e) => onEmailChange(e.target.value)}
-                  className="fb-input !h-[52px] !text-[16px]"
+                  className="fb-input !h-11 !text-[16px]"
                 />
               </AuthField>
 
@@ -126,7 +123,7 @@ function SignInView({
                     animate={{ opacity: 1, height: "auto" }}
                     exit={{ opacity: 0, height: 0 }}
                     transition={{ duration: 0.2 }}
-                    className="overflow-hidden"
+                    className="-mx-1 overflow-hidden px-1 pb-1"
                   >
                     <AuthField id="signin-password" label="Password">
                       <PasswordInput
@@ -146,16 +143,15 @@ function SignInView({
               <AuthSubmit
                 label={method === "code" ? "Send me a code" : "Sign in"}
                 busyLabel={method === "code" ? "Sending the code…" : "Signing in…"}
-                busy={busy}
+                busy={busy && !oauthBusy}
                 disabled={oauthBusy || !email.trim() || (method === "password" && !password)}
-                icon={method === "code" ? <Mail size={19} aria-hidden /> : <KeyRound size={19} aria-hidden />}
               />
             </form>
 
             <button
               type="button"
               onClick={() => onSwitchMethod(method === "code" ? "password" : "code")}
-              className="text-[14px] font-semibold underline decoration-line-strong underline-offset-4 transition-colors hover:text-accent-deep"
+              className={AUTH_QUIET_BUTTON}
             >
               {method === "code" ? "Use a password instead" : "Use an email code instead"}
             </button>
@@ -182,6 +178,13 @@ function SignInView({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {step === "credentials" && (
+        <div className="space-y-3">
+          <AuthLegalNote action="continuing" />
+          <AuthOtherPage question="No account yet?" label="Create one" href={signUpHref} />
+        </div>
+      )}
     </div>
   );
 }
@@ -475,7 +478,7 @@ export function SignInClient() {
   const initialEmail = searchParams.get("email")?.trim() ?? "";
 
   return (
-    <AuthShell mode="sign-in" redirectUrl={redirectUrl} email={initialEmail}>
+    <AuthShell redirectUrl={redirectUrl}>
       {clerkEnabled ? (
         <ClerkSignInFlow redirectUrl={redirectUrl} initialEmail={initialEmail} />
       ) : (

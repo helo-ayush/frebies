@@ -129,7 +129,6 @@ const sections: LegalSection[] = [
 export default function ContactPage() {
   return (
     <LegalPage
-      label="Company"
       title="Contact us"
       path="/contact"
       intro={<p>Questions about a tool, a payment, missing credits or your data? Write to us.</p>}

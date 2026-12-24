@@ -19,6 +19,7 @@ import { ChevronLeft, ChevronRight, Loader2, Maximize, Minus, Plus, X } from "lu
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { openPdfDocument } from "@/components/tool/document/merge/pdf-thumbnail";
 import { createRenderQueue, type RenderQueue } from "./render-queue";
+import { ToolIcon } from "@/components/tool/kit";
 import { Lightbox } from "./Lightbox";
 
 const PT_TO_PX = 96 / 72;
@@ -66,6 +67,8 @@ export function PdfReader({
   const [full, setFull] = useState(false);
   const help = useId();
   const narrow = box.w > 0 && box.w < 520;
+  /** No room for both bars: the page arrows go, scrolling and the arrow keys stay. */
+  const tight = box.w > 0 && box.w < 345;
   const queue = useMemo(() => createRenderQueue(), [pdf]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Page sizes --------------------------------------------------------------
@@ -193,7 +196,9 @@ export function PdfReader({
     };
   }, [full]);
 
-  const key = "grid h-9 w-9 place-items-center border-l border-line-strong transition-colors first:border-l-0 hover:bg-hover hover:text-ink disabled:pointer-events-none disabled:opacity-35";
+  const key =
+    "grid h-9 w-9 place-items-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink disabled:pointer-events-none disabled:opacity-35 [@media(hover:none)]:h-10 [@media(hover:none)]:w-10";
+  const bar = "absolute bottom-3 z-[3] flex items-center gap-0.5 rounded-xl bg-raised p-1 shadow-pop";
 
   return (
     <div
@@ -203,17 +208,16 @@ export function PdfReader({
       aria-label={full ? "PDF reader" : undefined}
     >
       {full ? (
-        <div className="flex min-h-[60px] shrink-0 items-stretch bg-ink text-on-ink">
-          <p className="flex min-w-0 flex-1 items-center truncate px-5 text-[15px] font-semibold">{title ?? "PDF"}</p>
-          <button
-            type="button"
+        <div className="flex min-h-[56px] shrink-0 items-center gap-3 border-b border-line bg-panel py-2 pl-4 pr-2 sm:pl-5 sm:pr-3">
+          <p className="min-w-0 flex-1 truncate text-[14.5px] font-semibold">{title ?? "PDF"}</p>
+          <ToolIcon
+            label="Close full window"
             onClick={() => setFull(false)}
-            aria-label="Close full window"
-            data-slot="viewer-close"
-            className="grid w-[60px] place-items-center border-l border-white/15 transition-colors hover:bg-raised hover:text-ink"
+            slot="viewer-close"
+            className="[@media(hover:none)]:h-10 [@media(hover:none)]:w-10"
           >
-            <X size={19} aria-hidden />
-          </button>
+            <X size={18} aria-hidden />
+          </ToolIcon>
         </div>
       ) : null}
 
@@ -236,7 +240,7 @@ export function PdfReader({
             else return;
             event.preventDefault();
           }}
-          className="fb-stage studio-main absolute inset-0 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+          className="fb-stage studio-main absolute inset-0 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink"
         >
           <p id={help} className="sr-only">
             Left and right arrows change page, plus and minus zoom, zero fits the width.
@@ -258,11 +262,11 @@ export function PdfReader({
         </div>
 
         {/* Pages */}
-        <div className="absolute bottom-3 left-3 z-[3] flex border border-line-strong bg-panel">
-          <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => step(-1)} className={key}>
+        <div className={`${bar} left-3`}>
+          <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => step(-1)} className={`${key} ${tight ? "hidden" : ""}`}>
             <ChevronLeft size={16} aria-hidden />
           </button>
-          <label className="fb-num flex h-9 items-center border-l border-line-strong px-2.5 text-[12.5px]">
+          <label className="fb-num flex h-9 items-center rounded-md px-1.5 text-[13px] focus-within:bg-hover">
             <span className="sr-only">Page</span>
             <input
               inputMode="numeric"
@@ -281,17 +285,17 @@ export function PdfReader({
                 event.currentTarget.blur();
               }}
               aria-label={`Page number, of ${pageCount}`}
-              className="w-8 bg-transparent text-right font-semibold outline-none focus-visible:outline-none"
+              className="w-7 bg-transparent text-right font-medium outline-none focus-visible:outline-none"
             />
             <span className="pl-1.5 text-muted">/ {pageCount}</span>
           </label>
-          <button type="button" aria-label="Next page" disabled={page >= pageCount} onClick={() => step(1)} className={key}>
+          <button type="button" aria-label="Next page" disabled={page >= pageCount} onClick={() => step(1)} className={`${key} ${tight ? "hidden" : ""}`}>
             <ChevronRight size={16} aria-hidden />
           </button>
         </div>
 
         {/* Zoom */}
-        <div role="group" aria-label="Zoom" className="absolute bottom-3 right-3 z-[3] flex border border-line-strong bg-panel">
+        <div role="group" aria-label="Zoom" className={`${bar} right-3`}>
           <button type="button" aria-label="Zoom out" onClick={() => zoomTo(scale / PT_TO_PX / 1.2)} className={`${key} ${narrow ? "hidden" : ""}`}>
             <Minus size={14} aria-hidden />
           </button>
@@ -300,7 +304,7 @@ export function PdfReader({
             onClick={() => zoomTo(1)}
             title="Show actual size"
             aria-label={`Zoom ${percent}%. Show actual size`}
-            className={`fb-num h-9 min-w-[56px] border-l border-line-strong px-2 text-[12.5px] font-medium transition-colors hover:bg-hover ${narrow ? "hidden" : ""}`}
+            className={`fb-num h-9 min-w-[54px] rounded-md px-1.5 text-[13px] font-medium transition-colors hover:bg-hover ${narrow ? "hidden" : ""}`}
           >
             {percent}%
           </button>
@@ -314,23 +318,23 @@ export function PdfReader({
               aria-pressed={fit === option}
               onClick={() => setFit(option)}
               title={option === "width" ? "Fit the width" : "Fit the whole page"}
-              className={`h-9 border-l border-line-strong px-3 text-[12.5px] font-medium transition-colors first:border-l-0 ${
-                fit === option ? "bg-ink text-on-ink" : "hover:bg-hover"
+              className={`h-9 rounded-md px-2.5 text-[13px] font-medium transition-colors [@media(hover:none)]:h-10 ${
+                fit === option ? "bg-active text-ink" : "text-muted hover:bg-hover hover:text-ink"
               }`}
             >
-              {option}
+              {option === "width" ? "Width" : "Page"}
             </button>
           ))}
-          {fullWindow ? (
+          {fullWindow && !full ? (
             <button
               type="button"
-              aria-label={full ? "Close full window" : "Open full window"}
-              title={full ? "Close full window" : "Open full window"}
-              data-slot={full ? "viewer-close" : "viewer-open"}
-              onClick={() => setFull((value) => !value)}
+              aria-label="Open full window"
+              title="Open full window"
+              data-slot="viewer-open"
+              onClick={() => setFull(true)}
               className={key}
             >
-              {full ? <X size={15} aria-hidden /> : <Maximize size={14} aria-hidden />}
+              <Maximize size={14} aria-hidden />
             </button>
           ) : null}
         </div>
@@ -412,12 +416,12 @@ function ReaderPage({
     <div
       ref={holder}
       data-page={number}
-      className="relative shrink-0 bg-raised shadow-[0_0_0_1px_rgba(24,24,27,0.2),8px_8px_0_rgba(24,24,27,0.08)]"
+      className="relative shrink-0 overflow-hidden rounded-sm bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.09),0_2px_10px_rgb(0_0_0/0.06)]"
       style={{ width, height }}
     >
       <canvas ref={canvas} role="img" aria-label={`Page ${number}`} className="block h-full w-full" />
       {!drawn ? (
-        <span className="fb-hatch absolute inset-0 grid place-items-center text-faint">
+        <span className="absolute inset-0 grid place-items-center text-neutral-500">
           <span className="fb-num text-[13px]">{number}</span>
         </span>
       ) : null}
@@ -500,14 +504,14 @@ export function PdfBytesReader({
     );
   }
   return (
-    <div className="fb-stage grid min-h-[260px] flex-1 place-items-center p-6 text-[14.5px] text-muted">
+    <div className="fb-stage grid min-h-[260px] flex-1 place-items-center p-6 text-[14px] text-muted">
       {doc.error ? (
-        <p role="alert" className="max-w-[420px] text-center text-danger">
+        <p role="alert" className="max-w-[420px] text-center">
           {doc.error}
         </p>
       ) : (
         <p className="flex items-center gap-2.5">
-          <Loader2 size={17} className="animate-spin" aria-hidden />
+          <Loader2 size={16} className="animate-spin" aria-hidden />
           Opening the PDF…
         </p>
       )}

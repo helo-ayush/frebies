@@ -19,9 +19,8 @@ import { Switch } from "@/components/arc/switch/switch";
 
 export function PreviewNotice() {
   return (
-    <div className="mb-3 flex items-center gap-2 border border-line bg-panel px-3 py-2 text-[12px] text-ink">
-      <span className="h-1.5 w-1.5 bg-accent" />
-      Interface preview — file processing and AI runs are not connected yet.
+    <div className="mb-3 flex items-center gap-2 rounded-md border border-line bg-panel px-3 py-2 text-[13px] text-ink">
+      This is a preview. File processing and AI runs are not connected yet.
     </div>
   );
 }
@@ -34,13 +33,13 @@ export function WorkspaceGrid({
   settings: ReactNode;
 }) {
   return (
-    <div className="overflow-hidden border border-line bg-raised">
+    <div className="overflow-hidden rounded-xl border border-line bg-raised">
       <div className="grid lg:grid-cols-[minmax(0,1fr)_330px]">
         <div className="min-w-0 p-4 sm:p-5">{children}</div>
         <aside className="border-t border-line bg-panel p-4 sm:p-5 lg:border-l lg:border-t-0">
           <div className="mb-5 flex items-center gap-2 border-b border-line-soft pb-3">
             <SlidersHorizontal size={14} className="text-muted" aria-hidden />
-            <h2 className="text-ui font-semibold">Settings</h2>
+            <h2 className="text-[14px] font-semibold">Settings</h2>
           </div>
           <div className="space-y-5">{settings}</div>
         </aside>
@@ -78,17 +77,17 @@ export function Dropzone({
 
   return (
     <div
-      className={`relative flex ${compact ? "min-h-[210px]" : "min-h-[320px]"} flex-col items-center justify-center overflow-hidden border border-dashed border-line-strong px-5 py-8 text-center ${
+      className={`relative flex ${compact ? "min-h-[210px]" : "min-h-[320px]"} flex-col items-center justify-center overflow-hidden rounded-xl border border-dashed border-line-strong px-5 py-8 text-center ${
         checkerboard ? "checkerboard" : "bg-panel"
       }`}
     >
-      <span className="grid h-12 w-12 place-items-center border border-line bg-raised text-muted shadow-[0_2px_8px_rgba(15,15,16,0.04)]">
+      <span className="grid h-12 w-12 place-items-center rounded-md border border-line bg-raised text-muted">
         <UploadCloud size={22} strokeWidth={1.45} aria-hidden />
       </span>
       <p className="mt-4 text-sm font-semibold tracking-[-0.01em] text-ink">
         Drop {multiple ? "files" : `your ${noun}`} here
       </p>
-      <p className="mt-1.5 text-ui text-muted">or choose from your device</p>
+      <p className="mt-1.5 text-[14px] text-muted">or choose from your device</p>
       <button
         type="button"
         disabled
@@ -98,8 +97,8 @@ export function Dropzone({
         <FileUp size={14} aria-hidden />
         Choose {multiple ? "files" : noun}
       </button>
-      <p className="mt-4 max-w-sm text-[12px] leading-relaxed text-faint">{limits.join(" · ")}</p>
-      <span className="absolute bottom-3 right-3 grid h-7 w-7 place-items-center rounded-lg border border-line/80 bg-white/80 text-faint">
+      <p className="mt-4 max-w-sm text-[13px] leading-relaxed text-faint">{limits.join(" · ")}</p>
+      <span className="absolute bottom-3 right-3 grid h-7 w-7 place-items-center rounded-md border border-line/80 bg-raised text-faint">
         <Icon size={13} strokeWidth={1.5} aria-hidden />
       </span>
     </div>
@@ -117,7 +116,7 @@ export function ActionBar({
 }) {
   return (
     <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line-soft pt-4">
-      <p className="flex items-center gap-1.5 text-[12px] text-faint">
+      <p className="flex items-center gap-1.5 text-[13px] text-faint">
         {tool.tier === "credits" ? <Lock size={11} aria-hidden /> : <ShieldCheck size={12} aria-hidden />}
         {note ??
           (tool.tier === "credits"
@@ -150,8 +149,8 @@ export function Field({
   return (
     <div>
       <div className="flex items-center justify-between gap-3">
-        <span className="text-ui font-medium text-ink">{label}</span>
-        {hint && <span className="text-[12px] text-faint">{hint}</span>}
+        <span className="text-[14px] font-medium text-ink">{label}</span>
+        {hint && <span className="text-[13px] text-faint">{hint}</span>}
       </div>
       <div className="mt-2">{children}</div>
     </div>
@@ -175,7 +174,7 @@ export function SelectField({
         <span className="sr-only">{label}</span>
         <select
           defaultValue={defaultValue ?? options[0]}
-          className="h-9 w-full appearance-none border border-line bg-raised px-3 pr-8 text-ui text-ink outline-none hover:border-ink focus:border-ink"
+          className="h-9 w-full appearance-none rounded-md border border-line bg-raised px-3 pr-8 text-[14px] text-ink outline-none hover:border-ink focus:border-ink"
         >
           {options.map((option) => <option key={option}>{option}</option>)}
         </select>
@@ -198,14 +197,14 @@ export function TextField({
 }) {
   return (
     <label className="block flex-1">
-      <span className="text-ui font-medium text-ink">{label}</span>
+      <span className="text-[14px] font-medium text-ink">{label}</span>
       <span className="relative mt-2 block">
         <input
           type={type}
           defaultValue={defaultValue}
-          className="h-9 w-full border border-line bg-raised px-3 pr-10 text-ui text-ink outline-none focus:border-ink"
+          className="h-9 w-full rounded-md border border-line bg-raised px-3 pr-10 text-[14px] text-ink outline-none focus:border-ink"
         />
-        {suffix && <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[12px] text-faint">{suffix}</span>}
+        {suffix && <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-faint">{suffix}</span>}
       </span>
     </label>
   );
@@ -233,7 +232,7 @@ export function RangeField({
     <Field label={label} hint={`${value}${suffix}`}>
       <RailSlider label={label} value={value} min={min} max={max} onValueChange={setValue} className="mt-2" />
       {(left || right) && (
-        <div className="mt-1.5 flex justify-between text-[12px] text-faint"><span>{left}</span><span>{right}</span></div>
+        <div className="mt-1.5 flex justify-between text-[12.5px] text-faint"><span>{left}</span><span>{right}</span></div>
       )}
     </Field>
   );
@@ -256,8 +255,8 @@ export function Toggle({
         onClick={() => setChecked((value) => !value)}
         className="min-w-0 flex-1 text-left"
       >
-        <span className="block text-ui font-medium text-ink">{label}</span>
-        {description && <span className="mt-1 block text-[12px] leading-relaxed text-faint">{description}</span>}
+        <span className="block text-[14px] font-medium text-ink">{label}</span>
+        {description && <span className="mt-1 block text-[13px] leading-relaxed text-faint">{description}</span>}
       </button>
       <Switch checked={checked} onCheckedChange={setChecked} aria-label={label} className="mt-0.5 shrink-0" />
     </div>
@@ -275,7 +274,7 @@ export function ChoiceCards({
 }) {
   return (
     <fieldset>
-      <legend className="text-ui font-medium text-ink">{label}</legend>
+      <legend className="text-[14px] font-medium text-ink">{label}</legend>
       <div className="mt-2 grid grid-cols-2 gap-2">
         {choices.map((choice) => (
           <label key={choice.value} className="relative cursor-pointer">
@@ -286,9 +285,9 @@ export function ChoiceCards({
               defaultChecked={choice.value === (defaultChoice ?? choices[0].value)}
               className="peer sr-only"
             />
-            <span className="block min-h-[58px] border border-line bg-raised px-3 py-2.5 transition-colors peer-checked:border-ink peer-checked:bg-rail peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-accent">
-              <span className="block text-ui font-medium text-ink">{choice.title}</span>
-              {choice.description && <span className="mt-0.5 block text-[12px] text-faint">{choice.description}</span>}
+            <span className="block min-h-[58px] rounded-md border border-line bg-raised px-3 py-2.5 transition-colors peer-checked:border-ink peer-checked:shadow-[inset_0_0_0_1px_rgb(var(--c-ink))] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-ink">
+              <span className="block text-[14px] font-medium text-ink">{choice.title}</span>
+              {choice.description && <span className="mt-0.5 block text-[13px] text-faint">{choice.description}</span>}
             </span>
           </label>
         ))}
@@ -300,7 +299,7 @@ export function ChoiceCards({
 export function Waveform({ label = "Audio waveform preview" }: { label?: string }) {
   const bars = [18, 30, 22, 48, 62, 38, 72, 54, 28, 66, 82, 46, 34, 58, 74, 40, 24, 52, 68, 36, 78, 56, 30, 44, 64, 26, 48, 70, 42, 20, 54, 76, 38, 60, 32, 50, 24, 66, 46, 28, 58, 36, 18, 44, 62, 34, 52, 26, 40, 20, 48, 32, 16, 38, 26, 14, 30, 20, 12, 24, 16, 10];
   return (
-    <div aria-label={label} role="img" className="flex h-[112px] items-center gap-[3px] overflow-hidden border border-line bg-panel px-4">
+    <div aria-label={label} role="img" className="flex h-[112px] items-center gap-[3px] overflow-hidden rounded-xl border border-line bg-panel px-4">
       {bars.map((height, index) => (
         <span
           key={index}
@@ -314,23 +313,23 @@ export function Waveform({ label = "Audio waveform preview" }: { label?: string 
 
 export function WorkspaceHistory({ tool }: { tool: Tool }) {
   return (
-    <section className="mt-5 overflow-hidden border border-line bg-raised">
+    <section className="mt-5 overflow-hidden rounded-xl border border-line bg-raised">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-soft px-4 py-3.5">
         <div className="flex items-center gap-2">
           <History size={15} className="text-muted" aria-hidden />
-          <h2 className="text-ui font-semibold">History</h2>
+          <h2 className="text-[14px] font-semibold">History</h2>
         </div>
-        <span className="text-[12px] text-faint">Recent outputs from this workspace</span>
+        <span className="text-[13px] text-faint">Recent outputs from this workspace</span>
       </div>
-      <div className="hidden grid-cols-[minmax(0,1fr)_130px_100px_32px] gap-4 border-b border-line-soft px-4 py-2.5 text-[12px] font-medium text-faint sm:grid">
+      <div className="hidden grid-cols-[minmax(0,1fr)_130px_100px_32px] gap-4 border-b border-line-soft px-4 py-2.5 text-[13px] font-medium text-faint sm:grid">
         <span>Name</span><span>Output</span><span>Created</span><span />
       </div>
       <div className="flex flex-col items-center px-5 py-9 text-center">
-        <span className="grid h-9 w-9 place-items-center bg-rail text-muted">
+        <span className="grid h-9 w-9 place-items-center rounded-md bg-hover text-muted">
           <Clock3 size={16} strokeWidth={1.5} aria-hidden />
         </span>
-        <p className="mt-3 text-ui font-medium text-ink">No runs yet</p>
-        <p className="mt-1 text-[12px] text-muted">Completed files and outputs will appear here.</p>
+        <p className="mt-3 text-[14px] font-medium text-ink">No runs yet</p>
+        <p className="mt-1 text-[13px] text-muted">Completed files and outputs will appear here.</p>
       </div>
     </section>
   );

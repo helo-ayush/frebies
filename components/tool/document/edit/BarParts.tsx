@@ -11,7 +11,6 @@ import {
   AlignStartVertical,
   AlignVerticalSpaceAround,
   BringToFront,
-  ChevronDown,
   CopyPlus,
   Group,
   Layers2,
@@ -28,7 +27,7 @@ import { groupSelection, lineUp, sameSize, spread, ungroupSelection, type EdgeNa
 import { setSelection } from "./engine/text-dom";
 import type { EditObject } from "./model";
 import type { EditorStore } from "./store";
-import { BarButton, MenuRow, Pop, Rule, Slider } from "./ui";
+import { BarButton, Caret, MenuRow, Pop, Rule, Slider, TRACK, segment } from "./ui";
 
 /** Parts shared by the bars of every kind of object. */
 
@@ -85,17 +84,13 @@ export function Drop({
           disabled={disabled}
           onMouseDown={(event) => event.preventDefault()}
           onClick={toggle}
-          className={`flex h-9 shrink-0 items-center gap-1 whitespace-nowrap px-2 text-[13px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-30 ${
+          className={`flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[13px] font-medium transition-colors [@media(pointer:coarse)]:h-10 disabled:pointer-events-none disabled:opacity-30 ${
             active ? "fb-ed-on" : open ? "bg-hover" : "hover:bg-hover"
           }`}
         >
           {icon}
           {text ? <span>{text}</span> : null}
-          <ChevronDown
-            size={12}
-            aria-hidden
-            className={`transition-transform duration-200 ${open ? "rotate-180" : ""}`}
-          />
+          <Caret open={open} />
         </button>
       )}
     >
@@ -105,7 +100,7 @@ export function Drop({
 }
 
 export const Head = ({ children }: { children: ReactNode }) => (
-  <p className="border-t border-line px-3 pb-1.5 pt-3 text-[11.5px] tracking-[0.02em] text-muted first:border-t-0">
+  <p className="mt-1.5 border-t border-line px-4 pb-1 pt-2.5 text-[12.5px] text-faint first:mt-0 first:border-t-0">
     {children}
   </p>
 );
@@ -124,7 +119,7 @@ export function Faces<T extends string>({
     <span
       role="group"
       aria-label="What to change"
-      className="mr-1 flex h-9 shrink-0 border border-line-strong bg-white"
+      className={`mr-1.5 shrink-0 ${TRACK}`}
     >
       {options.map((option) => (
         <button
@@ -133,7 +128,7 @@ export function Faces<T extends string>({
           aria-pressed={value === option.value}
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => onChange(option.value)}
-          className={`px-3 text-[13px] font-medium ${value === option.value ? "fb-ed-on" : "hover:bg-hover"}`}
+          className={segment(value === option.value)}
         >
           {option.label}
         </button>
@@ -163,7 +158,7 @@ function Opacity({ store, objects }: { store: EditorStore; objects: EditObject[]
           aria-expanded={open}
           onMouseDown={(event) => event.preventDefault()}
           onClick={toggle}
-          className="fb-num flex h-9 shrink-0 items-center gap-1.5 px-2 text-[13px] hover:bg-hover"
+          className="fb-num flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2 text-[13px] hover:bg-hover [@media(pointer:coarse)]:h-10"
         >
           <Layers2 size={16} strokeWidth={1.8} aria-hidden />
           {Math.round(value * 100)}%
@@ -216,7 +211,7 @@ function Arrange({ store, objects }: { store: EditorStore; objects: EditObject[]
     <Drop label="Position" text="Position" width={246} align="right">
       {(close) => (
         <>
-          <div className="grid grid-cols-6 border-b border-line p-1.5">
+          <div className="grid grid-cols-6 border-b border-line p-1.5 [&>button]:min-w-0">
             {edges.map(({ edge, label, icon }) => (
               <BarButton key={edge} label={label} onClick={() => lineUp(store, edge)}>
                 {icon}

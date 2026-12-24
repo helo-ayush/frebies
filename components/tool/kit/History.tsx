@@ -25,7 +25,7 @@ export function HistorySection({
 }) {
   return (
     <section aria-label={label ?? title} className={className}>
-      <div className="flex min-h-[60px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
+      <div className="flex min-h-[60px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3">
         <div className="min-w-0">
           <h2 className="flex items-baseline gap-2 text-[15px] font-semibold">
             {title}
@@ -42,7 +42,7 @@ export function HistorySection({
 
 /** One quiet line when there is nothing to list. */
 export function HistoryEmpty({ children }: { children: ReactNode }) {
-  return <p className="flex items-center gap-2.5 border-t border-line px-4 py-6 text-[14.5px] text-muted sm:px-6">{children}</p>;
+  return <p className="flex items-center gap-2.5 border-t border-line px-4 py-6 text-[14.5px] text-muted">{children}</p>;
 }
 
 /** Pulsing skeleton rows while recent generations load from the server. */
@@ -56,7 +56,7 @@ export function HistorySkeleton({
   return (
     <ul aria-busy="true" aria-label="Loading recent items" className="border-t border-line">
       {Array.from({ length: rows }).map((_, i) => (
-        <li key={i} className="border-b border-line px-4 py-3.5 sm:px-6">
+        <li key={i} className="border-b border-line px-4 py-3.5">
           <div className="flex animate-pulse items-center gap-4">
             {withThumb ? <div className="h-12 w-12 shrink-0 rounded-md bg-active" /> : null}
             <div className="min-w-0 flex-1 space-y-2.5">
@@ -111,8 +111,8 @@ export function HistoryRow({
   actions?: ReactNode;
 }) {
   return (
-    <li className={`relative border-b border-line ${active ? "bg-hover" : ""}`}>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3.5 sm:px-6">
+    <li className={`relative border-b border-line ${active ? "bg-hover [&>*]:[--c-hover:var(--c-active)]" : ""}`}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3.5">
         {thumb}
         <div className="min-w-0 flex-1 basis-[200px]">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
@@ -186,7 +186,7 @@ export function HistoryButton({
   loud?: boolean;
   label?: string;
 }) {
-  const look = `inline-flex h-8 items-center gap-2 rounded-md px-3 text-[13px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-45 ${
+  const look = `inline-flex h-9 items-center gap-2 rounded-md px-3 text-[13px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-45 ${
     loud ? "bg-ink text-on-ink hover:bg-ink/85" : "border border-line-strong bg-raised hover:bg-hover"
   }`;
   if (href) {

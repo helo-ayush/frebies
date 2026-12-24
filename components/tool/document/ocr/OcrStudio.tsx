@@ -1,35 +1,23 @@
 "use client";
 
 import { useCallback, useEffect, useState, useRef } from "react";
-import {
-  Check,
-  Clipboard,
-  Download,
-  FileText,
-  HardDrive,
-  Loader2,
-  RotateCcw,
-  ScanText,
-  Wifi,
-  WifiOff,
-  X,
-} from "lucide-react";
+import { Check, Clipboard, FileText, RotateCcw, ScanText, TriangleAlert, X } from "lucide-react";
+import { RailSection } from "@/components/tool/studio/RailSection";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import {
   ActionRow,
-  Field,
+  DownloadAction,
   FileRow,
   Note,
   PrimaryAction,
-  ResultButton,
-  ResultCard,
   SecondaryAction,
   StartOverAction,
   StudioFrame,
   StudioStage,
+  ToolIcon,
+  ToolText,
 } from "@/components/tool/kit";
-import { DropChip } from "@/components/tool/kit/Dropzone";
-import { SelectRow, TextRow, ToggleRow } from "../DocumentKit";
+import { SelectRow, StageProblem, StageWait, TextRow, ToggleRow } from "../DocumentKit";
 import { PdfDropzone } from "../PdfDropzone";
 import { usePdfDocument } from "../PdfPages";
 import { DropOver } from "@/components/tool/viewer/DropOver";
@@ -59,42 +47,20 @@ function downloadText(text: string, filename: string) {
   setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 500);
 }
 
-/** Cached-on-device badge — shows whether offline engine data is already saved. */
-function CachedBadge({ cached }: { cached: boolean | null }) {
-  if (cached === null) return null;
+/** What the reader is doing now, with how far it is. */
+function Working({ title, detail, progress = 0 }: { title: string; detail?: string; progress?: number }) {
   return (
-    <span
-      className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold ${
-        cached
-          ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
-          : "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"
-      }`}
-    >
-      {cached ? <HardDrive size={11} aria-hidden /> : <Wifi size={11} aria-hidden />}
-      {cached ? "Ready offline" : `~${OCR_MODEL_SIZE_MB} MB first-time setup`}
-    </span>
-  );
-}
-
-/** Progress bar used during initial browser cache download. */
-function DownloadBar({ progress, label }: { progress: number; label: string }) {
-  return (
-    <div className="space-y-2 px-6 py-10 text-center">
-      <div className="mx-auto max-w-[280px] space-y-3">
-        <span className="grid h-12 w-12 mx-auto place-items-center bg-ink text-on-ink">
-          <HardDrive size={22} strokeWidth={1.6} aria-hidden />
-        </span>
-        <p className="text-[15px] font-semibold">Saving OCR engine to your browser</p>
-        <p className="text-[13px] text-muted leading-relaxed">
-          Downloads once and runs entirely on your device — no server, no uploads.
-        </p>
-        <div className="mt-4 h-1.5 w-full overflow-hidden bg-line-strong">
+    <div className="flex flex-1 flex-col items-center justify-center px-6 py-10 text-center">
+      <p className="text-[15px] font-semibold">{title}</p>
+      {detail ? <p className="mt-1.5 max-w-[280px] text-[13.5px] leading-relaxed text-muted">{detail}</p> : null}
+      <div className="mt-5 flex w-full max-w-[240px] items-center gap-3">
+        <div className="h-1 flex-1 overflow-hidden rounded-full bg-active">
           <div
-            className="h-full bg-accent transition-[width] duration-200"
+            className="h-full rounded-full bg-accent transition-[width] duration-200"
             style={{ width: `${Math.round(progress * 100)}%` }}
           />
         </div>
-        <p className="text-[12px] text-faint">{label}</p>
+        <span className="fb-num w-9 text-right text-[13px] text-muted">{Math.round(progress * 100)}%</span>
       </div>
     </div>
   );
@@ -209,16 +175,12 @@ export function OcrStudio() {
     : status.phase === "running"   ? 0.5 + status.progress * 0.5
     : undefined;
 
-  const runLabel =
-    status.phase === "downloading" ? (status.label ?? "Downloading OCR data…")
-    : status.phase === "loading"   ? "Preparing OCR…"
-    : status.phase === "running"   ? "Recognising text…"
-    : "Extract text";
+  const runLabel = status.phase === "running" ? "Reading the text…" : "Getting ready…";
 
   const outputLabel = OCR_OUTPUT_OPTIONS.find((o) => o.value === settings.output)?.label ?? "Layout preserved";
 
   return (
-    <StudioFrame id="ocr" label="OCR studio">
+    <StudioFrame id="ocr" className="max-lg:bg-panel" label="OCR studio">
       <StudioStage flush>
         <span aria-hidden className="hidden" data-error={queueError} />
 
@@ -226,22 +188,14 @@ export function OcrStudio() {
         {!activeItem ? (
           <PdfDropzone
             title="Drop a scan to read"
-            description="A scanned PDF, photo or screenshot becomes text you can copy and edit — processed right in your browser."
+            description="A scanned PDF, photo or screenshot becomes text you can copy and edit."
             buttonLabel="Choose a file"
-            limits="PDF, JPG, PNG or WebP · no file size limit"
-            note="Nothing is uploaded. Everything stays on your device."
+            limits="PDF, JPG, PNG or WebP, any size"
             onChoose={() => openPicker()}
             dragging={dragging}
             onDragOver={onDragOver}
             onDragLeave={onDragLeave}
             onDrop={onDrop}
-            chips={
-              <>
-                <DropChip>Runs offline</DropChip>
-                <DropChip>Multiple languages</DropChip>
-                <DropChip>Text or Markdown</DropChip>
-              </>
-            }
           />
         ) : (
           <div
@@ -264,7 +218,7 @@ export function OcrStudio() {
             {/* Two-panel layout: preview | result */}
             <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
               {/* Left: preview */}
-              <div className="flex min-h-[46svh] min-w-0 flex-col md:min-h-0">
+              <div className="flex min-h-[46svh] min-w-0 flex-col lg:min-h-0">
                 {isImage ? (
                   imageSize ? (
                     <ImageViewer
@@ -282,131 +236,87 @@ export function OcrStudio() {
                 ) : doc.pdf ? (
                   <PdfReader pdf={doc.pdf} pageCount={doc.pageCount} firstPage={doc.firstPage} title={activeItem.name} />
                 ) : doc.error ? (
-                  <Note tone="error" className="m-3">{doc.error}</Note>
+                  <StageProblem>{doc.error}</StageProblem>
                 ) : (
-                  <p className="grid flex-1 place-items-center text-[14.5px] text-muted">
-                    <span className="flex items-center gap-2.5">
-                      <Loader2 size={17} className="animate-spin" aria-hidden />
-                      Opening the PDF…
-                    </span>
-                  </p>
+                  <StageWait>Opening the PDF…</StageWait>
                 )}
               </div>
 
               {/* Right: text output panel */}
-              <div className="fb-corners relative flex min-h-[220px] flex-col border-line bg-panel max-md:border-t md:border-l">
-                {/* Model download progress */}
+              <div
+                className={`relative flex min-w-0 flex-col border-line bg-panel md:min-h-0 md:border-l ${
+                  isDone ? "max-md:order-first max-md:h-[56svh] max-md:border-b" : "min-h-[200px] max-md:border-t"
+                }`}
+              >
                 {status.phase === "downloading" && (
-                  <DownloadBar progress={status.progress} label={status.label} />
+                  <Working
+                    title="Getting the text reader"
+                    detail="Downloads once, then works offline. Your file stays on your device."
+                    progress={runProgress}
+                  />
                 )}
 
-                {/* Loading spinner */}
-                {status.phase === "loading" && (
-                  <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-                    <Loader2 size={28} className="animate-spin text-muted" aria-hidden />
-                    <p className="text-[14px] text-muted">Preparing OCR engine…</p>
-                  </div>
-                )}
+                {status.phase === "loading" && <Working title="Getting ready" progress={runProgress} />}
 
-                {/* Running */}
-                {status.phase === "running" && (
-                  <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-                    <ScanText size={28} className="text-accent animate-pulse" aria-hidden />
-                    <p className="text-[14px] font-medium">Recognising text…</p>
-                    <div className="w-full max-w-[200px] h-1 bg-line-strong overflow-hidden">
-                      <div
-                        className="h-full bg-accent transition-[width] duration-200"
-                        style={{ width: `${Math.round(status.progress * 100)}%` }}
-                      />
-                    </div>
-                    <p className="text-[12px] text-faint">{Math.round(status.progress * 100)}% complete</p>
-                  </div>
-                )}
+                {status.phase === "running" && <Working title="Reading the text" progress={runProgress} />}
 
-                {/* Idle / ready to run */}
-                {(status.phase === "idle") && (
+                {status.phase === "idle" && (
                   <div className="flex flex-1 flex-col items-center justify-center px-6 py-8 text-center">
-                    <span className="grid h-12 w-12 shrink-0 place-items-center bg-ink text-on-ink">
-                      <ScanText size={22} strokeWidth={1.6} aria-hidden />
+                    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-hover text-muted">
+                      <ScanText size={22} strokeWidth={1.7} aria-hidden />
                     </span>
-                    <p className="fb-wide mt-5 max-w-[300px] text-[19px]">The text lands here</p>
-                    <p className="mt-3 max-w-[300px] text-[14.5px] leading-relaxed text-muted">
-                      {outputLabel} ·{" "}
-                      {settings.language === "Auto detect" ? "language detected automatically" : settings.language}
+                    <p className="mt-4 text-[15px] font-semibold">Your text will appear here</p>
+                    <p className="mt-1 max-w-[280px] text-[13.5px] leading-relaxed text-muted">
+                      You can edit it, copy it or save it as a file.
                     </p>
-                    <div className="mt-5">
-                      <CachedBadge cached={cached} />
-                    </div>
                   </div>
                 )}
 
-                {/* Error */}
                 {isError && (
                   <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 py-8 text-center">
-                    <span className="grid h-12 w-12 shrink-0 place-items-center bg-danger-soft text-danger">
-                      <X size={22} aria-hidden />
-                    </span>
-                    <div>
-                      <p className="text-[15px] font-semibold">OCR failed</p>
-                      <p className="mt-2 max-w-[260px] text-[13px] leading-relaxed text-muted">
+                    <div role="alert">
+                      <span className="mx-auto grid h-12 w-12 place-items-center rounded-xl bg-danger-soft text-danger">
+                        <TriangleAlert size={21} strokeWidth={1.8} aria-hidden />
+                      </span>
+                      <p className="mt-4 text-[15px] font-semibold">The text could not be read</p>
+                      <p className="mt-1 max-w-[300px] text-[13.5px] leading-relaxed text-muted [overflow-wrap:anywhere]">
                         {status.message}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleRun}
-                      className="mt-1 inline-flex h-9 items-center gap-2 border border-line-strong px-4 text-[12.5px] font-medium hover:bg-hover hover:text-ink transition-colors"
-                    >
+                    <ToolText onClick={handleRun} icon={<RotateCcw size={14} aria-hidden />} className="!h-9">
                       Try again
-                    </button>
+                    </ToolText>
                   </div>
                 )}
 
                 {/* Done: text result */}
                 {isDone && (
                   <div className="flex min-h-0 flex-1 flex-col">
-                    {/* Result header */}
-                    <ResultCard
-                      title={
-                        status.lines.length
-                          ? `${status.lines.length} text region${status.lines.length === 1 ? "" : "s"} found`
-                          : "No text detected"
-                      }
-                      meta={isEdited ? `${outputLabel} · Edited` : outputLabel}
-                    >
+                    <div className="flex min-h-[56px] shrink-0 items-center gap-3 border-b border-line py-2 pl-4 pr-2 sm:pl-5 sm:pr-3">
+                      <div role="status" className="min-w-0 flex-1">
+                        <p className="truncate text-[14px] font-semibold">
+                          {status.lines.length
+                            ? `${status.lines.length} line${status.lines.length === 1 ? "" : "s"} of text`
+                            : "No text found"}
+                        </p>
+                        <p className="truncate text-[13px] text-muted">{isEdited ? `${outputLabel} · Edited` : outputLabel}</p>
+                      </div>
                       {isEdited && (
-                        <ResultButton
-                          onClick={() => setEditedText(formattedText)}
-                          icon={<RotateCcw size={14} aria-hidden />}
-                          loud={false}
-                          label="Reset edits"
-                        >
-                          Reset
-                        </ResultButton>
+                        <ToolIcon label="Undo my edits" onClick={() => setEditedText(formattedText)} className="max-sm:h-10 max-sm:w-10">
+                          <RotateCcw size={15} aria-hidden />
+                        </ToolIcon>
                       )}
                       {(editedText || formattedText) && (
-                        <>
-                          <ResultButton
-                            onClick={handleCopy}
-                            disabled={!editedText}
-                            icon={copied ? <Check size={15} aria-hidden /> : <Clipboard size={15} aria-hidden />}
-                            loud={false}
-                            label={copied ? "Copied!" : "Copy text"}
-                          >
-                            {copied ? "Copied" : "Copy"}
-                          </ResultButton>
-                          <ResultButton
-                            onClick={handleDownload}
-                            disabled={!editedText}
-                            icon={<Download size={15} aria-hidden />}
-                            loud
-                            label="Download text file"
-                          >
-                            Save
-                          </ResultButton>
-                        </>
+                        <ToolText
+                          onClick={handleCopy}
+                          disabled={!editedText}
+                          icon={copied ? <Check size={15} aria-hidden /> : <Clipboard size={15} aria-hidden />}
+                          className="!h-9 max-sm:!h-10"
+                        >
+                          {copied ? "Copied" : "Copy"}
+                        </ToolText>
                       )}
-                    </ResultCard>
+                    </div>
 
                     {status.skipped && status.skipped.length > 0 ? (
                       <Note tone="warn" className="m-3 mb-0 shrink-0">
@@ -420,27 +330,23 @@ export function OcrStudio() {
                       </Note>
                     ) : null}
 
-                    {/* Editable text output */}
                     {formattedText || editedText ? (
-                      <div className="relative flex min-h-0 flex-1 flex-col">
-                        <textarea
-                          value={editedText}
-                          onChange={(e) => setEditedText(e.target.value)}
-                          aria-label="Extracted text"
-                          spellCheck={false}
-                          placeholder="Edit extracted text before copying or saving…"
-                          className="min-h-0 w-full flex-1 resize-none bg-transparent p-5 text-[13.5px] leading-relaxed font-mono text-ink outline-none selection:bg-accent/20"
-                        />
-                      </div>
+                      <textarea
+                        value={editedText}
+                        onChange={(e) => setEditedText(e.target.value)}
+                        aria-label="Extracted text"
+                        spellCheck={false}
+                        placeholder="Edit extracted text before copying or saving…"
+                        className={`min-h-0 w-full flex-1 resize-none bg-transparent p-4 leading-relaxed text-ink outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-faint/60 sm:p-5 ${
+                          settings.output === "plain" ? "text-[14.5px]" : "font-mono text-[13px]"
+                        }`}
+                      />
                     ) : (
-                      <div className="flex flex-1 items-center justify-center p-6 text-center">
-                        <div>
-                          <WifiOff size={28} className="mx-auto mb-3 text-muted" aria-hidden />
-                          <p className="text-[14px] text-muted">No readable text was found in this file.</p>
-                          <p className="mt-1 text-[12.5px] text-faint">
-                            Try a higher resolution scan or a different language.
-                          </p>
-                        </div>
+                      <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
+                        <p className="text-[14.5px] font-medium">No readable text in this file</p>
+                        <p className="mt-1 max-w-[280px] text-[13.5px] leading-relaxed text-muted">
+                          Try a sharper scan, or pick the document language.
+                        </p>
                       </div>
                     )}
                   </div>
@@ -481,115 +387,88 @@ export function OcrStudio() {
                 disabled={!activeItem || isRunning || (!isImage && !doc.pdf)}
                 onClick={handleRun}
                 hint={
-                  cached === false && !isRunning && !isDone ? (
-                    <span className="flex items-center gap-1.5">
-                      <Wifi size={12} aria-hidden />
-                      First run downloads ~{OCR_MODEL_SIZE_MB} MB
-                    </span>
-                  ) : cached === true && !isRunning ? (
-                    <span className="flex items-center gap-1.5">
-                      <HardDrive size={12} aria-hidden />
-                      Cached · runs offline
-                    </span>
-                  ) : undefined
+                  isRunning
+                    ? undefined
+                    : cached === false
+                      ? `First run downloads about ${OCR_MODEL_SIZE_MB} MB`
+                      : cached === true
+                        ? "Works offline on this device"
+                        : undefined
                 }
               />
-              {activeItem && (
+              {isRunning ? (
                 <ActionRow>
-                  {isRunning ? (
-                    <SecondaryAction onClick={reset} icon={<X size={13} aria-hidden />}>
-                      Cancel
-                    </SecondaryAction>
-                  ) : null}
-                  <StartOverAction onClick={handleStartOver} />
+                  <SecondaryAction onClick={reset} icon={<X size={13} aria-hidden />}>
+                    Cancel
+                  </SecondaryAction>
                 </ActionRow>
-              )}
+              ) : null}
             </>
           ) : (
             <>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={handleCopy}
-                  disabled={!editedText}
-                  className="flex-1 inline-flex h-11 items-center justify-center gap-2 border border-line-strong bg-panel px-3 text-[12.5px] font-medium transition-colors hover:bg-hover hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
-                >
-                  {copied ? <Check size={14} aria-hidden /> : <Clipboard size={14} aria-hidden />}
-                  {copied ? "Copied!" : "Copy"}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDownload}
-                  disabled={!editedText}
-                  className="flex-1 inline-flex h-11 items-center justify-center gap-2 border border-ink bg-ink text-on-ink px-3 text-[12.5px] font-medium transition-colors hover:bg-transparent hover:text-ink disabled:opacity-40 disabled:pointer-events-none"
-                >
-                  <Download size={14} aria-hidden />
-                  Save
-                </button>
-              </div>
+              <DownloadAction
+                label={settings.output === "markdown" ? "Save as Markdown" : "Save as text file"}
+                onClick={handleDownload}
+                disabled={!editedText}
+              />
               <ActionRow>
                 <StartOverAction onClick={handleStartOver} />
                 <SecondaryAction
                   onClick={handleRun}
                   icon={<ScanText size={14} aria-hidden />}
                 >
-                  Re-run
+                  Run again
                 </SecondaryAction>
               </ActionRow>
             </>
           )
         }
       >
-        <div className="space-y-7">
-          {/* Recognition settings */}
-          <Field label="Recognition">
-            <div className="space-y-4">
-              <SelectRow
-                label="Document language"
-                options={OCR_LANGUAGES}
-                value={settings.language}
-                onChange={(v) => patch({ language: v })}
+        <RailSection title="Document">
+          <div className="space-y-4">
+            <SelectRow
+              label="Language"
+              options={OCR_LANGUAGES}
+              value={settings.language}
+              onChange={(v) => patch({ language: v })}
+            />
+            {!isImage && (
+              <TextRow
+                label="Pages"
+                value={settings.pages}
+                onChange={(v) => patch({ pages: v })}
+                placeholder="All pages"
+                hint="For example 1-3, 5"
               />
-              <SelectRow
-                label="Output format"
-                options={OCR_OUTPUT_OPTIONS.map((o) => o.label)}
-                value={OCR_OUTPUT_OPTIONS.find((o) => o.value === settings.output)?.label ?? "Layout preserved"}
-                onChange={(label) => {
-                  const opt = OCR_OUTPUT_OPTIONS.find((o) => o.label === label);
-                  if (opt) patch({ output: opt.value });
-                }}
-              />
-              {!isImage && (
-                <TextRow
-                  label="Pages"
-                  value={settings.pages}
-                  onChange={(v) => patch({ pages: v })}
-                  placeholder="All pages"
-                  hint="For example 1-3, 5"
-                />
-              )}
-            </div>
-          </Field>
+            )}
+          </div>
+        </RailSection>
 
-          {/* Detail settings */}
-          <Field label="Detail">
-            <div className="space-y-4">
-              <ToggleRow
-                label="Detect tables"
-                description="Keep columns and rows instead of one stream of text."
-                checked={settings.tables}
-                onChange={(v) => patch({ tables: v })}
-              />
-              <ToggleRow
-                label="Smart numbers"
-                description="Restore dates, amounts and decimal separators."
-                checked={settings.numbers}
-                onChange={(v) => patch({ numbers: v })}
-              />
-            </div>
-          </Field>
-
-        </div>
+        <RailSection title="Text">
+          <div className="space-y-5">
+            <SelectRow
+              label="Output format"
+              options={OCR_OUTPUT_OPTIONS.map((o) => o.label)}
+              value={OCR_OUTPUT_OPTIONS.find((o) => o.value === settings.output)?.label ?? "Layout preserved"}
+              onChange={(label) => {
+                const opt = OCR_OUTPUT_OPTIONS.find((o) => o.label === label);
+                if (opt) patch({ output: opt.value });
+              }}
+            />
+            <ToggleRow
+              label="Detect tables"
+              description="Keeps columns and rows in place."
+              checked={settings.tables}
+              onChange={(v) => patch({ tables: v })}
+            />
+            <ToggleRow
+              label="Smart numbers"
+              description="Restores dates, amounts and decimal points."
+              checked={settings.numbers}
+              onChange={(v) => patch({ numbers: v })}
+            />
+          </div>
+        </RailSection>
       </StudioRail>
     </StudioFrame>
   );

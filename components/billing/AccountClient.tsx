@@ -15,7 +15,8 @@ import {
   shortDateTimeText,
 } from "@/components/billing/format";
 import { mergeNewest } from "@/components/billing/rules";
-import { Arrow, Sq } from "@/components/site/kit";
+import { TEXT_LINK } from "@/components/billing/styles";
+import { buttonClasses } from "@/components/ui/Button";
 import { sanitizeRedirectUrl } from "@/lib/auth/clerk-config";
 import { LedgerBrowserError, ledgerBrowser, type HistoryItem } from "@/lib/billing/ledger-browser";
 import { CREDITS_LIVE } from "@/lib/site/business";
@@ -36,9 +37,6 @@ function signed(n: number): string {
   if (n < 0) return `−${Math.abs(n).toLocaleString("en-IN")}`;
   return "0";
 }
-
-const LINK =
-  "font-semibold text-[var(--fb-ink)] underline decoration-[color:var(--fb-line-strong)] underline-offset-[3px] hover:text-[var(--fb-coral-deep)]";
 
 type HistoryState = "waiting" | "loading" | "ready" | "more" | "error";
 
@@ -132,47 +130,49 @@ function History({ ready, failed, updatedAt }: { ready: boolean; failed: boolean
   if (!ready && failed) return null;
 
   return (
-    <section aria-labelledby="history-title" className="border-t border-[var(--fb-line)] py-[clamp(40px,5vw,64px)]">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <h2 id="history-title" className="fb-wide text-[clamp(24px,2.6vw,38px)]">
+    <section aria-labelledby="history-title">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 id="history-title" className="text-[18px] font-semibold tracking-[-0.012em]">
           History
         </h2>
-        <p className="text-[14px] text-[var(--fb-muted)]">Newest first. Times are in your time zone.</p>
+        <p className="text-[13px] text-faint">Newest first, in your time zone</p>
       </div>
       {state === "waiting" || state === "loading" ? (
-        <p className="border-t border-[var(--fb-line-strong)] py-6 text-[15px] text-[var(--fb-muted)]">Loading…</p>
+        <p className="rounded-xl border border-line bg-panel px-4 py-5 text-[14px] text-muted sm:px-5">Loading…</p>
       ) : rows.length === 0 && state !== "error" ? (
-        <p className="border-t border-[var(--fb-line-strong)] py-6 text-[15px] text-[var(--fb-muted)]">
+        <p className="rounded-xl border border-line bg-panel px-4 py-5 text-[14px] text-muted sm:px-5">
           Nothing yet. Your daily credits, runs and purchases appear here.
         </p>
       ) : (
-        <ol className="border-t border-[var(--fb-line-strong)]">
+        <ol className="divide-y divide-line rounded-xl border border-line bg-panel px-4 sm:px-5">
           {rows.map(({ item, words }, index) => (
             <li
               key={`${item.at}-${item.kind}-${index}`}
               ref={index === firstNew ? firstNewRef : undefined}
               tabIndex={index === firstNew ? -1 : undefined}
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-0.5 border-b border-[var(--fb-line)] py-3.5 outline-offset-2 sm:grid-cols-[150px_minmax(0,1fr)_auto]"
+              className="flex items-center justify-between gap-4 py-3 outline-offset-2"
             >
-              <time dateTime={new Date(item.at).toISOString()} className="fb-num text-[13.5px] text-[var(--fb-muted)] max-sm:col-span-2">
-                {shortDateTimeText(item.at)}
-              </time>
               <div className="min-w-0">
-                <p className="text-[15.5px] font-medium">{words!.label}</p>
-                {words!.detail ? <p className="text-[13.5px] text-[var(--fb-muted)]">{words!.detail}</p> : null}
+                <p className="text-[14.5px] font-medium">{words!.label}</p>
+                <p className="mt-0.5 text-[13px] leading-[1.45] text-muted">
+                  <time dateTime={new Date(item.at).toISOString()} className="fb-num">
+                    {shortDateTimeText(item.at)}
+                  </time>
+                  {words!.detail ? ` · ${words!.detail}` : null}
+                </p>
               </div>
-              <p className={`fb-num text-right text-[16px] font-semibold ${item.change < 0 ? "text-[var(--fb-muted)]" : ""}`}>
+              <p className={`fb-num shrink-0 text-right text-[15px] font-medium ${item.change < 0 ? "text-muted" : ""}`}>
                 {signed(item.change)}
               </p>
             </li>
           ))}
         </ol>
       )}
-      <div aria-live="polite" className="mt-5 flex flex-wrap items-center gap-4">
+      <div aria-live="polite" className="mt-3 flex flex-wrap items-center gap-3">
         {state === "error" ? (
           <>
-            <p className="text-[14.5px] text-[var(--fb-danger)]">{error}</p>
-            <button type="button" onClick={() => void load(items.length > 0 ? cursor : null, items.length > 0 ? "more" : "first")} className={LINK}>
+            <p className="text-[14px] text-danger">{error}</p>
+            <button type="button" onClick={() => void load(items.length > 0 ? cursor : null, items.length > 0 ? "more" : "first")} className={TEXT_LINK}>
               Try again
             </button>
           </>
@@ -181,12 +181,12 @@ function History({ ready, failed, updatedAt }: { ready: boolean; failed: boolean
             type="button"
             onClick={() => void load(cursor, "more")}
             disabled={state === "more"}
-            className="h-11 border border-[var(--fb-line-strong)] bg-[var(--fb-panel)] px-5 text-[13.5px] font-semibold transition-colors hover:border-[var(--fb-ink)] disabled:cursor-progress disabled:opacity-60"
+            className={buttonClasses("secondary", "md", "!h-10")}
           >
             {state === "more" ? "Loading…" : "Load more"}
           </button>
         ) : state === "ready" && rows.length > 0 && items.length > 50 ? (
-          <p ref={endRef} tabIndex={-1} className="text-[14px] text-[var(--fb-muted)] outline-offset-2">
+          <p ref={endRef} tabIndex={-1} className="text-[13.5px] text-muted outline-offset-2">
             That&apos;s all your history.
           </p>
         ) : null}
@@ -195,12 +195,27 @@ function History({ ready, failed, updatedAt }: { ready: boolean; failed: boolean
   );
 }
 
-function Stat({ label, value, children }: { label: string; value: string; children?: ReactNode }) {
+/** The page's column. */
+const PAGE = "mx-auto max-w-[860px] px-[var(--fb-pad)] pb-20 pt-[clamp(28px,5vh,56px)]";
+
+/** One kind of credits: its name, what happens to it, how many are left. */
+function Kind({ name, value, children }: { name: string; value: string; children: ReactNode }) {
   return (
-    <div className="bg-[var(--fb-panel)] px-5 py-5 sm:px-6">
-      <p className="fb-label">{label}</p>
-      <p className="fb-wide fb-num mt-3 text-[clamp(28px,2.6vw,40px)]">{value}</p>
-      {children ? <div className="mt-2 text-[13.5px] leading-[1.45] text-[var(--fb-muted)]">{children}</div> : null}
+    <div className="flex items-center justify-between gap-5 py-3.5">
+      <dt className="min-w-0">
+        <span className="block text-[14.5px] font-medium">{name}</span>
+        <span className="mt-0.5 block text-[13px] leading-[1.45] text-muted">{children}</span>
+      </dt>
+      <dd className="fb-num shrink-0 text-[16px] font-medium">{value}</dd>
+    </div>
+  );
+}
+
+function Heading({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="mb-3">
+      <h2 className="text-[18px] font-semibold tracking-[-0.012em]">{title}</h2>
+      <p className="mt-0.5 text-[14px] leading-[1.5] text-muted">{children}</p>
     </div>
   );
 }
@@ -219,35 +234,29 @@ export function AccountClient() {
 
   if (!isLoaded) {
     return (
-      <div className="px-[var(--fb-pad)] pb-24 pt-[clamp(44px,6.5vw,104px)]">
-        <p className="fb-label">Loading…</p>
+      <div className={PAGE}>
+        <p className="text-[14px] text-muted">Loading…</p>
       </div>
     );
   }
 
   if (!isSignedIn) {
     return (
-      <div className="px-[var(--fb-pad)] pb-[clamp(64px,8vw,128px)] pt-[clamp(44px,6.5vw,104px)]">
-        <p className="fb-label flex items-center gap-3">
-          <Sq />
-          Account //
+      <div className="mx-auto max-w-[440px] px-[var(--fb-pad)] pb-20 pt-[clamp(56px,16vh,150px)] text-center">
+        <h1 className="text-[24px] font-semibold tracking-[-0.02em]">Sign in to see your credits</h1>
+        <p className="mt-2.5 text-[15px] leading-[1.5] text-muted">
+          Your balance, your pass and everything your credits went on. {FREE_OFFER.sentence}
         </p>
-        <h1 className="fb-wide mt-6 max-w-[16ch] text-[clamp(30px,7vw,44px)] md:text-[clamp(44px,5vw,80px)]">Sign in to see your credits</h1>
-        <p className="mt-6 max-w-[640px] text-[clamp(17px,1.3vw,20px)] leading-[1.5] text-[#3d3c41]">
-          Your balance, your pass and everything your credits went on are here once you sign in. {FREE_OFFER.sentence}
-        </p>
-        <div className="mt-9 flex flex-wrap items-center gap-x-7 gap-y-4">
-          <Link href={`/sign-in?redirect_url=${back}`} className="fb-btn fb-ear !h-[54px] !px-8" style={{ ["--ear" as string]: "14px" }}>
-            Sign in
-            <Arrow />
+        <div className="mt-6 space-y-2">
+          <Link href={`/sign-in?redirect_url=${back}`} className="fb-run">
+            <span className="fb-run-label">Sign in</span>
           </Link>
-          <Link href={`/sign-up?redirect_url=${back}`} className="fb-link">
+          <Link href={`/sign-up?redirect_url=${back}`} className={buttonClasses("secondary", "lg", "w-full")}>
             Create a free account
-            <Arrow />
           </Link>
         </div>
-        <p className="mt-8 text-[14.5px] text-[var(--fb-muted)]">
-          The free tools never need an account. <Link href="/pricing" className={LINK}>How credits work</Link>
+        <p className="mt-5 text-[13.5px] leading-[1.5] text-muted">
+          The free tools never need an account. <Link href="/pricing" className={TEXT_LINK}>How credits work</Link>
         </p>
       </div>
     );
@@ -257,66 +266,72 @@ export function AccountClient() {
   const note = dailyNote(daily);
 
   return (
-    <div className="px-[var(--fb-pad)]">
-      <header className="pb-[clamp(32px,4vw,56px)] pt-[clamp(44px,6.5vw,104px)]">
-        <p className="fb-label flex items-center gap-3">
-          <Sq />
-          Account //
-        </p>
-        <h1 className="fb-wide mt-6 text-[clamp(30px,7vw,44px)] md:text-[clamp(44px,5vw,80px)]">Your credits</h1>
-        {user?.email ? (
-          <p className="mt-4 text-[15.5px] text-[var(--fb-muted)]">
-            Signed in as <span className="font-semibold text-[var(--fb-ink)]">{user.email}</span>
+    <div className={PAGE}>
+      <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4">
+        <div className="min-w-0">
+          {balance ? (
+            <h1 className="fb-num text-[34px] font-semibold leading-tight tracking-[-0.03em]">{creditWord(balance.total)}</h1>
+          ) : (
+            <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.02em]">Your credits</h1>
+          )}
+          <p className="mt-1 break-words text-[14px] text-muted">
+            {balance ? (
+              <>
+                {frozen
+                  ? "On hold"
+                  : balance.held > 0
+                    ? `${creditWord(balance.held)} held by runs still going`
+                    : balance.total === 0
+                      ? "Nothing to spend yet"
+                      : "Ready to spend"}
+                {user?.email ? " · " : null}
+              </>
+            ) : null}
+            {user?.email ? `Signed in as ${user.email}` : null}
           </p>
+        </div>
+        {balance && !frozen ? (
+          <a href="#passes" className={buttonClasses("primary", "md", "!h-10")}>
+            Get credits
+          </a>
         ) : null}
-        {CREDITS_LIVE ? null : (
-          <p className="mt-6 max-w-[720px] border-l-2 border-[var(--fb-coral)] bg-[var(--fb-panel)] px-4 py-3 text-[15px] leading-[1.5] text-[#3d3c41]">
-            Credits aren&apos;t switched on yet. Until they are, the AI tools are free for signed-in accounts, within daily
-            limits.
-          </p>
-        )}
       </header>
+      {CREDITS_LIVE ? null : (
+        <p className="mt-5 rounded-lg bg-hover px-4 py-3 text-[14px] leading-[1.5]">
+          Credits aren&apos;t switched on yet. Until they are, the AI tools are free for signed-in accounts, within daily
+          limits.
+        </p>
+      )}
 
-      <section aria-label="Balances" className="border border-[var(--fb-line)] bg-[var(--fb-panel)]">
+      <section aria-label="Balances" className="mt-6 rounded-xl border border-line bg-panel px-4 sm:px-5">
         {status === "off" ? (
-          <p className="px-5 py-6 text-[15px] text-[var(--fb-muted)] sm:px-6">Your balance shows here once credits are switched on.</p>
+          <p className="py-5 text-[14px] text-muted">Your balance shows here once credits are switched on.</p>
         ) : balance ? (
-          <div className="grid gap-px bg-[var(--fb-line)] sm:grid-cols-2 lg:grid-cols-4">
-            <Stat label="Total" value={balance.total.toLocaleString("en-IN")}>
-              {frozen ? (
-                <p>On hold</p>
-              ) : balance.held > 0 ? (
-                <p>{creditWord(balance.held)} held by runs still going</p>
-              ) : balance.total === 0 ? (
-                <p>Nothing to spend yet</p>
-              ) : (
-                <p>Ready to spend</p>
-              )}
-            </Stat>
-            <Stat label="Today's daily credits" value={daily?.eligible ? `${balance.daily} / ${daily.perDay}` : String(balance.daily)}>
-              <p>{dailyLine(daily, credits.dailyResetsAt, now)}</p>
-            </Stat>
-            <Stat label={plan?.name ? `${plan.name} pass` : "Pass"} value={String(balance.plan)}>
+          <dl className="divide-y divide-line">
+            <Kind name="Daily credits" value={daily?.eligible ? `${balance.daily} of ${daily.perDay}` : String(balance.daily)}>
+              {dailyLine(daily, credits.dailyResetsAt, now)}
+            </Kind>
+            <Kind name={plan?.name ? `${plan.name} pass` : "Pass"} value={String(balance.plan)}>
               {plan ? (
-                <p>Ends {dateTimeText(plan.expiresAt)}</p>
+                <>Ends {dateTimeText(plan.expiresAt)}</>
               ) : (
-                <p>
-                  No pass running. <a href="#passes" className={LINK}>See passes</a>
-                </p>
+                <>
+                  No pass running. <a href="#passes" className={TEXT_LINK}>See passes</a>
+                </>
               )}
-            </Stat>
-            <Stat label="Top-up" value={String(balance.topup)}>
-              <p>Never expire</p>
-            </Stat>
-          </div>
+            </Kind>
+            <Kind name="Top-up" value={String(balance.topup)}>
+              Never expire
+            </Kind>
+          </dl>
         ) : (
-          <div className="px-5 py-6 text-[15px] sm:px-6" aria-live="polite">
+          <div className="py-5 text-[14px]" aria-live="polite">
             {status === "loading" || status === "idle" ? (
-              <p className="text-[var(--fb-muted)]">Loading your credits…</p>
+              <p className="text-muted">Loading your credits…</p>
             ) : (
               <>
                 <p>{error?.message ?? "Your credits couldn't be loaded."}</p>
-                <button type="button" onClick={() => void credits.refresh()} className={`mt-2 ${LINK}`}>
+                <button type="button" onClick={() => void credits.refresh()} className={`mt-2 ${TEXT_LINK}`}>
                   Try again
                 </button>
               </>
@@ -324,12 +339,12 @@ export function AccountClient() {
           </div>
         )}
         {note || frozen ? (
-          <div className="space-y-1 border-t border-[var(--fb-line)] px-5 py-4 text-[14px] text-[var(--fb-muted)] sm:px-6">
+          <div className="space-y-1 border-t border-line py-3.5 text-[13.5px] leading-[1.5] text-muted">
             {frozen ? (
               <p>
-                <span className="font-semibold text-[var(--fb-ink)]">This account is on hold.</span> Credits can&apos;t be used
-                or bought right now.{" "}
-                <Link href={SUPPORT_HREF} className={LINK}>
+                <span className="font-medium text-ink">This account is on hold.</span> Credits can&apos;t be used or bought
+                right now.{" "}
+                <Link href={SUPPORT_HREF} className={TEXT_LINK}>
                   Contact support
                 </Link>
               </p>
@@ -340,16 +355,16 @@ export function AccountClient() {
       </section>
 
       {status !== "loading" && error && balance ? (
-        <p className="mt-3 text-[14px] text-[var(--fb-muted)]">
+        <p className="mt-3 text-[13.5px] text-muted">
           These numbers may be out of date: {error.message}{" "}
-          <button type="button" onClick={() => void credits.refresh()} className={LINK}>
+          <button type="button" onClick={() => void credits.refresh()} className={TEXT_LINK}>
             Try again
           </button>
         </p>
       ) : null}
 
       {CREDITS_LIVE ? (
-        <div className="mt-[clamp(40px,5vw,64px)]">
+        <div className="mt-10">
           {/* A change of signed-in account starts the history over: one person's entries never mix with another's. */}
           <History
             key={user?.id ?? "none"}
@@ -362,21 +377,13 @@ export function AccountClient() {
 
       <CreditOffers
         returnTo="/account"
-        sectionClassName="border-t border-[var(--fb-line)] py-[clamp(40px,5vw,64px)]"
+        sectionClassName="mt-10"
         passesHeading={
-          <div className="mb-6">
-            <h2 className="fb-wide text-[clamp(24px,2.6vw,38px)]">Monthly passes</h2>
-            <p className="mt-3 max-w-[640px] text-[15.5px] leading-[1.5] text-[#3d3c41]">
-              30 days of credits, paid once, with no autopay. <Link href="/pricing" className={LINK}>How credits work</Link>
-            </p>
-          </div>
+          <Heading title="Monthly passes">
+            30 days of credits, paid once, with no autopay. <Link href="/pricing" className={TEXT_LINK}>How credits work</Link>
+          </Heading>
         }
-        topupsHeading={
-          <div className="mb-6">
-            <h2 className="fb-wide text-[clamp(24px,2.6vw,38px)]">Top-ups</h2>
-            <p className="mt-3 max-w-[640px] text-[15.5px] leading-[1.5] text-[#3d3c41]">Credits that never expire.</p>
-          </div>
-        }
+        topupsHeading={<Heading title="Top-ups">Credits that never expire.</Heading>}
       />
     </div>
   );

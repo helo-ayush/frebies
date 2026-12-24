@@ -12,7 +12,7 @@
  *    a black block; nothing under 11.5px.
  */
 
-import { Children, type ReactNode } from "react";
+import { Children, useEffect, useRef, type ReactNode } from "react";
 import { ArrowLeftRight, Check, Download, Info, Loader2, RotateCcw, TriangleAlert, X } from "lucide-react";
 import { buttonClasses } from "@/components/ui/Button";
 
@@ -24,7 +24,8 @@ export const STUDIO_GRID = "grid lg:grid-cols-[minmax(0,1fr)_clamp(340px,27%,400
 /**
  * Outer frame of a studio. `fill` locks it to the viewport height so the stage
  * and the rail scroll on their own; without it the studio grows with its
- * content and a `sticky` rail keeps the action in view.
+ * content and a `sticky` rail keeps the action in view. On phones it leaves room
+ * under its last part for the pinned action bar (`ActionDock` sets --fb-dock).
  */
 export function StudioFrame({
   id,
@@ -42,7 +43,7 @@ export function StudioFrame({
   gridClassName?: string;
 }) {
   return (
-    <section id={id} aria-label={label} className={`scroll-mt-[var(--fb-bar)] overflow-clip ${className}`}>
+    <section id={id} aria-label={label} className={`scroll-mt-[var(--fb-bar)] overflow-clip max-lg:min-h-[calc(100svh-var(--fb-bar))] max-lg:pb-[var(--fb-dock,0px)] ${className}`}>
       <div className={`${gridClassName ?? STUDIO_GRID} ${fill ? STUDIO_HEIGHT : "lg:items-stretch"}`}>{children}</div>
     </section>
   );
@@ -91,7 +92,7 @@ export function StageFoot({ children, className = "" }: { children: ReactNode; c
 }
 
 /** The picked option of a joined control: a raised key on a soft track. */
-const ON = "bg-raised text-ink shadow-[0_1px_2px_rgb(0_0_0/0.12)]";
+const ON = "bg-key text-ink shadow-[0_1px_2px_rgb(0_0_0/0.12)]";
 
 /** Joined toggle buttons for a stage bar. */
 export function ToolTabs<T extends string>({
@@ -116,7 +117,7 @@ export function ToolTabs<T extends string>({
             aria-pressed={active}
             title={option.title}
             onClick={() => onChange(option.value)}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors ${
+            className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors max-lg:h-9 ${
               active ? ON : "text-muted hover:text-ink"
             }`}
           >
@@ -172,6 +173,7 @@ export function ToolText({
   icon,
   title,
   compact = false,
+  quiet = false,
   className = "",
 }: {
   children: ReactNode;
@@ -179,6 +181,8 @@ export function ToolText({
   disabled?: boolean;
   icon?: ReactNode;
   title?: string;
+  /** No outline, for the second and third button of a bar. */
+  quiet?: boolean;
   /** In a tight file row, keep only the icon. */
   compact?: boolean;
   className?: string;
@@ -190,7 +194,9 @@ export function ToolText({
       disabled={disabled}
       title={title}
       data-compact={(compact && Boolean(icon)) || undefined}
-      className={`inline-flex h-8 items-center gap-2 rounded-md border border-line-strong bg-raised px-3 text-[13px] font-medium transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-40 ${className}`}
+      className={`inline-flex h-9 items-center gap-2 rounded-md text-[13px] font-medium transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-40 max-lg:h-10 ${
+        quiet ? "px-2.5 text-muted hover:text-ink" : "border border-line-strong bg-raised px-3"
+      } ${className}`}
     >
       {icon}
       <span className="contents">{children}</span>
@@ -213,8 +219,24 @@ export function ActionDock({
   pinned?: boolean;
   className?: string;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  // The bar's height, for the room the studio leaves under its last part.
+  useEffect(() => {
+    const dock = ref.current;
+    if (!dock || !pinned) return;
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() => root.style.setProperty("--fb-dock", `${dock.offsetHeight}px`));
+    observer.observe(dock);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--fb-dock");
+    };
+  }, [pinned]);
+
   return (
     <div
+      ref={ref}
       data-slot="action-dock"
       className={`shrink-0 border-line bg-panel px-4 py-4 sm:px-5 lg:border-b ${
         pinned
@@ -253,7 +275,7 @@ export function QuickPick<T extends string | number>({
             aria-pressed={active}
             onClick={() => onChange(option.value)}
             className={`h-9 min-w-[56px] shrink-0 rounded-full border px-3.5 text-[13.5px] font-medium ${
-              active ? "border-ink bg-ink text-on-ink" : "border-line-strong bg-raised"
+              active ? "border-ink bg-active text-ink" : "border-line-strong bg-raised text-muted"
             }`}
           >
             {option.label}
@@ -670,7 +692,7 @@ export function Segmented<T extends string>({
             title={option.title}
             disabled={disabled || option.disabled}
             onClick={() => onChange(option.value)}
-            className={`min-w-0 truncate rounded-md px-1.5 text-[13.5px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-45 h-[34px] ${
+            className={`min-w-0 truncate rounded-md px-1.5 text-[13.5px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-45 h-[34px] max-lg:h-9 ${
               active ? ON : "text-muted hover:text-ink"
             }`}
           >

@@ -120,7 +120,7 @@ function MarginFields({
               setCustom(false);
               onChange(item.margin);
             }}
-            className={`flex items-center gap-2.5 border px-2.5 py-2 text-left ${on === item.id ? "fb-ed-tile-on" : "border-line-strong bg-white hover:border-ink"}`}
+            className={`flex items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left transition-colors ${on === item.id ? "fb-ed-tile-on" : "border-line-strong bg-raised hover:bg-hover"}`}
           >
             <MarginArt margin={item.margin} />
             <span className="text-[13.5px] leading-tight">{item.label}</span>
@@ -134,7 +134,7 @@ function MarginFields({
             setCustom(true);
             if (!value) onChange(STANDARD);
           }}
-          className={`flex items-center gap-2.5 border px-2.5 py-2 text-left ${on === "custom" ? "fb-ed-tile-on" : "border-line-strong bg-white hover:border-ink"}`}
+          className={`flex items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left transition-colors ${on === "custom" ? "fb-ed-tile-on" : "border-line-strong bg-raised hover:bg-hover"}`}
         >
           <MarginArt margin={value ?? STANDARD} />
           <span className="text-[13.5px] leading-tight">Custom</span>
@@ -156,11 +156,11 @@ function Sample({ size, margin }: { size: Size; margin: Margin | null }) {
   const k = Math.min(132 / size.w, 170 / size.h);
   const m = margin ?? { top: 0, right: 0, bottom: 0, left: 0 };
   return (
-    <div className="grid h-[190px] place-items-center bg-canvas">
-      <div className="relative bg-white shadow-[0_0_0_1px_#a5a4a2]" style={{ width: size.w * k, height: size.h * k }}>
+    <div className="grid h-[200px] place-items-center rounded-lg bg-hover">
+      <div className="relative fb-ed-paper bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.14)]" style={{ width: size.w * k, height: size.h * k }}>
         {margin ? (
           <span
-            className="absolute border border-dashed border-accent bg-accent/[0.06]"
+            className="absolute border border-dashed border-faint/70"
             style={{ left: m.left * k, top: m.top * k, right: m.right * k, bottom: m.bottom * k }}
           />
         ) : null}
@@ -211,7 +211,7 @@ export function NewDialog({ store, open, onClose }: { store: EditorStore; open: 
       }
     >
       <div className="sm:grid sm:grid-cols-[minmax(0,1fr)_200px]">
-        <div className="sm:border-r sm:border-line">
+        <div className="">
           <Part title="Paper">
             <PaperFields size={size} unit={unit} onChange={setSize} onUnit={onUnit} />
           </Part>
@@ -219,7 +219,7 @@ export function NewDialog({ store, open, onClose }: { store: EditorStore; open: 
             <MarginFields value={margin} size={size} unit={unit} onChange={setMarginValue} onUnit={onUnit} />
           </Part>
         </div>
-        <div className="hidden p-5 sm:block">
+        <div className="hidden pb-5 pr-5 pt-1 sm:block">
           <Sample size={size} margin={margin} />
           <p className="fb-num mt-3 text-center text-[12.5px] text-muted">
             {Number((size.w / UNITS[unit].points).toFixed(UNITS[unit].digits))} ×{" "}
@@ -277,7 +277,7 @@ export function SizeDialog({ store, open, onClose }: { store: EditorStore; open:
               if (!sameMargin(page.margin, margin, 0.4)) setMargin(store, margin, reach);
               onClose();
             }}
-            className="fb-btn min-w-[160px]"
+            className="fb-btn min-w-[160px] max-sm:flex-1"
           >
             Apply
           </button>

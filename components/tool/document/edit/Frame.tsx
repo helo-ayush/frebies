@@ -62,19 +62,14 @@ function Grip({
   children,
 }: {
   label: string;
-  tone: "accent" | "plain" | "danger";
+  tone: "plain" | "danger";
   cursor?: string;
   onPress?: (event: ReactPointerEvent) => void;
   onPick?: () => void;
   slot?: string;
   children: ReactNode;
 }) {
-  const look =
-    tone === "accent"
-      ? "bg-accent-deep text-white hover:bg-accent"
-      : tone === "danger"
-        ? "border-line-strong bg-white text-ink hover:border-danger hover:bg-danger-soft hover:text-danger"
-        : "border-line-strong bg-white text-ink hover:border-ink hover:text-accent-deep";
+  const look = tone === "danger" ? "hover:bg-danger-soft hover:text-danger" : "hover:bg-active";
   return (
     <button
       type="button"
@@ -89,13 +84,15 @@ function Grip({
       }}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onPick}
-      className={`pointer-events-auto relative grid shrink-0 touch-none place-items-center transition-colors ${look} ${FINGER}`}
+      className={`pointer-events-auto relative grid shrink-0 touch-none place-items-center border-line-strong bg-white text-ink transition-colors ${look} ${FINGER}`}
       style={{
         width: px(24),
         height: px(22),
         cursor,
-        borderWidth: tone === "accent" ? 0 : px(1),
+        borderWidth: px(1),
         borderStyle: "solid",
+        borderRadius: px(6),
+        boxShadow: `0 ${px(1)} ${px(4)} rgb(0 0 0 / 0.14)`,
       }}
     >
       {children}
@@ -142,8 +139,8 @@ export function HoverMove() {
     <span
       aria-hidden
       data-grip
-      className="pointer-events-auto absolute z-[5] hidden place-items-center bg-accent-deep text-white group-hover/move:grid"
-      style={{ left: px(-4), bottom: "100%", marginBottom: px(6), width: px(24), height: px(22), cursor: "move" }}
+      className="pointer-events-auto absolute z-[5] hidden place-items-center border-line-strong bg-white text-ink group-hover/move:grid"
+      style={{ left: px(-4), bottom: "100%", marginBottom: px(6), width: px(24), height: px(22), cursor: "move", borderWidth: px(1), borderStyle: "solid", borderRadius: px(6) }}
     >
       <Move style={{ width: px(12), height: px(12) }} strokeWidth={2} aria-hidden />
     </span>
@@ -192,6 +189,7 @@ export function Frame({
                   height: px(12),
                   borderWidth: px(1.5),
                   borderStyle: "solid",
+                  borderRadius: "50%",
                   transform: "translate(-50%, -50%)",
                 }}
               />
@@ -338,6 +336,7 @@ export function Frame({
               height: px(side ? (handle.y === 0.5 ? 18 : 8) : 11),
               borderWidth: px(1.5),
               borderStyle: "solid",
+              borderRadius: px(6),
               cursor: cursorOf(handle, object.angle + page.rotate),
               transform: `translate(calc(-50% + ${(handle.x - 0.5) * 2 * ((text ? 4 : 0) + pushX)}px / var(--z)), calc(-50% + ${(handle.y - 0.5) * 2 * ((text ? 4 : 0) + pushY)}px / var(--z)))`,
             }}
@@ -396,7 +395,7 @@ function FrameKeys({
   side: number;
 }) {
   const move = moves ? (
-    <Grip label="Move" tone="accent" cursor="move" onPress={(event) => startMove(store, page, [id], event)}>
+    <Grip label="Move" tone="plain" cursor="move" onPress={(event) => startMove(store, page, [id], event)}>
       <Move {...ICON} />
     </Grip>
   ) : null;
@@ -486,7 +485,7 @@ function TableKeys({ store, page, table }: { store: EditorStore; page: Page; tab
           data-at={c}
           title="Pick this column"
           onPointerDown={(event) => pick("col", event)}
-          className={`${strip} cursor-pointer ${on("col", c) ? "bg-accent" : "bg-ink/25 hover:bg-accent"}`}
+          className={`${strip} cursor-pointer ${on("col", c) ? "bg-ink/70" : "bg-ink/15 hover:bg-ink/40"}`}
           style={{
             left: x,
             width: lay.xs[c + 1] - x,
@@ -505,7 +504,7 @@ function TableKeys({ store, page, table }: { store: EditorStore; page: Page; tab
           data-at={r}
           title="Pick this row"
           onPointerDown={(event) => pick("row", event)}
-          className={`${strip} cursor-pointer ${on("row", r) ? "bg-accent" : "bg-ink/25 hover:bg-accent"}`}
+          className={`${strip} cursor-pointer ${on("row", r) ? "bg-ink/70" : "bg-ink/15 hover:bg-ink/40"}`}
           style={{
             top: y,
             height: lay.ys[r + 1] - y,
@@ -549,8 +548,8 @@ function AddKey({ label, style, onPick }: { label: string; style: React.CSSPrope
       onPointerDown={stop}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onPick}
-      className="pointer-events-auto absolute grid place-items-center bg-ink/[0.06] text-ink opacity-70 transition hover:bg-accent/15 hover:text-accent-deep hover:opacity-100"
-      style={style}
+      className="pointer-events-auto absolute grid place-items-center bg-ink/[0.07] text-ink opacity-70 transition hover:bg-ink/15 hover:opacity-100"
+      style={{ borderRadius: px(6), ...style }}
     >
       <Plus style={{ width: px(12), height: px(12) }} strokeWidth={2.2} aria-hidden />
     </button>
@@ -573,7 +572,7 @@ export function ManyFrame({ store, page, ids }: { store: EditorStore; page: Page
       {free ? (
         <>
           <Keys at={box.w * store.view.zoom < 96 ? "middle" : "left"} out={6}>
-            <Grip label="Move" tone="accent" cursor="move" onPress={(event) => startMove(store, page, ids, event)}>
+            <Grip label="Move" tone="plain" cursor="move" onPress={(event) => startMove(store, page, ids, event)}>
               <Move {...ICON} />
             </Grip>
             {box.w * store.view.zoom < 96 ? (
@@ -608,6 +607,7 @@ export function ManyFrame({ store, page, ids }: { store: EditorStore; page: Page
                   height: px(side ? (handle.y === 0.5 ? 18 : 8) : 11),
                   borderWidth: px(1.5),
                   borderStyle: "solid",
+                  borderRadius: px(6),
                   cursor: cursorOf(handle, page.rotate),
                   transform: `translate(calc(-50% + ${(handle.x - 0.5) * 12}px / var(--z)), calc(-50% + ${(handle.y - 0.5) * 12}px / var(--z)))`,
                 }}

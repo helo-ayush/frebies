@@ -1,42 +1,33 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Loader2 } from "lucide-react";
-import { useStagePress } from "./AuthShell";
 
-/** The one loud button of an auth form. Hovering it presses the machine's. */
+/** The one loud button of an auth form. */
 export function AuthSubmit({
   label,
   busyLabel,
   busy,
   disabled,
-  icon,
 }: {
   label: string;
   busyLabel?: string;
   busy?: boolean;
   disabled?: boolean;
-  icon?: ReactNode;
 }) {
-  const [hover, setHover] = useState(false);
-  const off = Boolean(disabled || busy);
-  useStagePress(Boolean(busy) || (hover && !off));
-
   return (
     <button
       type="submit"
-      disabled={off}
+      disabled={Boolean(disabled || busy)}
       aria-busy={busy || undefined}
-      onPointerEnter={() => setHover(true)}
-      onPointerLeave={() => setHover(false)}
-      onFocus={() => setHover(true)}
-      onBlur={() => setHover(false)}
       className="fb-run"
     >
       {busy ? <span aria-hidden className="fb-run-fill" style={{ width: "100%" }} /> : null}
-      <span className="fb-run-icon">
-        {busy ? <Loader2 size={19} className="animate-spin" aria-hidden /> : icon}
-      </span>
+      {busy ? (
+        <span className="fb-run-icon">
+          <Loader2 className="animate-spin" aria-hidden />
+        </span>
+      ) : null}
       <span className="fb-run-label">{busy ? (busyLabel ?? label) : label}</span>
     </button>
   );
@@ -56,7 +47,7 @@ export function AuthField({
 }) {
   return (
     <div>
-      <label htmlFor={id} className="mb-2 flex items-baseline justify-between text-[14px] font-medium">
+      <label htmlFor={id} className="mb-1.5 flex items-baseline justify-between text-[14px] font-medium">
         {label}
         {hint ? <span className="text-[13px] font-normal text-faint">{hint}</span> : null}
       </label>
@@ -86,7 +77,7 @@ export function PasswordInput({
   minLength?: number;
 }) {
   return (
-    <div className="flex">
+    <div className="relative">
       <input
         id={id}
         type={shown ? "text" : "password"}
@@ -96,14 +87,14 @@ export function PasswordInput({
         placeholder={placeholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="fb-input !h-[52px] min-w-0 flex-1 !text-[16px]"
+        className="fb-input !h-11 !pr-[68px] !text-[16px]"
       />
       <button
         type="button"
         onClick={onToggle}
         aria-label={shown ? "Hide password" : "Show password"}
         aria-pressed={shown}
-        className="-ml-px w-[72px] shrink-0 border border-line-strong bg-raised text-[13px] font-medium transition-colors hover:bg-hover hover:text-ink"
+        className="absolute right-0.5 top-0.5 h-10 w-[58px] rounded-md text-[13.5px] font-medium text-muted transition-colors hover:text-ink"
       >
         {shown ? "Hide" : "Show"}
       </button>

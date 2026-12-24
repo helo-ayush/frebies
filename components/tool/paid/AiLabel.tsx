@@ -10,9 +10,9 @@ export function AiLabel({ className = "" }: { className?: string }) {
     <span
       title={`${AI_SPEECH_LABEL}. The file says so in its details too.`}
       data-slot="ai-label"
-      className={`inline-flex h-6 shrink-0 items-center gap-1.5 border border-line-strong px-2 text-[12px] font-medium text-muted ${className}`}
+      className={`inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-hover px-2.5 text-[12px] font-medium text-muted ${className}`}
     >
-      <Sparkles size={11} className="shrink-0 opacity-80" aria-hidden />
+      <Sparkles size={11} className="shrink-0" aria-hidden />
       <span>AI-generated</span>
     </span>
   );

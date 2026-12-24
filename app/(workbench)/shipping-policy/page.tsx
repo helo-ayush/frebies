@@ -113,7 +113,6 @@ const sections: LegalSection[] = [
 export default function ShippingPolicyPage() {
   return (
     <LegalPage
-      label="Legal"
       title="Shipping and Delivery"
       path="/shipping-policy"
       intro={<p>frebies sells digital credits, so nothing is shipped. Credits usually reach your account within minutes of payment.</p>}

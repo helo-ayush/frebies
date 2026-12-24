@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, FileText, ImageDown, Loader2, Pencil, X } from "lucide-react";
+import { Check, Download, FileText, ImageDown, Pencil, X } from "lucide-react";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import { RailSlider } from "@/components/tool/studio/RailSlider";
-import { RailCards, RailEnds } from "@/components/tool/studio/RailControls";
+import { RailCards, RailEnds, RailLabel } from "@/components/tool/studio/RailControls";
+import { RailSection } from "@/components/tool/studio/RailSection";
 import {
   ActionRow,
   DownloadAction,
-  Field,
   FileRow,
   Note,
   PrimaryAction,
@@ -26,9 +26,8 @@ import {
 import { DropOver } from "@/components/tool/viewer/DropOver";
 import { ImageLightbox } from "@/components/tool/viewer/Lightbox";
 import { PdfLightbox, PdfReader } from "@/components/tool/viewer/PdfReader";
-import { DropChip } from "@/components/tool/kit/Dropzone";
 import { downloadBlob } from "@/lib/image/encode";
-import { TextRow, ToggleRow } from "../DocumentKit";
+import { StageProblem, StageWait, TextRow, ToggleRow } from "../DocumentKit";
 import { PdfDropzone } from "../PdfDropzone";
 import { PdfPageGrid, usePdfDocument, type PageSize } from "../PdfPages";
 import { everyFew, fileStem, formatBytes, pagesOf, parseRanges, rangeLabel } from "../model";
@@ -59,6 +58,9 @@ const VIEWS = [
   { value: "pages", label: "Pages" },
   { value: "read", label: "Read" },
 ] as const;
+
+/** A stage-bar button without an outline. */
+const QUIET = "!border-transparent !bg-transparent !px-2.5 text-muted hover:!bg-hover hover:text-ink max-sm:!h-9";
 
 const SIZES: { value: PageSize; label: string; title: string }[] = [
   { value: "s", label: "S", title: "Small pages" },
@@ -156,7 +158,7 @@ export function PdfToJpgStudio() {
   function setPages(pages: number[]) {
     selectedRef.current = new Set(pages);
     setSelected(new Set(pages));
-    setRanges(pages.length > 0 ? rangeLabel(pages).replace(/–/g, "-") : "");
+    setRanges(pages.length > 0 ? rangeLabel(pages, true).replace(/–/g, "-") : "");
     touch();
   }
 
@@ -254,26 +256,19 @@ export function PdfToJpgStudio() {
   const count = selectedPages.length;
 
   return (
-    <StudioFrame id="pdf-to-jpg" label="PDF to image studio">
+    <StudioFrame id="pdf-to-jpg" className="max-lg:bg-panel" label="PDF to image studio">
       <StudioStage flush>
         {!activeItem ? (
           <PdfDropzone
             title="Drop a PDF to turn into images"
-            description="Every page becomes a JPG, PNG or WebP. Pick the pages, choose a resolution and download."
+            description="Every page becomes a JPG, PNG or WebP image."
             buttonLabel="Choose a PDF"
-            limits="PDF · no file size limit"
+            limits="No file size limit"
             onChoose={() => openPicker()}
             dragging={dragging}
             onDragOver={onDragOver}
             onDragLeave={onDragLeave}
             onDrop={onDrop}
-            chips={
-              <>
-                <DropChip>JPG · PNG · WebP</DropChip>
-                <DropChip>Up to 300 DPI</DropChip>
-                <DropChip>ZIP download</DropChip>
-              </>
-            }
           />
         ) : (
           <div
@@ -292,16 +287,33 @@ export function PdfToJpgStudio() {
               onRemove={reset}
             />
 
-            {images ? null : (
+            {images ? (
+              <StageBar>
+                <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-success-soft text-success">
+                  <Check size={14} strokeWidth={2.4} aria-hidden />
+                </span>
+                <span className="text-[13.5px] font-medium">
+                  {images.length === 1 ? "1 image ready" : `${images.length} images ready`}
+                </span>
+              </StageBar>
+            ) : doc.error ? null : (
               <StageBar
                 end={
                   view === "pages" ? (
                     <>
                       {pageCount > 0 ? (
-                        <>
-                          <ToolText onClick={() => setPages(pagesOf(pageCount))}>All</ToolText>
-                          <ToolText onClick={() => setPages([])}>None</ToolText>
-                        </>
+                        <span className="flex gap-0.5">
+                          <ToolText
+                            className={QUIET}
+                            disabled={count === pageCount}
+                            onClick={() => setPages(pagesOf(pageCount))}
+                          >
+                            Pick all
+                          </ToolText>
+                          <ToolText className={QUIET} disabled={count === 0} onClick={() => setPages([])}>
+                            Clear
+                          </ToolText>
+                        </span>
                       ) : null}
                       <span className="max-sm:hidden">
                         <ToolTabs label="Page size" options={SIZES} value={size} onChange={setSize} />
@@ -311,23 +323,25 @@ export function PdfToJpgStudio() {
                 }
               >
                 <ToolTabs label="Stage view" options={VIEWS} value={view} onChange={setView} />
-                <span className="fb-num pl-1 text-[13.5px] text-muted">
-                  {count} of {pageCount} pages
-                </span>
+                {pageCount > 0 ? (
+                  <span className="fb-num pl-1 text-[13px] text-muted">
+                    {count} of {pageCount} picked
+                  </span>
+                ) : null}
               </StageBar>
             )}
 
             {images ? (
               <div className="studio-main min-h-[280px] flex-1 overflow-y-auto lg:min-h-0">
-                <ul className="grid grid-cols-2 gap-3 p-3 sm:grid-cols-3 sm:gap-4 sm:p-4 xl:grid-cols-4">
+                <ul className="grid grid-cols-2 gap-x-3 gap-y-5 p-4 sm:grid-cols-3 sm:gap-x-5 sm:p-6 xl:grid-cols-4">
                   {images.map((image, index) => (
-                    <li key={image.name} className="group flex flex-col border border-line bg-panel hover:border-ink">
+                    <li key={image.name} className="min-w-0">
                       <button
                         type="button"
                         onClick={() => setShown(index)}
                         aria-label={`Open ${image.name}`}
                         data-slot="viewer-open"
-                        className="fb-checker relative block flex-1 overflow-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                        className="relative block aspect-[4/5] w-full rounded-lg bg-active/60 transition-colors hover:bg-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
@@ -337,21 +351,22 @@ export function PdfToJpgStudio() {
                           decoding="async"
                           width={image.width}
                           height={image.height}
-                          className="block h-auto w-full"
+                          className="fb-checker absolute inset-0 m-auto h-auto max-h-[calc(100%-24px)] w-auto max-w-[calc(100%-24px)] rounded-[4px] shadow-[0_0_0_1px_rgb(0_0_0/0.1),0_2px_8px_rgb(0_0_0/0.08)] sm:max-h-[calc(100%-32px)] sm:max-w-[calc(100%-32px)]"
                         />
-                        <span className="fb-num absolute bottom-0 left-0 bg-ink px-2 py-[5px] text-[12px] font-semibold leading-none text-on-ink">
-                          {image.page}
-                        </span>
                       </button>
-                      <div className="flex items-center gap-2 border-t border-line pl-3">
-                        <span className="min-w-0 flex-1 py-2">
-                          <span className="block truncate text-[13.5px] font-semibold">{image.name}</span>
-                          <span className="fb-num block text-[12.5px] text-muted">{formatBytes(image.blob.size)}</span>
+                      <div className="mt-2 flex items-center gap-1">
+                        <span className="min-w-0 flex-1 pl-0.5">
+                          <span className="block truncate text-[13.5px] font-medium" title={image.name}>
+                            Page {image.page}
+                          </span>
+                          <span className="fb-num block truncate text-[12.5px] text-muted">
+                            {formatBytes(image.blob.size)}
+                          </span>
                         </span>
                         <ToolIcon
                           label={`Download ${image.name}`}
                           onClick={() => downloadBlob(image.blob, image.name)}
-                          className="!h-full !min-h-[52px] !w-12 !border-y-0 !border-r-0"
+                          className="max-sm:h-10 max-sm:w-10"
                         >
                           <Download size={16} aria-hidden />
                         </ToolIcon>
@@ -360,6 +375,8 @@ export function PdfToJpgStudio() {
                   ))}
                 </ul>
               </div>
+            ) : doc.error ? (
+              <StageProblem>{doc.error}</StageProblem>
             ) : view === "read" && doc.pdf ? (
               <PdfReader
                 pdf={doc.pdf}
@@ -369,7 +386,7 @@ export function PdfToJpgStudio() {
                 className="max-lg:min-h-[60svh]"
               />
             ) : (
-              <div className="studio-main min-h-[280px] flex-1 overflow-y-auto p-4 lg:min-h-0">
+              <div className="studio-main flex min-h-[280px] flex-1 flex-col overflow-y-auto p-4 sm:p-6 lg:min-h-0">
                 {doc.pdf ? (
                   <PdfPageGrid
                     pdf={doc.pdf}
@@ -381,12 +398,7 @@ export function PdfToJpgStudio() {
                     onOpen={setReadPage}
                   />
                 ) : doc.loading ? (
-                  <div className="grid h-full min-h-[220px] place-items-center text-[14.5px] text-muted">
-                    <span className="flex items-center gap-2.5">
-                      <Loader2 size={17} className="animate-spin" aria-hidden />
-                      Reading pages…
-                    </span>
-                  </div>
+                  <StageWait>Reading pages…</StageWait>
                 ) : null}
               </div>
             )}
@@ -407,7 +419,7 @@ export function PdfToJpgStudio() {
 
         {/* Drives the finished / problem sounds */}
         <span aria-hidden className="hidden" data-success={images ? `images-${images.length}` : undefined} data-error={error ?? undefined} />
-        {error ? <Note tone="error" className="m-3 shrink-0">{error}</Note> : null}
+        {error && !doc.error ? <Note tone="error" className="m-3 shrink-0">{error}</Note> : null}
         {!error && images && failed.length > 0 ? (
           <Note tone="warn" className="m-3 shrink-0">
             {failed.length === 1 ? `Page ${failed[0].page} was left out. ` : `${failed.length} pages were left out (${failed
@@ -474,7 +486,7 @@ export function PdfToJpgStudio() {
               />
               <ActionRow>
                 <SecondaryAction onClick={touch} icon={<Pencil size={13} aria-hidden />}>
-                  Adjust
+                  Change settings
                 </SecondaryAction>
               </ActionRow>
             </>
@@ -500,7 +512,7 @@ export function PdfToJpgStudio() {
               progress={progress}
               disabled={!doc.pdf || count === 0}
               onClick={() => void handleConvert()}
-              hint={activeItem ? "Free · runs in your browser · no watermark" : "Add a PDF to get started"}
+              hint={activeItem ? undefined : "Add a PDF to get started"}
             />
             {busy ? (
               <ActionRow>
@@ -513,99 +525,93 @@ export function PdfToJpgStudio() {
           )
         }
       >
-        <div className="space-y-7">
-          <Field label="Image format" hint={FORMATS.find((entry) => entry.value === format)?.title}>
-            <Segmented
-              label="Image format"
-              options={FORMATS}
-              value={format}
-              onChange={chooseFormat}
-            />
-          </Field>
-
-          <Field label="Resolution" hint={pixels ? `${pixels.width} × ${pixels.height} px` : undefined}>
-            <RailCards
-              label="Resolution"
-              columns={3}
-              value={dpi}
-              options={RESOLUTIONS.map((option) => ({
-                value: option.value as string,
-                label: option.label,
-                note: option.detail,
-              }))}
-              onChange={(value) => {
-                setDpi(value);
-                touch();
-              }}
-            />
-          </Field>
-
-          <Field label="Quality" hint={lossy ? `${quality}%` : "Lossless"}>
-            <RailSlider
-              label="Image quality"
-              value={lossy ? quality : 100}
-              min={40}
-              max={100}
-              disabled={!lossy}
-              onValueChange={(next) => {
-                setQuality(next);
-                touch();
-              }}
-              className=""
-            />
-            <RailEnds left="Smaller file" right="More detail" />
-          </Field>
-
-          <Field label="Pages" hint={pageCount ? `${count} of ${pageCount}` : undefined}>
-            <TextRow
-              label="Page ranges"
-              value={ranges}
-              onChange={(value) => {
-                setRanges(value);
-                setSelected(new Set(parseRanges(value, pageCount)));
-                touch();
-              }}
-              placeholder="1-3, 5, 8-10"
-              hint="Or click the thumbnails."
-            />
-          </Field>
-
-          <Field label="Page background">
-            <Segmented
-              label="Page background"
-              options={BACKGROUNDS.filter((option) => option.value !== "transparent" || format !== "JPG")}
-              value={background}
-              onChange={(value) => {
-                setBackground(value);
-                touch();
-              }}
-            />
-          </Field>
-
-          <Field label="Output">
-            <div className="space-y-4">
-              <TextRow
-                label="File name"
-                value={filename}
-                onChange={(value) => {
-                  setFilename(value);
+        <RailSection title="Image format" aside={FORMATS.find((entry) => entry.value === format)?.title}>
+          <Segmented label="Image format" options={FORMATS} value={format} onChange={chooseFormat} />
+          {lossy ? (
+            <div className="mt-5">
+              <RailLabel value={`${quality}%`}>Quality</RailLabel>
+              <RailSlider
+                label="Image quality"
+                value={quality}
+                min={40}
+                max={100}
+                onValueChange={(next) => {
+                  setQuality(next);
                   touch();
                 }}
-                placeholder={fileStem(activeItem?.name ?? "pages")}
-                hint={`Each image is numbered: ${baseName}-1.${format.toLowerCase()}`}
+                className=""
               />
-              <ToggleRow
-                label="Trim empty margins"
-                description="Crop the blank border around each page."
-                checked={trimMargins}
-                onChange={(checked) => {
-                  setTrimMargins(checked);
+              <RailEnds left="Smaller file" right="More detail" />
+            </div>
+          ) : null}
+        </RailSection>
+
+        <RailSection title="Resolution" aside={pixels ? `${pixels.width} × ${pixels.height} px` : undefined}>
+          <RailCards
+            label="Resolution"
+            columns={3}
+            value={dpi}
+            options={RESOLUTIONS.map((option) => ({
+              value: option.value as string,
+              label: option.label,
+              note: option.detail,
+            }))}
+            onChange={(value) => {
+              setDpi(value);
+              touch();
+            }}
+          />
+        </RailSection>
+
+        <RailSection title="Pages" aside={pageCount ? `${count} of ${pageCount}` : undefined}>
+          <TextRow
+            label="Page ranges"
+            value={ranges}
+            onChange={(value) => {
+              setRanges(value);
+              setSelected(new Set(parseRanges(value, pageCount)));
+              touch();
+            }}
+            placeholder="1-3, 5, 8-10"
+            hint="Or click pages. Shift-click picks a run."
+          />
+        </RailSection>
+
+        <RailSection title="More options" defaultOpen={false}>
+          <div className="space-y-5">
+            <TextRow
+              label="File name"
+              value={filename}
+              onChange={(value) => {
+                setFilename(value);
+                touch();
+              }}
+              placeholder={fileStem(activeItem?.name ?? "pages")}
+              hint={`Each image is numbered: ${baseName}-${"1".padStart(String(pageCount || 1).length, "0")}.${format.toLowerCase()}`}
+            />
+            <div>
+              <RailLabel>Page background</RailLabel>
+              <Segmented
+                label="Page background"
+                options={BACKGROUNDS.filter((option) => option.value !== "transparent" || format !== "JPG")}
+                value={background}
+                onChange={(value) => {
+                  setBackground(value);
                   touch();
                 }}
               />
             </div>
-          </Field>
-        </div>
+            <ToggleRow
+              label="Trim empty margins"
+              description="Cuts off the blank border around each page."
+              checked={trimMargins}
+              onChange={(checked) => {
+                setTrimMargins(checked);
+                touch();
+              }}
+            />
+          </div>
+        </RailSection>
       </StudioRail>
     </StudioFrame>
   );

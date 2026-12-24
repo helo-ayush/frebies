@@ -11,7 +11,6 @@ import {
   RotateCcw,
   Trash2,
 } from "lucide-react";
-import { Progress } from "@/components/arc/progress/progress";
 import { useAuthSession } from "@/components/auth/AuthContext";
 import { AudioPlayer } from "@/components/tool/audio/AudioPlayer";
 import { formatBytes, formatTime } from "@/components/tool/audio/format";
@@ -23,7 +22,6 @@ import {
   PrimaryAction,
   STUDIO_GRID,
   STUDIO_HEIGHT,
-  StageBar,
   SecondaryAction,
   StageFoot,
   StudioFrame,
@@ -39,6 +37,7 @@ import {
   HistoryRow,
   HistorySection,
   HistorySkeleton,
+  JobBar,
 } from "@/components/tool/kit/History";
 import { CreditGate } from "@/components/tool/paid/CreditGate";
 import { AiLabel } from "@/components/tool/paid/AiLabel";
@@ -167,34 +166,10 @@ function friendlyJobError(raw: string | null | undefined): string {
   return raw;
 }
 
-/** State tag for a history row. Finished clips need none: the player says it. */
-function jobStatusTag(job: TtsJobSnapshot): { label: string; className: string } | null {
-  switch (job.status) {
-    case "waiting_for_server":
-      return { label: "Getting ready", className: "border-ink text-ink" };
-    case "queued":
-      return {
-        label: job.queuePosition ? `Queued #${job.queuePosition}` : "Queued",
-        className: "border-line-strong text-muted",
-      };
-    case "synthesizing":
-      return {
-        label: job.chunksTotal > 1 ? `Creating ${job.chunksDone}/${job.chunksTotal}` : "Creating",
-        className: "border-accent text-accent-deep",
-      };
-    case "processing_audio":
-      return {
-        label: `Saving ${job.format.toUpperCase()}`,
-        className: "border-accent text-accent-deep",
-      };
-    case "completed":
-      return null;
-    case "failed":
-      return { label: "Failed", className: "border-danger text-danger" };
-  }
-}
-
 const DRAFT_SCRIPT_STORAGE_KEY = "frebies.tts.draftScript.v1";
+
+/** The script keeps a readable line length on wide screens, and everything under it lines up with it. */
+const WRITING_PAD = "px-[max(clamp(16px,3.2vw,44px),calc((100%-860px)/2))]";
 
 /** Both left-hand blocks (script, history) share the column beside the sticky rail. */
 const LEFT_COLUMN = "lg:col-start-1 lg:self-stretch";
@@ -744,7 +719,7 @@ export function TextToSpeechStudio() {
         {/* ============================================================ */}
         {/* 1 · Script                                                    */}
         {/* ============================================================ */}
-        <StudioStage flush className={`lg:row-start-1 ${LEFT_COLUMN} ${STUDIO_HEIGHT}`}>
+        <StudioStage flush className={`!bg-panel lg:row-start-1 ${LEFT_COLUMN} ${STUDIO_HEIGHT}`}>
           {/* Scroll target: the newest clip and any error show up right here. */}
           <div ref={resultsRef} aria-hidden className="h-0 scroll-mt-24" />
 
@@ -783,46 +758,7 @@ export function TextToSpeechStudio() {
             />
           )}
 
-          <StageBar
-            end={
-              !hasText ? (
-                <ToolText
-                  onClick={() => {
-                    setText(SAMPLE_SCRIPT);
-                    setSubmitError(null);
-                  }}
-                >
-                  Try a sample
-                </ToolText>
-              ) : (
-                <ToolText
-                  onClick={() => {
-                    setText("");
-                    setSubmitError(null);
-                  }}
-                >
-                  Clear
-                </ToolText>
-              )
-            }
-          >
-            <span className="fb-num flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-[13.5px] text-muted">
-              <span className={overLimit ? "font-semibold text-danger" : "font-semibold text-ink"}>
-                {charCount.toLocaleString()} / {TTS_MAX_CHARS.toLocaleString()}
-              </span>
-              {wordCount > 0 ? (
-                <span>
-                  {wordCount.toLocaleString()} {wordCount === 1 ? "word" : "words"}, about {formatTime(estSeconds)} of
-                  audio
-                </span>
-              ) : (
-                <span className="max-sm:hidden">characters</span>
-              )}
-            </span>
-          </StageBar>
-
-          <div className={`relative flex min-h-[260px] flex-1 flex-col lg:min-h-0 ${overLimit ? "bg-danger-soft" : "bg-panel"}`}>
-            <span aria-hidden className="absolute inset-y-0 left-0 w-[5px] bg-accent" />
+          <div className="flex min-h-[280px] flex-1 flex-col lg:min-h-0">
             <textarea
               id="tts-script-input"
               ref={textareaRef}
@@ -833,20 +769,44 @@ export function TextToSpeechStudio() {
               rows={8}
               aria-label="Script to turn into speech"
               aria-invalid={overLimit || undefined}
-              className="studio-main block w-full flex-1 resize-none bg-transparent px-6 py-6 text-[clamp(17px,1.35vw,21px)] leading-[1.6] outline-none placeholder:text-[#85848a] focus-visible:outline-none sm:px-9 sm:py-8"
+              className={`studio-main block w-full flex-1 resize-none bg-transparent pb-4 pt-6 text-[17px] leading-[1.7] outline-none placeholder:text-faint focus-visible:!outline-none sm:pt-10 lg:text-[18px] ${WRITING_PAD}`}
             />
-            <span className="pointer-events-none absolute bottom-3 right-4 hidden text-[12.5px] text-faint lg:block">
-              Ctrl + Enter to generate
-            </span>
+            <div className={`flex min-h-[52px] shrink-0 items-center justify-between gap-3 pb-2 ${WRITING_PAD}`}>
+              <span className="fb-num flex min-w-0 flex-wrap items-baseline gap-x-2.5 text-[13px] text-muted">
+                <span className={overLimit ? "font-semibold text-danger" : "font-medium text-ink"}>
+                  {charCount.toLocaleString()} / {TTS_MAX_CHARS.toLocaleString()}
+                </span>
+                {wordCount > 0 ? (
+                  <span>
+                    {wordCount.toLocaleString()} {wordCount === 1 ? "word" : "words"}, about {formatTime(estSeconds)} of
+                    audio
+                  </span>
+                ) : (
+                  <span>characters</span>
+                )}
+              </span>
+              <span className="flex shrink-0 items-center gap-3">
+                {hasText ? <span className="hidden text-[13px] text-faint xl:block">Ctrl + Enter to generate</span> : null}
+                <ToolText
+                  className="max-lg:!h-10"
+                  onClick={() => {
+                    setText(hasText ? "" : SAMPLE_SCRIPT);
+                    setSubmitError(null);
+                  }}
+                >
+                  {hasText ? "Clear" : "Try a sample"}
+                </ToolText>
+              </span>
+            </div>
           </div>
 
           {overLimit && (
-            <Note tone="error" className="shrink-0 border-x-0">
+            <Note tone="error" className="m-3 mt-1 shrink-0">
               Keep your script under {TTS_MAX_CHARS.toLocaleString()} characters.
             </Note>
           )}
 
-          <StageFoot className="px-4 py-3 sm:px-5">
+          <StageFoot className={`py-3 ${WRITING_PAD}`}>
             <CueBar onInsertTag={insertExpressionTag} />
           </StageFoot>
 
@@ -854,19 +814,19 @@ export function TextToSpeechStudio() {
           <button
             type="button"
             onClick={() => openSettings("voice")}
-            className="flex min-h-[64px] shrink-0 items-center gap-3 border-t border-line bg-panel px-4 py-3 text-left transition-colors hover:bg-hover hover:text-ink lg:hidden"
+            className="flex min-h-[60px] shrink-0 items-center gap-3 border-t border-line bg-panel px-4 py-2.5 text-left transition-colors hover:bg-hover lg:hidden"
           >
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[15px] font-semibold">
+              <span className="block truncate text-[14px] font-semibold">
                 {voiceLabel}
                 {customVoice ? " (cloned)" : ""}
               </span>
-              <span className="block truncate text-[13px] opacity-65">
+              <span className="block truncate text-[13px] text-muted">
                 {langLabel} · {styleLabel} · {settings.speed.toFixed(2)}× · {settings.format.toUpperCase()}
               </span>
             </span>
-            <span className="shrink-0 text-[12.5px] font-medium">Change</span>
-            <ChevronRight size={16} className="shrink-0" aria-hidden />
+            <span className="shrink-0 text-[13px] font-medium text-muted">Change</span>
+            <ChevronRight size={16} className="-ml-2 shrink-0 text-muted" aria-hidden />
           </button>
         </StudioStage>
 
@@ -1042,7 +1002,7 @@ export function TextToSpeechStudio() {
                     <button
                       type="button"
                       onClick={() => setGateOpen(true)}
-                      className="font-semibold text-ink underline decoration-line-strong underline-offset-4 transition-colors hover:text-accent-deep"
+                      className="font-semibold text-ink underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-ink"
                     >
                       Sign in or create a free account
                     </button>
@@ -1056,7 +1016,6 @@ export function TextToSpeechStudio() {
             ) : (
               <HistoryList>
                 {visibleJobs.map((job) => {
-                  const tag = jobStatusTag(job);
                   const isActive = ACTIVE_STATUSES.has(job.status);
                   const canDelete = job.status !== "synthesizing" && job.status !== "processing_audio";
                   const liveJobElapsed = isActive ? job.elapsedMs + driftMs : job.elapsedMs;
@@ -1075,14 +1034,12 @@ export function TextToSpeechStudio() {
                       title={job.textPreview}
                       badge={
                         <>
-                          {tag ? (
-                            <span
-                              className={`fb-num inline-flex h-6 items-center border px-2 text-[12px] font-medium ${tag.className}`}
-                            >
-                              {tag.label}
+                          {job.status === "failed" ? (
+                            <span className="inline-flex h-6 items-center rounded-full bg-danger-soft px-2.5 text-[12px] font-medium text-danger">
+                              Failed
                             </span>
                           ) : null}
-                          {!isActive && job.expiresAt ? (
+                          {job.status === "completed" && job.expiresAt ? (
                             <GenerationExpiryBadge expiresAt={job.expiresAt} nowMs={nowMs} />
                           ) : null}
                           {job.status === "completed" ? <AiLabel /> : null}
@@ -1093,9 +1050,9 @@ export function TextToSpeechStudio() {
                       progressLabel={friendlyJobStage(job)}
                       actions={
                         <>
-                          {job.status === "completed" && job.downloadUrl ? (
+                          {/* The clip on the stage already has the big download key in view. */}
+                          {job.status === "completed" && job.downloadUrl && job.id !== finishedJob?.id ? (
                             <HistoryButton
-                              loud
                               href={job.downloadUrl}
                               filename={job.fileName}
                               icon={<Download size={14} aria-hidden />}
@@ -1117,7 +1074,7 @@ export function TextToSpeechStudio() {
                       }
                     >
                       {job.status === "completed" && job.audioUrl ? (
-                        <div className="px-4 pb-4 sm:px-6">
+                        <div className="px-4 pb-4">
                           <AudioPlayer
                             src={job.audioUrl}
                             duration={Math.max(1, job.durationSeconds ?? 1)}
@@ -1129,7 +1086,7 @@ export function TextToSpeechStudio() {
                         </div>
                       ) : null}
                       {job.status === "failed" ? (
-                        <div className="px-4 pb-4 sm:px-6">
+                        <div className="px-4 pb-4">
                           <FailedNote
                             message={friendlyJobError(job.error)}
                             retrying={retryingId === job.id}
@@ -1174,7 +1131,7 @@ export function TextToSpeechStudio() {
 /* Presentational pieces                                               */
 /* ------------------------------------------------------------------ */
 
-/** Play / pause for the newest clip, without opening the full player. */
+/** Why a voiceover failed, with the key that tries it again. */
 function FailedNote({
   message,
   retrying,
@@ -1252,10 +1209,10 @@ function LatestJob({
           formatLabel={job.voiceName}
           compact
           tone="light"
-          className="!border-x-0 !border-t-0"
+          className="!rounded-none !border-x-0 !border-t-0"
         />
         {/* Speech the AI made says so, here and in the file's details. */}
-        <p className="flex items-center gap-2 border-b border-line bg-panel px-4 py-1.5 text-[12.5px] text-muted sm:px-5">
+        <p className="flex items-center gap-2 border-b border-line bg-panel px-4 py-2 text-[12.5px] text-muted sm:px-5">
           <AiLabel />
           {/* The player shows the voice on wider screens. */}
           <span className="min-w-0 truncate md:hidden">{job.voiceName}</span>
@@ -1266,11 +1223,15 @@ function LatestJob({
 
   return (
     <div className="shrink-0 border-b border-line bg-panel px-4 py-4 sm:px-5">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <p className="min-w-0 truncate text-[15px] font-semibold">{job.textPreview}</p>
+      <div className="mb-1 flex items-center justify-between gap-3">
+        <p className="min-w-0 truncate text-[14px] font-medium">{job.textPreview}</p>
         <span className="fb-num shrink-0 text-[13px] text-faint">{formatElapsedClock(elapsedMs)}</span>
       </div>
-      <Progress value={job.progress} max={100} label={friendlyJobStage(job)} showValue />
+      <div className="mb-2 flex items-center justify-between gap-3 text-[13px] text-muted">
+        <span className="min-w-0 truncate">{friendlyJobStage(job)}</span>
+        <span className="fb-num shrink-0">{Math.round(job.progress)}%</span>
+      </div>
+      <JobBar value={job.progress} label={friendlyJobStage(job)} />
     </div>
   );
 }

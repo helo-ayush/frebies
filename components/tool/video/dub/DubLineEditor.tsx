@@ -126,19 +126,19 @@ export function DubLineEditor({
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-ink/60 p-3 sm:p-4"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="line-editor-title"
     >
-      <div className="relative flex max-h-[92dvh] w-full max-w-[880px] flex-col overflow-hidden bg-panel shadow-pop">
-        <div className="flex items-stretch justify-between bg-ink text-on-ink">
-          <div className="min-w-0 px-5 py-4 sm:px-6">
-            <h3 id="line-editor-title" className="fb-wide text-[clamp(18px,2.2vw,24px)]">
+      <div className="relative flex max-h-[92dvh] w-full max-w-[880px] flex-col overflow-hidden rounded-2xl bg-panel text-ink shadow-pop">
+        <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
+          <div className="min-w-0">
+            <h3 id="line-editor-title" className="text-[17px] font-semibold tracking-[-0.01em]">
               Edit the {language} lines
             </h3>
-            <p className="fb-num mt-2 truncate text-[13.5px] text-white/60">
-              {job.sourceVideoName} · {lines.length} lines · only the lines you change are voiced again
+            <p className="fb-num mt-1 truncate text-[13px] text-muted">
+              {job.sourceVideoName} · {lines.length} lines
             </p>
           </div>
           <button
@@ -147,23 +147,23 @@ export function DubLineEditor({
             disabled={sending}
             aria-label="Close line editor"
             data-slot="dialog-close"
-            className="grid w-[60px] shrink-0 place-items-center border-l border-white/15 transition-colors hover:bg-raised hover:text-ink"
+            className="-mr-2 grid h-10 w-10 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink"
           >
             <X size={19} aria-hidden />
           </button>
         </div>
 
         <div className="studio-main overflow-y-auto">
-          <p className="border-b border-line px-5 py-3 text-[13.5px] text-muted sm:px-6">
-            Words in [brackets] set how a line is said. A much longer line is spoken a little faster to fit its place.
+          <p className="px-5 pb-1 pt-4 text-[13px] leading-normal text-muted sm:px-6">
+            Only the lines you change are voiced again. Words in [brackets] set how a line is said. A much longer line is spoken a little faster to fit its place.
           </p>
-          <ol aria-label="Lines" className="divide-y divide-line">
+          <ol aria-label="Lines" className="pb-3">
             {lines.map((seg) => {
               const value = drafts[seg.id] ?? seg.translatedText;
               const isChanged = changed.some((c) => c.id === seg.id);
               return (
-                <li key={seg.id} className={`grid gap-2 px-5 py-3 sm:grid-cols-[88px_1fr] sm:px-6 ${isChanged ? "bg-accent-soft/40" : ""}`}>
-                  <div className="fb-num flex items-start gap-1 pt-1 text-[12.5px] text-muted sm:flex-col">
+                <li key={seg.id} className={`grid gap-x-3 gap-y-1 px-5 py-3 sm:grid-cols-[88px_1fr] sm:px-6 ${isChanged ? "bg-hover" : ""}`}>
+                  <div className="fb-num flex items-start gap-2 text-[13px] text-muted sm:flex-col sm:gap-0.5">
                     <span>{formatTime(seg.alignedStartSec, false)}</span>
                     {seg.speakerLabel ? <span className="truncate">{seg.speakerLabel}</span> : null}
                   </div>
@@ -179,8 +179,8 @@ export function DubLineEditor({
                         maxLength={600}
                         disabled={sending}
                         aria-label={`${language} line at ${formatTime(seg.alignedStartSec, false)}`}
-                        className={`w-full resize-y border bg-raised px-3 py-2 text-[14.5px] leading-snug outline-none transition-colors focus:border-ink ${
-                          isChanged ? "border-accent" : "border-line-strong"
+                        className={`w-full resize-y rounded-md border bg-raised px-3 py-2 text-[14px] leading-normal outline-none transition-colors focus:border-ink focus-visible:!outline-none max-sm:text-[16px] ${
+                          isChanged ? "border-ink" : "border-line-strong"
                         }`}
                       />
                       {drafts[seg.id] !== undefined && drafts[seg.id] !== seg.translatedText ? (
@@ -218,11 +218,11 @@ export function DubLineEditor({
             ) : voiceCredits.notice ? (
               <CreditShortNotice cost={voiceCost} />
             ) : (
-              <p className="text-[13.5px] text-muted">
+              <p className="text-[13px] text-muted">
                 {changed.length === 0
                   ? "Change the words of any line, then voice it."
                   : `${changed.length} line${changed.length > 1 ? "s" : ""} changed. The rest of the dub stays as it is.`}
-                <span className="mt-0.5 block text-[12.5px] text-faint">
+                <span className="mt-0.5 block text-faint">
                   {!CREDITS_LIVE ? (
                     "Voicing changes is free for now."
                   ) : voiceCost === 0 ? (

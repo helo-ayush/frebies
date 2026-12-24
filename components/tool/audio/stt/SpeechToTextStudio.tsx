@@ -5,13 +5,10 @@ import {
   AudioLines,
   Check,
   Clipboard,
-  Download,
-  FileText,
   Loader2,
   Lock,
   Mic,
   RotateCcw,
-  X,
 } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthContext";
 import { CreditGate } from "@/components/tool/paid/CreditGate";
@@ -34,21 +31,21 @@ import { asFileList } from "@/lib/held-file";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import {
   ActionRow,
+  DownloadAction,
   FileRow,
   Note,
   PrimaryAction,
   ResultButton,
   ResultCard,
   SecondaryAction,
-  StartOverAction,
   StudioFrame,
   StudioStage,
 } from "@/components/tool/kit";
-import { DropChip, Dropzone } from "@/components/tool/kit/Dropzone";
+import { Dropzone } from "@/components/tool/kit/Dropzone";
 import { DropOver } from "@/components/tool/viewer/DropOver";
 import { AudioPlayer } from "@/components/tool/audio/AudioPlayer";
 import { useAudioFile } from "@/components/tool/audio/useAudioFile";
-import { fileFormatLabel, formatBytes } from "@/components/tool/audio/format";
+import { formatBytes } from "@/components/tool/audio/format";
 import { SttControls } from "./SttControls";
 import { apiFetch, newIdempotencyKey } from "@/lib/worker/client";
 import { creditShortfall, errorText, isAbort, isAuthRequired, readWorkerJson, type CreditShortfall } from "@/lib/worker/errors";
@@ -277,9 +274,14 @@ export function SpeechToTextStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
 
   return (
     <>
-      <StudioFrame id="speech-to-text" label="Speech to text studio">
+      <StudioFrame
+        id="speech-to-text"
+        label="Speech to text studio"
+        className="max-lg:bg-panel"
+      >
         <StudioStage flush>
           <span aria-hidden className="hidden" data-error={error} />
+          {error ? <Note tone="error" className="m-3 shrink-0">{error}</Note> : null}
 
           {!item ? (
             <Dropzone
@@ -293,13 +295,6 @@ export function SpeechToTextStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
               onDragOver={onDragOver}
               onDragLeave={onDragLeave}
               onDrop={onDrop}
-              chips={
-                <>
-                  <DropChip>TXT · SRT · VTT</DropChip>
-                  <DropChip>Speaker labels</DropChip>
-                  <DropChip>Timestamps</DropChip>
-                </>
-              }
             />
           ) : (
             <div
@@ -323,60 +318,43 @@ export function SpeechToTextStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
                 duration={item.duration}
                 peaks={item.peaks}
                 fileName={item.name}
-                formatLabel={fileFormatLabel(item.file)}
-                className="min-h-[260px] lg:max-h-[42%] lg:min-h-[230px]"
+                compact
+                flush
+                className="shrink-0 border-b border-line sm:px-1.5"
               />
 
-              <div className="fb-corners relative flex min-h-[240px] flex-1 flex-col border-t border-line bg-panel">
+              <div className="relative flex min-h-[260px] flex-1 flex-col">
                 {status.phase === "idle" && (
-                  <div className="flex flex-1 flex-col items-center justify-center px-6 py-8 text-center">
-                    <span className="grid h-12 w-12 shrink-0 place-items-center bg-ink text-on-ink">
-                      <FileText size={22} strokeWidth={1.6} aria-hidden />
-                    </span>
-                    <p className="fb-wide mt-5 text-[19px]">The transcript lands here</p>
-                    <p className="mt-3 max-w-[320px] text-[14.5px] leading-relaxed text-muted">
-                      {settings.format.toUpperCase()} · {language}
-                      {settings.speakers ? " · speaker labels" : ""}
+                  <div className="flex flex-1 items-center justify-center px-6 py-10 text-center">
+                    <p className="max-w-[300px] text-[14.5px] leading-relaxed text-faint">
+                      Your transcript will appear here. You can edit it before you save it.
                     </p>
                   </div>
                 )}
 
                 {isRunning && (
-                  <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-8 text-center">
-                    <Loader2 size={28} className="animate-spin text-accent" aria-hidden />
+                  <div role="status" className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-10 text-center">
+                    <Loader2 size={24} className="animate-spin text-muted" aria-hidden />
                     <p className="text-[14.5px] font-medium">Transcribing audio…</p>
-                    <p className="max-w-[280px] text-[13px] text-muted">
-                      Generating {settings.format.toUpperCase()} transcript
-                      {settings.speakers ? " with speaker labels" : ""}.
-                    </p>
                   </div>
                 )}
 
                 {isError && (
-                  <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 py-8 text-center">
-                    <span className="grid h-12 w-12 shrink-0 place-items-center bg-danger-soft text-danger">
-                      <X size={22} aria-hidden />
-                    </span>
-                    <div>
+                  <div className="flex flex-1 flex-col items-center justify-center gap-5 px-6 py-10 text-center">
+                    <div role="alert">
                       <p className="text-[15px] font-semibold">Transcription failed</p>
-                      <p className="mt-2 max-w-[320px] text-[13px] leading-relaxed text-muted">
-                        {status.message}
-                      </p>
+                      <p className="mt-1.5 max-w-[340px] text-[13.5px] leading-relaxed text-muted">{status.message}</p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleRun()}
-                      disabled={runCredits.blocked}
-                      className="mt-1 inline-flex h-9 items-center gap-2 border border-line-strong px-4 text-[12.5px] font-medium transition-colors hover:bg-hover hover:text-ink disabled:pointer-events-none disabled:opacity-40"
-                    >
+                    <ResultButton onClick={() => void handleRun()} disabled={runCredits.blocked}>
                       {againLabel("Try again", cost, runCredits, true)}
-                    </button>
+                    </ResultButton>
                   </div>
                 )}
 
                 {isDone && (
                   <div className="flex min-h-0 flex-1 flex-col">
                     <ResultCard
+                      className="!border-t-0 border-b"
                       title={
                         status.result.utterances.length
                           ? `${status.result.utterances.length} segment${status.result.utterances.length === 1 ? "" : "s"} transcribed`
@@ -388,33 +366,20 @@ export function SpeechToTextStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
                         <ResultButton
                           onClick={() => setEditedText(formattedText)}
                           icon={<RotateCcw size={14} aria-hidden />}
-                          loud={false}
                           label="Reset edits"
                         >
                           Reset
                         </ResultButton>
                       )}
                       {(editedText || formattedText) && (
-                        <>
-                          <ResultButton
-                            onClick={handleCopy}
-                            disabled={!editedText}
-                            icon={copied ? <Check size={15} aria-hidden /> : <Clipboard size={15} aria-hidden />}
-                            loud={false}
-                            label={copied ? "Copied!" : "Copy transcript"}
-                          >
-                            {copied ? "Copied" : "Copy"}
-                          </ResultButton>
-                          <ResultButton
-                            onClick={handleDownload}
-                            disabled={!editedText}
-                            icon={<Download size={15} aria-hidden />}
-                            loud
-                            label={`Download .${settings.format}`}
-                          >
-                            Save
-                          </ResultButton>
-                        </>
+                        <ResultButton
+                          onClick={handleCopy}
+                          disabled={!editedText}
+                          icon={copied ? <Check size={15} aria-hidden /> : <Clipboard size={15} aria-hidden />}
+                          label={copied ? "Copied!" : "Copy transcript"}
+                        >
+                          {copied ? "Copied" : "Copy"}
+                        </ResultButton>
                       )}
                     </ResultCard>
 
@@ -426,7 +391,7 @@ export function SpeechToTextStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
                           aria-label="Transcript text"
                           spellCheck={false}
                           placeholder="Edit transcript before copying or saving…"
-                          className="min-h-0 w-full flex-1 resize-none bg-transparent p-5 text-[13.5px] leading-relaxed font-mono text-ink outline-none selection:bg-accent/20"
+                          className="fb-num min-h-[320px] w-full flex-1 resize-none bg-transparent px-5 py-5 text-[14.5px] leading-[1.7] text-ink !outline-none focus-visible:shadow-[inset_0_0_0_2px_rgb(var(--c-line-strong))] sm:px-6 lg:min-h-0"
                         />
                       </div>
                     ) : (
@@ -451,8 +416,6 @@ export function SpeechToTextStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
             className="sr-only"
             onChange={onPick}
           />
-
-          {error ? <Note tone="error" className="m-3 shrink-0">{error}</Note> : null}
         </StudioStage>
 
         <StudioRail
@@ -483,36 +446,15 @@ export function SpeechToTextStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
                 {runCredits.notice && cost !== null && !isRunning ? (
                   <CreditShortNotice cost={cost} estimate className="mt-2.5" />
                 ) : null}
-                {item && (
-                  <ActionRow>
-                    <StartOverAction onClick={handleStartOver} />
-                  </ActionRow>
-                )}
               </>
             ) : (
               <>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={handleCopy}
-                    disabled={!editedText}
-                    className="inline-flex h-11 flex-1 items-center justify-center gap-2 border border-line-strong bg-panel px-3 text-[12.5px] font-medium transition-colors hover:bg-hover hover:text-ink disabled:pointer-events-none disabled:opacity-40"
-                  >
-                    {copied ? <Check size={14} aria-hidden /> : <Clipboard size={14} aria-hidden />}
-                    {copied ? "Copied!" : "Copy"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDownload}
-                    disabled={!editedText}
-                    className="inline-flex h-11 flex-1 items-center justify-center gap-2 border border-ink bg-ink px-3 text-[12.5px] font-medium text-on-ink transition-colors hover:bg-transparent hover:text-ink disabled:pointer-events-none disabled:opacity-40"
-                  >
-                    <Download size={14} aria-hidden />
-                    Save .{settings.format}
-                  </button>
-                </div>
+                <DownloadAction
+                  label={`Download ${settings.format.toUpperCase()}`}
+                  onClick={handleDownload}
+                  disabled={!editedText}
+                />
                 <ActionRow>
-                  <StartOverAction onClick={handleStartOver} />
                   <SecondaryAction
                     onClick={() => void handleRun()}
                     disabled={runCredits.blocked}
@@ -525,9 +467,7 @@ export function SpeechToTextStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
             )
           }
         >
-          <div className="space-y-7">
-            <SttControls settings={settings} onPatch={patch} />
-          </div>
+          <SttControls settings={settings} onPatch={patch} />
         </StudioRail>
       </StudioFrame>
 

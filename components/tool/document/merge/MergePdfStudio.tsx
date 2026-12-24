@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Reorder, motion } from "motion/react";
-import { ArrowDownUp, FilePlus2, Layers3, Loader2, X } from "lucide-react";
+import { ArrowDownUp, FilePlus2, Layers3, X } from "lucide-react";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import {
   ActionRow,
@@ -19,8 +19,8 @@ import {
 } from "@/components/tool/kit";
 import { DropOver } from "@/components/tool/viewer/DropOver";
 import { PdfReader } from "@/components/tool/viewer/PdfReader";
-import { DropChip } from "@/components/tool/kit/Dropzone";
 import { PdfJobCancelled, runMerge, type PdfJobRun } from "../jobs/pdf-jobs";
+import { StageProblem, StageWait } from "../DocumentKit";
 import { PdfDropzone } from "../PdfDropzone";
 import { usePdfDocument } from "../PdfPages";
 import { everyFew, fileStem, formatBytes } from "../model";
@@ -46,6 +46,7 @@ type MergeResult = {
   blob: Blob;
 };
 
+/** A stage-bar button without its outline, next to the one that matters more. */
 const VIEWS = [
   { value: "files", label: "Files" },
   { value: "merged", label: "Merged PDF" },
@@ -215,14 +216,14 @@ export function MergePdfStudio() {
   ) : fileCount === 0 ? (
     "Add PDFs to get started"
   ) : queue.reading ? (
-    "Reading documents…"
+    "This takes a moment for large files"
   ) : (
     <span className="max-w-full truncate">Saves as {outputName}</span>
   );
 
   return (
     <>
-      <StudioFrame id="merge-pdf" label="Merge PDF studio">
+      <StudioFrame id="merge-pdf" className="max-lg:bg-panel" label="Merge PDF studio">
         <StudioStage flush>
           <span
             aria-hidden
@@ -234,21 +235,14 @@ export function MergePdfStudio() {
           {fileCount === 0 ? (
             <PdfDropzone
               title="Drop PDFs to merge"
-              description="Add two or more PDFs, drag them into order and export one document."
+              description="Put them in order, choose the pages to keep and save one document."
               buttonLabel="Choose PDFs"
-              limits="PDF · no limit on file size or number of files"
+              limits="No limit on file size or number of files"
               onChoose={() => queue.openPicker()}
               dragging={queue.dragging}
               onDragOver={queue.onDragOver}
               onDragLeave={queue.onDragLeave}
               onDrop={queue.onDrop}
-              chips={
-                <>
-                  <DropChip>Drag to reorder</DropChip>
-                  <DropChip>Pick pages per file</DropChip>
-                  <DropChip>Bookmarks and page numbers</DropChip>
-                </>
-              }
             />
           ) : (
             <div
@@ -272,11 +266,13 @@ export function MergePdfStudio() {
                         onClick={() => queue.reverse()}
                         disabled={busy || fileCount < 2}
                         icon={<ArrowDownUp size={14} aria-hidden />}
+                        title="Reverse the order"
+                        quiet
                       >
                         Reverse
                       </ToolText>
                       {fresh ? null : (
-                        <ToolText onClick={clearAll} disabled={busy}>
+                        <ToolText onClick={clearAll} disabled={busy} quiet>
                           Clear
                         </ToolText>
                       )}
@@ -285,15 +281,17 @@ export function MergePdfStudio() {
                 }
               >
                 {fresh ? <ToolTabs label="Stage view" options={VIEWS} value={view} onChange={setView} /> : null}
-                <span className="fb-num pl-1 text-[13.5px] text-muted">
-                  {plural(fileCount, "file")} · {plural(queue.totalPages, "page")} · {formatBytes(queue.totalSize)}
-                </span>
+                {showMerged ? null : (
+                  <span className="fb-num pl-1 text-[13px] text-muted">
+                    {plural(fileCount, "file")} · {plural(queue.totalPages, "page")} · {formatBytes(queue.totalSize)}
+                  </span>
+                )}
               </StageBar>
 
               {result && !fresh ? (
-                <Note tone="warn" className="shrink-0 border-x-0 border-t-0">
+                <Note tone="warn" className="m-3 shrink-0">
                   The order or settings changed after the last merge. Merge again to update the file, or{" "}
-                  <a href={result.url} download={result.name} className="font-semibold underline underline-offset-2">
+                  <a href={result.url} download={result.name} className="font-medium underline underline-offset-2">
                     download the earlier version
                   </a>
                   .
@@ -309,19 +307,10 @@ export function MergePdfStudio() {
                       firstPage={merged.firstPage}
                       title={fresh.name}
                     />
+                  ) : merged.error ? (
+                    <StageProblem>This PDF could not be shown here. Download it to open in your PDF reader.</StageProblem>
                   ) : (
-                    <div className="fb-stage grid min-h-[260px] flex-1 place-items-center p-6 text-[14.5px] text-muted">
-                      {merged.error ? (
-                        <p role="alert" className="max-w-[420px] text-center text-danger">
-                          This PDF could not be shown here. Download it to open in your PDF reader.
-                        </p>
-                      ) : (
-                        <p className="flex items-center gap-2.5">
-                          <Loader2 size={17} className="animate-spin" aria-hidden />
-                          Opening the PDF…
-                        </p>
-                      )}
-                    </div>
+                    <StageWait>Opening the PDF…</StageWait>
                   )}
                 </div>
               ) : (
@@ -391,7 +380,7 @@ export function MergePdfStudio() {
                   label="Download merged PDF"
                   href={fresh.url}
                   filename={fresh.name}
-                  hint={`${plural(fresh.pageCount, "page")} · ${formatBytes(fresh.size)} · no watermark`}
+                  hint={`${plural(fresh.pageCount, "page")} · ${formatBytes(fresh.size)}`}
                 />
                 <ActionRow>
                   <StartOverAction onClick={clearAll} />
@@ -425,7 +414,6 @@ export function MergePdfStudio() {
             onChange={patchSettings}
             onReset={resetSettings}
             suggestion={suggestion}
-            totalPages={projectedPages}
             advancedModified={advancedModified}
           />
         </StudioRail>

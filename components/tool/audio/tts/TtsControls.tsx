@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Loader2, Mic2, Plus, Search, Trash2, X } from "lucide-react";
-import { Field, Note, Segmented, ToolIcon, ToolText } from "@/components/tool/kit";
+import { Mic2, Plus, Search, Trash2, X } from "lucide-react";
+import { Field, Note, Segmented, ToolIcon } from "@/components/tool/kit";
 import { PaidSlider, PaidToggle } from "@/components/tool/paid/PaidControls";
-import { RailCards, RailMark, RailReset } from "@/components/tool/studio/RailControls";
+import { RailCards, RailReset } from "@/components/tool/studio/RailControls";
 import { buttonClasses } from "@/components/ui/Button";
+import { SampleKey, VoiceRow } from "./VoiceRow";
 import { savedVoiceSampleUrl } from "./voice-clone-utils";
 import {
   DEFAULT_TTS_SETTINGS,
@@ -42,6 +43,7 @@ const TAB_META: { id: SettingsTab; label: string }[] = [
   { id: "output", label: "Output" },
 ];
 
+/** The kit's Segmented look, with tab roles: each key opens a panel. */
 export function SettingsTabs({
   value,
   onChange,
@@ -64,7 +66,7 @@ export function SettingsTabs({
       role="tablist"
       aria-label="Voice settings"
       onKeyDown={onKeyDown}
-      className="grid grid-cols-3 border border-line-strong bg-raised"
+      className="grid auto-cols-fr grid-flow-col rounded-lg bg-active p-0.5"
     >
       {TAB_META.map((tab) => {
         const selected = value === tab.id;
@@ -78,12 +80,11 @@ export function SettingsTabs({
             aria-controls={`tts-panel-${tab.id}`}
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(tab.id)}
-            className={`relative h-11 border-l border-line-strong px-2 text-[13.5px] font-semibold transition-colors first:border-l-0 ${
-              selected ? "bg-ink text-on-ink" : "hover:bg-hover"
+            className={`h-[34px] min-w-0 truncate rounded-md px-1.5 text-[13.5px] font-medium transition-colors max-lg:h-10 ${
+              selected ? "bg-key text-ink shadow-[0_1px_2px_rgb(0_0_0/0.12)]" : "text-muted hover:text-ink"
             }`}
           >
             {tab.label}
-            {selected ? <span aria-hidden className="absolute inset-x-0 bottom-0 h-[3px] bg-accent" /> : null}
           </button>
         );
       })}
@@ -106,7 +107,7 @@ export function TabPanel({
       role="tabpanel"
       id={`tts-panel-${tab}`}
       aria-labelledby={`tts-tab-${tab}`}
-      className="space-y-7"
+      className="space-y-6"
     >
       {children}
     </div>
@@ -117,14 +118,28 @@ export function TabPanel({
 /* Emotion cue bar (sits directly under the script)                     */
 /* ------------------------------------------------------------------ */
 
+/** Small pill that drops a delivery cue into the text. */
+export const CUE_PILL =
+  "inline-flex h-8 shrink-0 items-center rounded-full bg-hover px-3 text-[13px] text-muted transition-colors hover:bg-active hover:text-ink max-lg:h-10 max-lg:px-3.5";
+
 export function CueBar({ onInsertTag }: { onInsertTag: (tag: string) => void }) {
   return (
-    <div role="group" aria-label="Insert an emotion cue" className="flex flex-wrap items-center gap-1.5">
-      <span className="mr-1.5 text-[13px] text-muted">Add a cue</span>
+    <div
+      role="group"
+      aria-label="Insert an emotion cue"
+      className="flex items-center gap-1.5 max-lg:-mx-4 max-lg:overflow-x-auto max-lg:px-4 max-lg:[scrollbar-width:none] lg:flex-wrap"
+    >
+      <span className="mr-1.5 shrink-0 text-[13px] text-muted">Add a cue</span>
       {DRAMA_EXPRESSION_TAGS.map((item) => (
-        <ToolText key={item.tag} title={`Insert ${item.tag} at the cursor`} onClick={() => onInsertTag(item.tag)} className="!h-8 !px-2.5 !normal-case">
+        <button
+          key={item.tag}
+          type="button"
+          title={`Insert ${item.tag} at the cursor`}
+          onClick={() => onInsertTag(item.tag)}
+          className={CUE_PILL}
+        >
           {item.label}
-        </ToolText>
+        </button>
       ))}
     </div>
   );
@@ -141,47 +156,6 @@ const VOICE_CATEGORY_TABS: { id: VoiceCategory; label: string }[] = [
   { id: "storytelling", label: "Stories" },
   { id: "documentary", label: "Deep" },
 ];
-
-/** Round play / stop button for a voice sample. */
-function SampleButton({
-  name,
-  playing,
-  loading,
-  onToggle,
-}: {
-  name: string;
-  playing: boolean;
-  loading: boolean;
-  onToggle: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      data-sound="none"
-      aria-label={playing ? `Stop ${name} sample` : `Play ${name} sample`}
-      aria-pressed={playing}
-      title={playing ? "Stop sample" : `Hear ${name}`}
-      onClick={(event) => {
-        event.stopPropagation();
-        onToggle();
-      }}
-      data-playing={playing || undefined}
-      className="fb-play fb-play-sm h-8 w-8 shrink-0"
-    >
-      {loading ? (
-        <Loader2 size={14} className="animate-spin" aria-hidden />
-      ) : playing ? (
-        <svg aria-hidden width="10" height="10" viewBox="0 0 10 10" fill="currentColor">
-          <path d="M1 1h8v8H1z" />
-        </svg>
-      ) : (
-        <svg aria-hidden width="12" height="12" viewBox="0 0 12 12" fill="currentColor">
-          <path d="M3 .8 11 6l-8 5.2z" />
-        </svg>
-      )}
-    </button>
-  );
-}
 
 export function VoicePanel({
   settings,
@@ -295,36 +269,40 @@ export function VoicePanel({
 
   return (
     <>
-      <Field label="Voice" hint={`${VOICES.length} voices`}>
+      <div>
         {VOICES.length > 6 && (
-          <div className="mb-2.5 space-y-2">
+          <div className="mb-3 space-y-2.5">
             <div className="relative">
               <Search
                 size={16}
-                className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint"
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-faint"
                 aria-hidden
               />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search by name, accent or tone"
+                placeholder={`Search ${VOICES.length} voices`}
                 aria-label="Search voices"
-                className="fb-input !pl-10 !pr-11"
+                className="fb-input !pl-9 !pr-10"
               />
               {query && (
                 <button
                   type="button"
                   aria-label="Clear voice search"
                   onClick={() => setQuery("")}
-                  className="absolute right-0 top-0 grid h-11 w-11 place-items-center text-muted transition-colors hover:text-accent-deep"
+                  className="absolute right-0.5 top-0.5 grid h-9 w-9 place-items-center rounded-md text-muted transition-colors hover:text-ink"
                 >
                   <X size={16} aria-hidden />
                 </button>
               )}
             </div>
 
-            <div className="flex overflow-x-auto" role="group" aria-label="Filter voices by type">
+            <div
+              className="-mx-1 flex gap-0.5 overflow-x-auto px-1 [scrollbar-width:none]"
+              role="group"
+              aria-label="Filter voices by type"
+            >
               {VOICE_CATEGORY_TABS.map((tab) => {
                 const selected = category === tab.id;
                 return (
@@ -333,8 +311,8 @@ export function VoicePanel({
                     type="button"
                     aria-pressed={selected}
                     onClick={() => setCategory(tab.id)}
-                    className={`-ml-px h-9 flex-1 border px-2 text-[12.5px] font-medium transition-colors first:ml-0 ${
-                      selected ? "relative z-[1] border-ink bg-ink text-on-ink" : "border-line-strong bg-raised hover:bg-hover"
+                    className={`h-8 shrink-0 rounded-full px-2.5 text-[13px] font-medium transition-colors max-lg:h-10 max-lg:px-3.5 ${
+                      selected ? "bg-active text-ink" : "text-muted hover:bg-hover hover:text-ink"
                     }`}
                   >
                     {tab.label}
@@ -346,7 +324,7 @@ export function VoicePanel({
         )}
 
         <div
-          className="studio-main max-h-[clamp(236px,38vh,400px)] overflow-y-auto border border-line-strong bg-raised"
+          className="studio-main -mx-2 max-h-[clamp(236px,38vh,400px)] space-y-0.5 overflow-y-auto"
           role="group"
           aria-label="Built-in voices"
         >
@@ -356,51 +334,27 @@ export function VoicePanel({
             </p>
           ) : (
             visibleVoices.map((entry) => {
-              const selected = !activeCloneId && settings.voice === entry.id;
               const sampleKey = `preset:${entry.id}`;
               const isPlaying = playingKey === sampleKey;
-              const isLoading = loadingKey === sampleKey;
-
               return (
-                <div
+                <VoiceRow
                   key={entry.id}
-                  className={`relative flex items-center border-b border-line pl-3 transition-colors last:border-b-0 ${
-                    selected ? "bg-ink text-on-ink" : "hover:bg-hover"
-                  }`}
-                >
-                  <SampleButton
-                    name={entry.name}
-                    playing={isPlaying}
-                    loading={isLoading}
-                    onToggle={() =>
-                      toggleSample(sampleKey, voiceSampleUrl(entry.id))
-                    }
-                  />
-
-                  <button
-                    type="button"
-                    aria-pressed={selected}
-                    title={entry.hint}
-                    onClick={() => onPickPreset(entry.id)}
-                    className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-3.5 pr-3 text-left"
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[14.5px] font-semibold">{entry.name}</span>
-                      <span className={`block truncate text-[13px] ${selected ? "text-white/60" : "text-muted"}`}>
-                        {entry.descriptor}
-                      </span>
-                    </span>
-                    <RailMark on={selected} />
-                  </button>
-
-                  {isPlaying && (
-                    <span
-                      aria-hidden
-                      className="pointer-events-none absolute bottom-0 left-0 h-[3px] bg-accent transition-[width] duration-200"
-                      style={{ width: `${Math.max(4, sampleProgress * 100)}%` }}
+                  name={entry.name}
+                  detail={entry.descriptor}
+                  title={entry.hint}
+                  selected={!activeCloneId && settings.voice === entry.id}
+                  progress={isPlaying ? sampleProgress : null}
+                  onPick={() => onPickPreset(entry.id)}
+                  sample={
+                    <SampleKey
+                      label={isPlaying ? `Stop ${entry.name} sample` : `Play ${entry.name} sample`}
+                      title={isPlaying ? "Stop sample" : `Hear ${entry.name}`}
+                      playing={isPlaying}
+                      loading={loadingKey === sampleKey}
+                      onToggle={() => toggleSample(sampleKey, voiceSampleUrl(entry.id))}
                     />
-                  )}
-                </div>
+                  }
+                />
               );
             })
           )}
@@ -411,71 +365,66 @@ export function VoicePanel({
             {sampleError}
           </Note>
         )}
-      </Field>
+      </div>
 
       <Field label="Your own voice" hint={savedClones.length ? `${savedClones.length} of 4 saved` : undefined}>
         {savedClones.length > 0 && (
-          <ul className="mb-2.5 border border-line-strong bg-raised">
+          <ul className="-mx-2 mb-3 space-y-0.5">
             {savedClones.map((entry) => {
-              const selected = activeCloneId === entry.id;
               const cloneSampleKey = `clone:${entry.id}`;
               const isClonePlaying = playingKey === cloneSampleKey;
 
               return (
-                <li
-                  key={entry.id}
-                  className={`flex items-center border-b border-line pl-3 pr-2 transition-colors last:border-b-0 ${
-                    selected ? "bg-ink text-on-ink" : "hover:bg-hover"
-                  }`}
-                >
-                  {entry.audioBase64 ? (
-                    <SampleButton
-                      name={entry.name}
-                      playing={isClonePlaying}
-                      loading={loadingKey === cloneSampleKey}
-                      onToggle={() => toggleSample(cloneSampleKey, savedVoiceSampleUrl(entry))}
-                    />
-                  ) : (
-                    <span className="grid h-8 w-8 shrink-0 place-items-center bg-canvas text-ink">
-                      <Mic2 size={15} aria-hidden />
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => onPickClone(entry.id)}
-                    className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-3.5 pr-3 text-left"
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[14.5px] font-semibold">{entry.name}</span>
-                      <span className={`block truncate text-[13px] ${selected ? "text-white/60" : "text-muted"}`}>
-                        Cloned{entry.durationLabel ? ` · ${entry.durationLabel} sample` : ""}
-                      </span>
-                    </span>
-                    <RailMark on={selected} />
-                  </button>
-                  <ToolIcon
-                    label={`Delete cloned voice ${entry.name}`}
-                    slot="clone-remove"
-                    onClick={() => onDeleteClone(entry.id)}
-                  >
-                    <Trash2 size={15} aria-hidden />
-                  </ToolIcon>
+                <li key={entry.id}>
+                  <VoiceRow
+                    name={entry.name}
+                    detail={`Cloned${entry.durationLabel ? ` · ${entry.durationLabel} sample` : ""}`}
+                    selected={activeCloneId === entry.id}
+                    progress={isClonePlaying ? sampleProgress : null}
+                    onPick={() => onPickClone(entry.id)}
+                    sample={
+                      entry.audioBase64 ? (
+                        <SampleKey
+                          label={isClonePlaying ? `Stop ${entry.name} sample` : `Play ${entry.name} sample`}
+                          title={isClonePlaying ? "Stop sample" : `Hear ${entry.name}`}
+                          playing={isClonePlaying}
+                          loading={loadingKey === cloneSampleKey}
+                          onToggle={() => toggleSample(cloneSampleKey, savedVoiceSampleUrl(entry))}
+                        />
+                      ) : (
+                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-hover text-muted">
+                          <Mic2 size={15} aria-hidden />
+                        </span>
+                      )
+                    }
+                    end={
+                      <ToolIcon
+                        label={`Delete cloned voice ${entry.name}`}
+                        slot="clone-remove"
+                        onClick={() => onDeleteClone(entry.id)}
+                      >
+                        <Trash2 size={15} aria-hidden />
+                      </ToolIcon>
+                    }
+                  />
                 </li>
               );
             })}
           </ul>
         )}
 
-        <button
-          type="button"
-          aria-expanded={clonerOpen}
-          onClick={onToggleCloner}
-          className={buttonClasses("secondary", "md", "!h-11 w-full !text-[13px]")}
-        >
-          {clonerOpen ? <X size={15} aria-hidden /> : <Plus size={15} aria-hidden />}
-          {clonerOpen ? "Close voice cloner" : "Clone a voice"}
-        </button>
+        {/* Open, the cloner has its own close key. */}
+        {clonerOpen ? null : (
+          <button
+            type="button"
+            aria-expanded={false}
+            onClick={onToggleCloner}
+            className={buttonClasses("secondary", "md", "!h-10 w-full")}
+          >
+            <Plus size={15} aria-hidden />
+            Clone a voice
+          </button>
+        )}
 
         {cloner}
       </Field>
@@ -610,7 +559,7 @@ export function OutputPanel({
         </Field>
       )}
 
-      <div className="space-y-4">
+      <div className="space-y-5 border-t border-line pt-5">
         <PaidToggle
           title="Pause between paragraphs"
           description="Adds a natural breath when a paragraph ends."

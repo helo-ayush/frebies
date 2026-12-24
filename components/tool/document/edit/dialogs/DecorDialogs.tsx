@@ -79,9 +79,9 @@ function Preview({ store, decor, height = 250 }: { store: EditorStore; decor: De
   const m = shownMatrix(page).map((value) => value * k);
   const drawn = store.canvases.get(page.id)?.canvas;
   return (
-    <div className="grid place-items-center bg-canvas p-4">
+    <div className="grid place-items-center rounded-lg bg-hover p-4">
       <div
-        className="relative overflow-hidden shadow-[0_0_0_1px_#a5a4a2]"
+        className="fb-ed-paper relative overflow-hidden shadow-[0_0_0_1px_rgb(0_0_0/0.14)]"
         style={{ width: size.w * k, height: size.h * k, background: page.paper ?? "#fff" }}
       >
         <div
@@ -160,7 +160,7 @@ function StyleFields({
         type="button"
         aria-pressed={style.bold}
         onClick={() => onChange({ ...style, bold: !style.bold })}
-        className={`h-9 w-9 border border-line-strong text-[14px] font-bold ${style.bold ? "fb-ed-on" : "bg-white hover:bg-hover"}`}
+        className={`h-9 w-9 rounded-md text-[14px] font-bold ${style.bold ? "fb-ed-on" : "hover:bg-hover"}`}
       >
         B
       </button>
@@ -168,7 +168,7 @@ function StyleFields({
         type="button"
         aria-pressed={style.italic}
         onClick={() => onChange({ ...style, italic: !style.italic })}
-        className={`h-9 w-9 border border-line-strong text-[14px] italic ${style.italic ? "fb-ed-on" : "bg-white hover:bg-hover"}`}
+        className={`h-9 w-9 rounded-md text-[14px] italic ${style.italic ? "fb-ed-on" : "hover:bg-hover"}`}
       >
         I
       </button>
@@ -252,7 +252,7 @@ export function BandsDialog({ store, open, onClose }: { store: EditorStore; open
               }));
               onClose();
             }}
-            className="h-[46px] px-4 text-[14px] font-medium hover:bg-danger hover:text-white disabled:pointer-events-none disabled:opacity-35"
+            className="h-10 rounded-md px-3 text-[14px] font-medium text-muted transition-colors hover:bg-danger-soft hover:text-danger disabled:pointer-events-none disabled:opacity-35"
           >
             Remove
           </button>
@@ -269,18 +269,18 @@ export function BandsDialog({ store, open, onClose }: { store: EditorStore; open
         </div>
       }
     >
-      <div className="sm:grid sm:grid-cols-[minmax(0,1fr)_270px]">
-        <div className="sm:border-r sm:border-line">
+      <div className="sm:grid sm:grid-cols-[minmax(0,1fr)_280px]">
+        <div>
           {band("header", "Header")}
           {band("footer", "Footer")}
           <Part title="Put in the box you last clicked">
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-1.5">
               {NUMBERS.map((text) => (
                 <button
                   key={text}
                   type="button"
                   onClick={() => write(spot, text)}
-                  className="fb-num h-9 border border-line-strong bg-white px-3 text-[13px] hover:border-ink"
+                  className="fb-num h-8 max-lg:h-10 rounded-md border border-line-strong bg-raised px-2.5 text-[13px] transition-colors hover:bg-hover"
                 >
                   {shown(text)}
                 </button>
@@ -292,7 +292,7 @@ export function BandsDialog({ store, open, onClose }: { store: EditorStore; open
                   onClick={() =>
                     write(spot, `${words(spot)}${words(spot) && !words(spot).endsWith(" ") ? " " : ""}${token}`)
                   }
-                  className="h-9 border border-dashed border-line-strong px-3 text-[13px] hover:border-ink"
+                  className="h-8 max-lg:h-10 rounded-md bg-hover px-2.5 text-[13px] transition-colors hover:bg-active"
                 >
                   + {label}
                 </button>
@@ -350,7 +350,7 @@ export function BandsDialog({ store, open, onClose }: { store: EditorStore; open
             />
           </Part>
         </div>
-        <div className="hidden sm:block">{open ? <Preview store={store} decor={decor} height={320} /> : null}</div>
+        <div className="hidden pb-5 pr-5 pt-1 sm:block">{open ? <Preview store={store} decor={decor} height={320} /> : null}</div>
       </div>
     </Sheet>
   );
@@ -438,7 +438,7 @@ export function WatermarkDialog({ store, open, onClose }: { store: EditorStore; 
               }));
               onClose();
             }}
-            className="h-[46px] px-4 text-[14px] font-medium hover:bg-danger hover:text-white disabled:pointer-events-none disabled:opacity-35"
+            className="h-10 rounded-md px-3 text-[14px] font-medium text-muted transition-colors hover:bg-danger-soft hover:text-danger disabled:pointer-events-none disabled:opacity-35"
           >
             Remove
           </button>
@@ -456,8 +456,8 @@ export function WatermarkDialog({ store, open, onClose }: { store: EditorStore; 
         </div>
       }
     >
-      <div className="sm:grid sm:grid-cols-[minmax(0,1fr)_270px]">
-        <div className="sm:border-r sm:border-line">
+      <div className="sm:grid sm:grid-cols-[minmax(0,1fr)_280px]">
+        <div>
           {section(
             "What",
             <>
@@ -487,7 +487,7 @@ export function WatermarkDialog({ store, open, onClose }: { store: EditorStore; 
                         key={text}
                         type="button"
                         onClick={() => set({ text })}
-                        className="h-8 border border-line-strong bg-white px-2.5 text-[12px] hover:border-ink"
+                        className="h-8 max-lg:h-10 rounded-md bg-hover px-2.5 text-[12.5px] transition-colors hover:bg-active"
                       >
                         {text}
                       </button>
@@ -502,7 +502,7 @@ export function WatermarkDialog({ store, open, onClose }: { store: EditorStore; 
                   <button
                     type="button"
                     onClick={() => file.current?.click()}
-                    className="fb-checker mt-3 grid h-[110px] w-full place-items-center border border-line-strong hover:border-ink"
+                    className="mt-3 grid h-[110px] w-full place-items-center rounded-lg border border-dashed border-line-strong transition-colors hover:bg-hover"
                   >
                     {mark.asset && store.assets.get(mark.asset) ? (
                       // eslint-disable-next-line @next/next/no-img-element
@@ -512,7 +512,7 @@ export function WatermarkDialog({ store, open, onClose }: { store: EditorStore; 
                         className="max-h-[94px] max-w-[90%] object-contain"
                       />
                     ) : (
-                      <span className="flex items-center gap-2.5 bg-panel px-4 py-2.5 text-[14px]">
+                      <span className="flex items-center gap-2 text-[14px] font-medium">
                         <ImagePlus size={17} aria-hidden />
                         Choose a picture
                       </span>
@@ -570,7 +570,7 @@ export function WatermarkDialog({ store, open, onClose }: { store: EditorStore; 
                 show={`${mark.angle}°`}
                 onChange={(angle) => set({ angle })}
               />
-              <div>
+              <div className="sm:col-span-2">
                 <Choice
                   label="Place"
                   value={mark.tile ? "tile" : mark.place}
@@ -596,7 +596,7 @@ export function WatermarkDialog({ store, open, onClose }: { store: EditorStore; 
             <PagesFields value={mark.pages} count={doc.pages.length} onChange={(pages) => set({ pages })} />,
           )}
         </div>
-        <div className="hidden sm:block">{open ? <Preview store={store} decor={decor} height={320} /> : null}</div>
+        <div className="hidden pb-5 pr-5 pt-1 sm:block">{open ? <Preview store={store} decor={decor} height={320} /> : null}</div>
       </div>
     </Sheet>
   );
@@ -637,7 +637,7 @@ export function PaperDialog({ store, open, onClose }: { store: EditorStore; open
   };
   const now = page?.paper ?? "#ffffff";
   return (
-    <Sheet title="Paper colour" open={open} onClose={onClose} width={460}>
+    <Sheet title="Paper colour" open={open} onClose={onClose} width={520}>
       <Part title="Where">
         <Choice
           label="Which pages"
@@ -660,7 +660,7 @@ export function PaperDialog({ store, open, onClose }: { store: EditorStore; open
         ) : null}
       </Part>
       <Part title="Colour">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           {PAPER_COLORS.map((color) => (
             <button
               key={color}
@@ -669,7 +669,7 @@ export function PaperDialog({ store, open, onClose }: { store: EditorStore; open
               aria-pressed={now === color}
               data-sound="select"
               onClick={() => set(color)}
-              className={`h-10 w-10 border ${now === color ? "border-ink outline outline-2 outline-accent" : "border-line-strong hover:border-ink"}`}
+              className={`h-9 w-9 rounded-md border border-ink/15 transition-transform hover:scale-105 ${now === color ? "ring-2 ring-ink ring-offset-2 ring-offset-panel" : ""}`}
               style={{ background: color }}
             />
           ))}

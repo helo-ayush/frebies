@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, IndentDecrease, IndentIncrease, Plus, Trash2, Wand2
 import { makeMarks, readMarks } from "../bookmarks";
 import { uid, type Mark, type Meta } from "../model";
 import { useEditor, type EditorStore } from "../store";
+import { QUIET } from "../ui";
 import { Part, Sheet } from "./Sheet";
 
 // ---------------------------------------------------------------- title, author
@@ -42,14 +43,14 @@ export function PropertiesDialog({ store, open, onClose }: { store: EditorStore;
     };
   }, [open, store]);
   const field = (key: keyof Meta, label: string, hint?: string) => (
-    <label className="block pb-3 last:pb-0">
-      <span className="mb-1.5 block text-[13px] text-muted">{label}</span>
+    <label className="block pb-3.5 last:pb-0">
+      <span className="mb-1.5 block text-[13.5px] font-medium">{label}</span>
       <input
         value={meta[key]}
         placeholder={hint}
         maxLength={400}
         onChange={(event) => setMeta((now) => ({ ...now, [key]: event.target.value }))}
-        className="fb-input !h-11"
+        className="fb-input"
       />
     </label>
   );
@@ -66,7 +67,7 @@ export function PropertiesDialog({ store, open, onClose }: { store: EditorStore;
             store.commit((doc) => ({ ...doc, meta }));
             onClose();
           }}
-          className="fb-btn w-full"
+          className="fb-btn ml-auto !flex w-fit min-w-[140px]"
         >
           Keep
         </button>
@@ -119,7 +120,7 @@ export function BookmarksDialog({ store, open, onClose }: { store: EditorStore; 
   };
   const numberOf = (id: string) => doc.pages.findIndex((page) => page.id === id) + 1;
   const tiny =
-    "grid h-8 w-8 shrink-0 place-items-center transition-colors hover:bg-hover hover:text-accent-deep disabled:pointer-events-none disabled:opacity-25";
+    "grid h-8 w-8 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-active hover:text-ink disabled:pointer-events-none disabled:opacity-30";
 
   return (
     <Sheet
@@ -128,7 +129,7 @@ export function BookmarksDialog({ store, open, onClose }: { store: EditorStore; 
       onClose={onClose}
       width={620}
       foot={
-        <div className="flex flex-wrap gap-2.5">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => {
@@ -138,7 +139,7 @@ export function BookmarksDialog({ store, open, onClose }: { store: EditorStore; 
               const mark: Mark = { id: uid("m"), title: `Page ${at}`, page: here.id, y: null, level: 0 };
               set(index < 0 ? [...list, mark] : [...list.slice(0, index), mark, ...list.slice(index)]);
             }}
-            className="inline-flex h-11 items-center gap-2 border border-line-strong bg-white px-4 text-[14px] font-medium transition-colors hover:border-ink hover:text-accent-deep"
+            className={QUIET}
           >
             <Plus size={16} aria-hidden />
             Add this page
@@ -153,7 +154,7 @@ export function BookmarksDialog({ store, open, onClose }: { store: EditorStore; 
                 else store.say("No headings were found.");
               });
             }}
-            className="inline-flex h-11 items-center gap-2 border border-line-strong bg-white px-4 text-[14px] font-medium transition-colors hover:border-ink hover:text-accent-deep"
+            className={QUIET}
           >
             <Wand2 size={16} aria-hidden />
             Make them from the headings
@@ -162,9 +163,9 @@ export function BookmarksDialog({ store, open, onClose }: { store: EditorStore; 
       }
     >
       {busy ? (
-        <p className="px-5 py-6 text-[14.5px] text-muted">Looking for them…</p>
+        <p className="px-5 pb-6 pt-1 text-[14px] text-muted">Looking for them…</p>
       ) : list.length === 0 ? (
-        <p className="px-5 py-6 text-[14.5px] leading-snug text-muted">
+        <p className="px-5 pb-6 pt-1 text-[14px] leading-snug text-muted">
           There are none yet. Readers show bookmarks beside the pages, to jump to a chapter.
         </p>
       ) : (
@@ -172,7 +173,7 @@ export function BookmarksDialog({ store, open, onClose }: { store: EditorStore; 
           {list.map((mark, i) => (
             <li
               key={mark.id}
-              className="flex items-center gap-1 border-b border-line py-1 pr-2"
+              className="flex items-center gap-0.5 py-0.5 pr-3 hover:bg-hover"
               style={{ paddingLeft: 16 + mark.level * 22 }}
             >
               <input
@@ -180,9 +181,9 @@ export function BookmarksDialog({ store, open, onClose }: { store: EditorStore; 
                 aria-label="Bookmark"
                 maxLength={200}
                 onChange={(event) => patch(mark.id, { title: event.target.value }, `mark:${mark.id}`)}
-                className="h-9 min-w-0 flex-1 border border-transparent bg-transparent px-2 text-[14px] outline-none hover:border-line-strong focus:border-ink focus:bg-white focus-visible:outline-none"
+                className="h-9 min-w-0 flex-1 truncate rounded-md border border-transparent bg-transparent px-2 text-[14px] outline-none hover:border-line-strong focus:border-ink focus:bg-raised focus-visible:outline-none"
               />
-              <label className="fb-num flex items-center gap-1 text-[12.5px] text-muted">
+              <label className="fb-num flex items-center gap-1 text-[13px] text-muted">
                 p.
                 <input
                   inputMode="numeric"
@@ -192,7 +193,7 @@ export function BookmarksDialog({ store, open, onClose }: { store: EditorStore; 
                     const page = doc.pages[Number.parseInt(event.target.value, 10) - 1];
                     if (page) patch(mark.id, { page: page.id, y: null });
                   }}
-                  className="h-8 w-10 border border-line bg-white px-1.5 text-right text-[13px] outline-none focus:border-ink focus-visible:outline-none"
+                  className="h-8 w-10 rounded-md border border-line-strong bg-raised px-1.5 text-right text-[13px] outline-none focus:border-ink focus-visible:outline-none"
                 />
               </label>
               <button
@@ -240,7 +241,7 @@ export function BookmarksDialog({ store, open, onClose }: { store: EditorStore; 
                 aria-label="Remove"
                 title="Remove"
                 onClick={() => set(list.filter((item) => item.id !== mark.id))}
-                className={`${tiny} hover:!bg-danger`}
+                className={`${tiny} hover:!bg-danger-soft hover:!text-danger`}
               >
                 <Trash2 size={15} aria-hidden />
               </button>
@@ -337,15 +338,15 @@ export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () 
     <Sheet title="Keyboard shortcuts" open={open} onClose={onClose} width={760}>
       <div className="sm:columns-2 sm:gap-0">
         {KEYS.map(({ title, rows }) => (
-          <div key={title} className="break-inside-avoid px-5 py-4">
-            <p className="mb-2 text-[13px] text-muted">{title}</p>
+          <div key={title} className="break-inside-avoid px-5 pb-6 pt-1">
+            <p className="mb-1.5 text-[14px] font-semibold">{title}</p>
             <dl>
               {rows.map(([key, what]) => (
                 <div
                   key={key}
-                  className="flex items-baseline justify-between gap-4 border-b border-line py-1.5 text-[13.5px] last:border-b-0"
+                  className="flex items-baseline justify-between gap-4 py-[5px] text-[13.5px]"
                 >
-                  <dt className="fb-num shrink-0 text-[12.5px] font-medium">{key}</dt>
+                  <dt className="fb-num shrink-0 text-[13px] font-medium">{key}</dt>
                   <dd className="text-right leading-snug text-muted">{what}</dd>
                 </div>
               ))}
@@ -371,13 +372,13 @@ export function PasswordDialog({ store }: { store: EditorStore }) {
     <Sheet title="Password" open={asking !== null} onClose={() => store.answer(null)} width={460}>
       {asking ? (
         <form
-          className="px-5 py-4"
+          className="px-5 pb-5 pt-1"
           onSubmit={(event) => {
             event.preventDefault();
             if (password !== "") store.answer(password);
           }}
         >
-          <p className="text-[15px] leading-snug">
+          <p className="text-[14.5px] leading-normal">
             {asking.why === "open"
               ? `${asking.file} is locked. Its password opens it here.`
               : `${asking.file} can be read, but its owner locked changes. The owner’s password is needed to edit it.`}
@@ -389,7 +390,7 @@ export function PasswordDialog({ store }: { store: EditorStore }) {
             value={password}
             aria-label="Password of the file"
             onChange={(event) => setPassword(event.target.value)}
-            className="fb-input mt-4 !h-11"
+            className="fb-input mt-4"
           />
           {asking.wrong ? (
             <p role="alert" className="mt-2 text-[13.5px] text-danger">
@@ -397,15 +398,15 @@ export function PasswordDialog({ store }: { store: EditorStore }) {
             </p>
           ) : null}
           <p className="mt-2 text-[13px] text-muted">The file stays in your browser, and so does the password.</p>
-          <div className="mt-4 grid grid-cols-2 gap-2.5">
+          <div className="mt-5 flex justify-end gap-2">
             <button
               type="button"
               onClick={() => store.answer(null)}
-              className="h-[46px] border border-line-strong text-[14px] font-medium hover:bg-hover"
+              className={QUIET}
             >
               Cancel
             </button>
-            <button type="submit" disabled={password === ""} className="fb-btn !px-3">
+            <button type="submit" disabled={password === ""} className="fb-btn min-w-[110px]">
               Open
             </button>
           </div>

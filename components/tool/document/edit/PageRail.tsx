@@ -17,7 +17,7 @@ import { renderClear } from "./engine/render";
 import { shownCss, track } from "./interact";
 import { mixes, pageBox, shownSize, type EditObject, type Page } from "./model";
 import { useEditor, type EditorStore } from "./store";
-import { MenuRow, Pop } from "./ui";
+import { BarButton, MenuRow, Pop } from "./ui";
 import type { RenderQueue } from "@/components/tool/viewer/render-queue";
 
 const WIDTH = 112;
@@ -101,7 +101,7 @@ function ThumbArt({
   return (
     <span
       ref={holder}
-      className="relative block overflow-hidden"
+      className="fb-ed-paper relative block overflow-hidden rounded-[2px]"
       style={{ width: size.w * scale, height: size.h * scale, background: paper ?? "#ffffff" }}
     >
       <span
@@ -170,7 +170,7 @@ const Tiny = ({
       onClick();
     }}
     onPointerDown={(event) => event.stopPropagation()}
-    className={`grid h-7 w-7 place-items-center border-b border-line bg-panel text-ink last:border-b-0 disabled:opacity-30 ${danger ? "hover:bg-danger-soft hover:text-danger" : "hover:bg-white hover:text-accent-deep"}`}
+    className={`grid h-7 w-7 place-items-center rounded-sm text-ink transition-colors disabled:opacity-30 ${danger ? "hover:bg-danger-soft hover:text-danger" : "hover:bg-hover"}`}
   >
     {children}
   </button>
@@ -191,11 +191,11 @@ function Between({
   className?: string;
 }) {
   const key =
-    "flex h-[26px] flex-1 items-center justify-center gap-1 border border-line-strong bg-panel text-[11.5px] font-medium leading-none transition-colors hover:border-ink hover:bg-white hover:text-accent-deep";
+    "flex h-7 flex-1 items-center justify-center gap-1 rounded-sm border border-line-strong bg-raised text-[12px] font-medium leading-none transition-colors hover:bg-active";
   return (
     <div data-between={at} className={`group/gap relative flex items-center ${className}`} style={{ width: WIDTH }}>
       {children}
-      <div className="absolute inset-x-0 top-1/2 z-[2] flex -translate-y-1/2 gap-1 bg-canvas opacity-0 transition-opacity focus-within:opacity-100 group-hover/gap:opacity-100">
+      <div className="absolute inset-x-0 top-1/2 z-[2] flex -translate-y-1/2 gap-1 bg-side opacity-0 transition-opacity focus-within:opacity-100 group-hover/gap:opacity-100">
         <button
           type="button"
           data-sound="page"
@@ -284,7 +284,7 @@ const Thumb = memo(function Thumb({
   return (
     <li data-thumb={page.id} className={`group relative ${faded ? "opacity-40" : ""}`}>
       {lit ? (
-        <span aria-hidden className="pointer-events-none absolute inset-x-0 -top-[8px] z-[3] h-[3px] bg-accent" />
+        <span aria-hidden className="pointer-events-none absolute inset-x-0 -top-[8px] z-[3] h-[3px] rounded-full bg-accent" />
       ) : null}
       <div className="relative" style={{ width: WIDTH }}>
         <button
@@ -312,18 +312,20 @@ const Thumb = memo(function Thumb({
               onPick(page.id, event);
             }
           }}
-          className={`relative block cursor-grab outline-offset-2 ${
+          className={`relative block cursor-grab rounded-[3px] outline-offset-4 transition-shadow ${
             active || (many && marked)
-              ? "shadow-[0_0_0_2px_#f2552c]"
-              : "shadow-[0_0_0_1px_rgba(24,24,27,0.25)] hover:shadow-[0_0_0_2px_#a5a4a2]"
+              ? "ring-2 ring-ink ring-offset-2 ring-offset-side"
+              : "shadow-[0_0_0_1px_rgb(0_0_0/0.12)] hover:ring-2 hover:ring-line-strong hover:ring-offset-2 hover:ring-offset-side"
           }`}
         >
           <ThumbArt store={store} page={page} index={i} count={count} queue={queue} />
-          {many && marked ? <span aria-hidden className="pointer-events-none absolute inset-0 bg-accent/25" /> : null}
+          {many && marked ? <span aria-hidden className="pointer-events-none absolute inset-0 bg-[rgb(23_23_23/0.14)]" /> : null}
         </button>
         <div
-          className={`absolute right-0 top-0 flex flex-col border border-line-strong transition-opacity ${
-            many ? "hidden" : active ? "opacity-100" : "opacity-0 focus-within:opacity-100 group-hover:opacity-100"
+          className={`absolute right-1 top-1 flex flex-col rounded-md bg-raised p-0.5 shadow-pop transition-opacity ${
+            many
+              ? "hidden"
+              : `opacity-0 focus-within:opacity-100 group-hover:opacity-100 ${active ? "[@media(hover:none)]:opacity-100" : "[@media(hover:none)]:hidden"}`
           }`}
         >
           <Tiny label={`Turn page ${i + 1}`} onClick={() => store.rotatePages([page.id], 90)}>
@@ -345,7 +347,7 @@ const Thumb = memo(function Thumb({
       </div>
       <Between store={store} at={i + 1} onAddFiles={onAddFiles} className="h-[42px]">
         <span
-          className={`fb-num inline-block min-w-[22px] px-1.5 text-center text-[12.5px] leading-[20px] ${active ? "bg-accent-deep text-white" : "text-muted"}`}
+          className={`fb-num w-full text-center text-[12.5px] leading-[20px] [@media(hover:none)]:w-auto ${active ? "font-semibold" : "text-muted"}`}
         >
           {i + 1}
         </span>
@@ -488,7 +490,7 @@ export function PageRail({
   return (
     <aside
       aria-label="Pages"
-      className={`flex min-h-0 w-[164px] shrink-0 flex-col border-r border-line bg-canvas ${className}`}
+      className={`flex min-h-0 w-[164px] shrink-0 flex-col border-r border-line bg-side ${className}`}
       onDragOver={(event) => {
         if (!carries(event)) return;
         event.preventDefault();
@@ -506,14 +508,14 @@ export function PageRail({
         onDropFiles(files, at);
       }}
     >
-      <div className="flex h-11 shrink-0 items-center justify-between border-b border-line pl-4 lg:hidden">
-        <span className="text-[13.5px] font-medium">Pages</span>
+      <div className="flex h-12 shrink-0 items-center justify-between pl-4 pr-1 lg:hidden">
+        <span className="text-[14px] font-semibold">Pages</span>
         <button
           type="button"
           aria-label="Close pages"
           data-slot="viewer-close"
           onClick={onClose}
-          className="grid h-11 w-11 place-items-center"
+          className="grid h-10 w-10 place-items-center rounded-md text-muted hover:bg-hover hover:text-ink"
         >
           <X size={17} aria-hidden />
         </button>
@@ -538,22 +540,22 @@ export function PageRail({
           ))}
         </ol>
         <div className="relative h-1">
-          {drop === pages.length ? <span aria-hidden className="absolute inset-x-0 -top-1 h-[3px] bg-accent" /> : null}
+          {drop === pages.length ? <span aria-hidden className="absolute inset-x-0 -top-1 h-[3px] rounded-full bg-accent" /> : null}
         </div>
       </div>
       {many ? (
-        <div className="shrink-0 border-t border-line-strong bg-panel">
-          <p className="flex items-center justify-between pl-3 text-[12.5px]">
-            <span className="fb-num">{marked.length} pages</span>
+        <div className="shrink-0 border-t border-line p-1.5">
+          <p className="flex items-center justify-between pl-2 text-[13px]">
+            <span className="fb-num font-medium">{marked.length} pages</span>
             <button
               type="button"
               onClick={() => store.setView({ marked: [] })}
-              className="h-9 px-3 text-muted hover:text-ink"
+              className="h-8 rounded-md px-2 text-muted hover:bg-hover hover:text-ink"
             >
               Clear
             </button>
           </p>
-          <div className="grid grid-cols-4 border-t border-line">
+          <div className="mt-0.5 flex justify-between">
             {(
               [
                 ["Turn these pages", RotateCw, () => store.rotatePages(marked, 90)],
@@ -562,21 +564,19 @@ export function PageRail({
                 ["Delete these pages", Trash2, () => store.deletePages(marked)],
               ] as const
             ).map(([label, Icon, run]) => (
-              <button
+              <BarButton
                 key={label}
-                type="button"
-                title={label}
-                aria-label={label}
+                label={label}
                 onClick={run}
-                className={`grid h-10 place-items-center border-l border-line first:border-l-0 ${label.startsWith("Delete") ? "hover:bg-danger-soft hover:text-danger" : "hover:bg-white hover:text-accent-deep"}`}
+                className={`[@media(pointer:coarse)]:!min-w-9 ${label.startsWith("Delete") ? "hover:!bg-danger-soft hover:!text-danger" : ""}`}
               >
-                <Icon size={15} aria-hidden />
-              </button>
+                <Icon size={16} aria-hidden />
+              </BarButton>
             ))}
           </div>
         </div>
       ) : null}
-      <div className="shrink-0 border-t border-line">
+      <div className="shrink-0 border-t border-line p-1.5">
         <Pop
           label="Add pages"
           width={220}
@@ -586,7 +586,7 @@ export function PageRail({
               type="button"
               aria-expanded={open}
               onClick={toggle}
-              className="flex h-11 w-full items-center justify-center gap-2 text-[13.5px] font-medium transition-colors hover:bg-white hover:text-accent-deep"
+              className="flex h-9 w-full items-center justify-center gap-2 rounded-md text-[13.5px] font-medium transition-colors hover:bg-active [@media(pointer:coarse)]:h-10"
             >
               <Plus size={16} aria-hidden />
               Add pages

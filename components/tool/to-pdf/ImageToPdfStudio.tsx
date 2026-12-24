@@ -14,7 +14,7 @@ import {
   Square,
   Trash2,
 } from "lucide-react";
-import { StudioDropzone, StudioChip } from "@/components/tool/studio/StudioDropzone";
+import { StudioDropzone } from "@/components/tool/studio/StudioDropzone";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import { stripSource, useImageQueue } from "@/components/tool/studio/useImageQueue";
 import {
@@ -30,6 +30,7 @@ import {
   ToolTabs,
   ToolText,
 } from "@/components/tool/kit";
+import { DropOver } from "@/components/tool/viewer/DropOver";
 import { Filmstrip } from "@/components/tool/viewer/Filmstrip";
 import { canvasToBlob, downloadBlob, formatBytes, transformCanvas } from "@/lib/image/encode";
 import { assertCanvasFits, breathe, decodeImage, releaseCanvas } from "@/lib/image/decode";
@@ -57,7 +58,7 @@ const VIEW_OPTIONS: { value: StageView; label: string }[] = [
 
 /** One cell of the key row under a page. */
 const CARD_BUTTON =
-  "grid h-9 flex-1 place-items-center border-l border-line transition-colors first:border-l-0 hover:bg-hover hover:text-ink disabled:pointer-events-none disabled:opacity-25";
+  "grid h-9 flex-1 place-items-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink disabled:pointer-events-none disabled:opacity-30 [@media(hover:none)]:h-10";
 
 /**
  * One image laid on its page. Quarter turns swap the box so a rotated image
@@ -219,7 +220,7 @@ export function ImageToPdfStudio() {
   // Size the preview sheet to the stage, keeping it clear of the page
   // navigator that floats at the bottom.
   const availableW = Math.max(160, stageSize.width - 56);
-  const availableH = Math.max(160, stageSize.height - 64);
+  const availableH = Math.max(160, stageSize.height - 92);
   const baseDimension = 540;
   const baseW = aspect >= 1 ? baseDimension : baseDimension * aspect;
   const baseH = aspect >= 1 ? baseDimension / aspect : baseDimension;
@@ -446,12 +447,12 @@ export function ImageToPdfStudio() {
   const pageNumberColor = settings.background === "black" ? "text-white/60" : "text-faint";
 
   return (
-    <StudioFrame id="to-pdf" label="Image to PDF studio">
+    <StudioFrame id="to-pdf" className="max-lg:bg-panel" label="Image to PDF studio">
       <StudioStage flush>
         {items.length === 0 ? (
           <StudioDropzone
             title="Drop images to make a PDF"
-            description="Each image becomes one page. Put them in order, rotate any that are sideways, then pick a paper size."
+            description="Each image becomes one page. Put them in order, then pick a paper size."
             buttonLabel="Choose images"
             limits="JPG, PNG or WebP · No file size or page limit"
             onChoose={() => openPicker()}
@@ -459,13 +460,6 @@ export function ImageToPdfStudio() {
             onDragOver={onDragOver}
             onDragLeave={onDragLeave}
             onDrop={onDrop}
-            chips={
-              <>
-                <StudioChip>A4, Letter, A5, Legal</StudioChip>
-                <StudioChip>Drag to reorder</StudioChip>
-                <StudioChip>B&amp;W scan mode</StudioChip>
-              </>
-            }
           />
         ) : (
           <div
@@ -485,18 +479,19 @@ export function ImageToPdfStudio() {
                       setNotice(null);
                     }}
                     disabled={items.length < 2}
+                    quiet
                   >
                     Reverse
                   </ToolText>
-                  <ToolText onClick={startOver}>Clear all</ToolText>
+                  <ToolText onClick={startOver} quiet>Clear all</ToolText>
                 </>
               }
             >
               <ToolTabs label="Stage view" options={VIEW_OPTIONS} value={stageView} onChange={setStageView} />
-              <span className="fb-num pl-1 text-[13.5px] text-muted">
+              <span className="fb-num pl-1 text-[13.5px] text-muted max-sm:hidden">
                 {items.length} {pageWord}
                 {stageView === "grid" && items.length > 1 ? (
-                  <span className="max-sm:hidden">, drag to reorder</span>
+                  ", drag to reorder"
                 ) : null}
               </span>
             </StageBar>
@@ -532,12 +527,12 @@ export function ImageToPdfStudio() {
                           onDragOver={(e) => handleItemDragOver(e, item.id)}
                           onDrop={handleItemDrop}
                           onDragEnd={handleItemDragEnd}
-                          className={`relative flex cursor-grab flex-col border bg-panel transition-[border-color,opacity] active:cursor-grabbing ${
+                          className={`group relative flex cursor-grab flex-col rounded-xl border bg-panel transition-[border-color,opacity] active:cursor-grabbing ${
                             isDragging ? "opacity-40" : ""
-                          } ${isDragOver ? "border-accent" : "border-line hover:border-ink"}`}
+                          } ${isDragOver ? "border-accent" : "border-line hover:border-line-strong"}`}
                         >
                           {isDragOver ? (
-                            <span aria-hidden className="absolute -left-[11px] bottom-0 top-0 w-[5px] bg-accent" />
+                            <span aria-hidden className="absolute -left-[11px] bottom-2 top-2 w-1 rounded-full bg-accent max-sm:-left-[9px]" />
                           ) : null}
                           {/* A div, not a button: Firefox will not start a drag from a button. */}
                           <div
@@ -557,11 +552,11 @@ export function ImageToPdfStudio() {
                             data-slot="page-item"
                             aria-label={`Preview page ${index + 1}: ${item.file.name}`}
                             title={`${item.file.name} · click to preview, drag to reorder`}
-                            className="relative block w-full"
+                            className="relative block w-full rounded-t-xl"
                           >
-                            <span className="grid aspect-square w-full place-items-center p-4">
+                            <span className="grid aspect-square w-full place-items-center px-5 pb-3 pt-5">
                               <span
-                                className={`relative block overflow-hidden shadow-[0_0_0_1px_rgba(24,24,27,0.2),5px_5px_0_rgba(24,24,27,0.08)] ${
+                                className={`relative block overflow-hidden shadow-[0_0_0_1px_rgb(0_0_0/0.12),0_2px_8px_rgb(0_0_0/0.12)] ${
                                   cardAspect >= 1 ? "w-full" : "h-full"
                                 }`}
                                 style={{ aspectRatio: String(cardAspect), background }}
@@ -590,12 +585,12 @@ export function ImageToPdfStudio() {
                                 )}
                               </span>
                             </span>
-                            <span className="fb-num absolute left-0 top-0 bg-ink px-2 py-[5px] text-[12px] font-semibold leading-none text-on-ink">
-                              {String(index + 1).padStart(2, "0")}
+                            <span className="fb-num absolute left-2.5 top-2.5 grid h-6 min-w-6 place-items-center rounded-full bg-raised px-1.5 text-[12.5px] font-medium shadow-[0_0_0_1px_rgb(var(--c-ink)/0.08),0_2px_8px_rgb(0_0_0/0.14)]">
+                              {index + 1}
                             </span>
                           </div>
 
-                          <div className="mt-auto flex border-t border-line">
+                          <div className="mt-auto flex gap-0.5 p-1.5 pt-0">
                             <button
                               type="button"
                               onClick={() => moveItem(item.id, -1)}
@@ -644,9 +639,9 @@ export function ImageToPdfStudio() {
                       <button
                         type="button"
                         onClick={() => openPicker()}
-                        className="fb-hatch flex min-h-[150px] w-full flex-col items-center justify-center gap-3 border border-dashed border-line-strong text-[13px] font-semibold transition-colors hover:bg-hover hover:text-ink"
+                        className="flex min-h-[150px] w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line-strong text-[13.5px] font-medium text-muted transition-colors hover:bg-hover hover:text-ink"
                       >
-                        <Plus size={22} aria-hidden />
+                        <Plus size={20} aria-hidden />
                         Add images
                       </button>
                     </li>
@@ -655,10 +650,10 @@ export function ImageToPdfStudio() {
               )}
 
               {stageView === "single" && activeItem && (
-                <div className="fb-corners absolute inset-0 flex items-center justify-center overflow-hidden p-6">
+                <div className="absolute inset-0 flex items-center justify-center overflow-hidden p-6 pb-16">
                   {/* The page as it will print */}
                   <div
-                    className="relative shrink-0 overflow-hidden shadow-[0_0_0_1px_rgba(24,24,27,0.22),10px_10px_0_rgba(24,24,27,0.09)]"
+                    className="relative shrink-0 overflow-hidden shadow-[0_0_0_1px_rgb(0_0_0/0.12),0_4px_20px_rgb(0_0_0/0.14)]"
                     style={{
                       width: `${sheetW}px`,
                       height: `${sheetH}px`,
@@ -678,7 +673,7 @@ export function ImageToPdfStudio() {
                         {effectiveMarginPercent > 0 && (
                           <span
                             aria-hidden
-                            className="pointer-events-none absolute inset-0 border border-dashed border-accent/60"
+                            className="pointer-events-none absolute inset-0 border border-dashed border-neutral-500/50"
                           />
                         )}
                       </div>
@@ -693,12 +688,9 @@ export function ImageToPdfStudio() {
                     )}
                   </div>
 
-                  <span className="fb-num absolute left-3 top-3 bg-ink px-2.5 py-[7px] text-[12px] font-semibold leading-none text-on-ink">
-                    Page {activeIndex + 1} of {items.length}
-                  </span>
 
                   {/* Page keys */}
-                  <div className="absolute bottom-3 right-3 z-20 flex [&>*]:-ml-px">
+                  <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-0.5 rounded-xl bg-raised p-1 shadow-[0_0_0_1px_rgb(var(--c-ink)/0.08),0_2px_8px_rgb(0_0_0/0.14)]">
                     <ToolIcon
                       label="Previous page"
                       disabled={activeIndex === 0}
@@ -706,6 +698,10 @@ export function ImageToPdfStudio() {
                     >
                       <ChevronLeft size={16} aria-hidden />
                     </ToolIcon>
+                    <span className="fb-num min-w-[52px] text-center text-[13px]">
+                      <span className="sr-only">Page </span>
+                      {activeIndex + 1} <span className="text-faint">of {items.length}</span>
+                    </span>
                     <ToolIcon
                       label="Next page"
                       disabled={activeIndex === items.length - 1}
@@ -730,11 +726,7 @@ export function ImageToPdfStudio() {
                 </div>
               )}
 
-              {dragging && !dragId ? (
-                <div className="pointer-events-none absolute inset-0 z-30 grid place-items-center border-[3px] border-accent bg-canvas/85">
-                  <p className="fb-wide text-[clamp(22px,2.6vw,38px)]">Drop to add</p>
-                </div>
-              ) : null}
+              {dragging && !dragId ? <DropOver /> : null}
             </div>
 
             {stageView === "single" && activeItem ? (
@@ -748,7 +740,7 @@ export function ImageToPdfStudio() {
                   id: item.id,
                   name: `page ${index + 1}: ${item.file.name}`,
                   src: stripSource(item),
-                  badge: String(index + 1).padStart(2, "0"),
+                  badge: String(index + 1),
                 }))}
               />
             ) : null}
@@ -775,9 +767,9 @@ export function ImageToPdfStudio() {
           data-error={error ?? (noticeTone === "error" ? notice : undefined)}
         />
 
-        {error ? <Note tone="error" className="m-3 shrink-0">{error}</Note> : null}
-        {noticeError ? <Note tone="error" className="m-3 shrink-0">{noticeError}</Note> : null}
-        {noticeInfo ? <Note className="m-3 shrink-0">{noticeInfo}</Note> : null}
+        {error ? <Note tone="error" className="m-3 shrink-0 max-lg:-order-1">{error}</Note> : null}
+        {noticeError ? <Note tone="error" className="m-3 shrink-0 max-lg:-order-1">{noticeError}</Note> : null}
+        {noticeInfo ? <Note className="m-3 shrink-0 max-lg:-order-1">{noticeInfo}</Note> : null}
       </StudioStage>
 
       <StudioRail
@@ -822,7 +814,7 @@ export function ImageToPdfStudio() {
               onClick={handleCreate}
               hint={
                 items.length > 0
-                  ? `${pageLabel(settings, aspect)} · about ${formatBytes(estimate)} · downloads when it finishes`
+                  ? `${pageLabel(settings, aspect)} · about ${formatBytes(estimate)}`
                   : "Add images to get started"
               }
             />

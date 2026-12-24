@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
+import { Coins } from "lucide-react";
 import { useCredits } from "@/components/billing/CreditsProvider";
 import { SUPPORT_HREF, creditWord, dailyLine, dailyNote, dayText } from "@/components/billing/format";
-import { Arrow } from "@/components/site/kit";
+import { TEXT_LINK } from "@/components/billing/styles";
+import { buttonClasses } from "@/components/ui/Button";
 
 /**
  * The signed-in person's credits, as a small key in the top bars. Its panel breaks the total down: today's
@@ -87,17 +89,17 @@ export function BalanceBadge({ className = "", size = "md" }: { className?: stri
         aria-controls={open ? panelId : undefined}
         aria-label={`${label}. Show the breakdown`}
         title={label}
-        className={`group flex ${height} items-center gap-2 rounded-md border border-line-strong bg-panel px-3 text-[14px] transition-colors hover:border-ink ${
-          open ? "border-ink" : ""
+        className={`group flex ${height} items-center gap-2 rounded-md border border-line-strong px-3 text-[14px] transition-colors ${
+          open ? "bg-active" : "bg-raised hover:bg-hover"
         }`}
       >
-        <span aria-hidden className={`h-[8px] w-[8px] shrink-0 rounded-full ${frozen ? "bg-line-strong" : "bg-[var(--fb-coral)]"}`} />
+        <Coins size={16} strokeWidth={1.7} aria-hidden className={`shrink-0 ${frozen ? "text-faint" : "text-muted"}`} />
         {unread ? (
-          <span className="text-[12.5px] text-muted">Credits</span>
+          <span className="text-[13.5px] font-medium">Credits</span>
         ) : (
           <>
             <span className="fb-num font-semibold">{shown}</span>
-            <span className="hidden text-[12.5px] text-muted sm:inline">{total === 1 ? "credit" : "credits"}</span>
+            <span className="hidden text-[13px] text-muted sm:inline">{total === 1 ? "credit" : "credits"}</span>
           </>
         )}
       </button>
@@ -105,18 +107,20 @@ export function BalanceBadge({ className = "", size = "md" }: { className?: stri
       {open ? (
         <div
           id={panelId}
-          className="fb-unfold absolute right-0 top-[calc(100%+8px)] z-[60] w-[min(320px,calc(100vw-24px))] rounded-xl border border-line-strong bg-panel text-ink"
+          className="fb-unfold absolute right-0 top-[calc(100%+8px)] z-[60] w-[min(320px,calc(100vw-24px))] overflow-hidden rounded-xl bg-raised text-ink shadow-pop"
         >
-          <div className="flex items-end justify-between gap-4 border-b border-line px-4 pb-3 pt-4">
-            <div>
-              <p className="fb-label !text-[12px]">Your credits</p>
-              <p className="fb-wide fb-num mt-2 text-[30px]">{total === null ? (unread ? "…" : shown) : total.toLocaleString("en-IN")}</p>
-            </div>
-            {frozen ? <span className="fb-label !text-[12px] text-[var(--fb-danger)]">On hold</span> : null}
+          <div className="flex items-baseline justify-between gap-4 px-4 pb-1.5 pt-4">
+            <p className="flex items-baseline gap-2">
+              <span className="fb-num text-[26px] font-semibold leading-none tracking-[-0.02em]">
+                {total === null ? (unread ? "…" : shown) : total.toLocaleString("en-IN")}
+              </span>
+              <span className="text-[13.5px] text-muted">{total === 1 ? "credit" : "credits"} left</span>
+            </p>
+            {frozen ? <span className="text-[13px] font-medium text-danger">On hold</span> : null}
           </div>
 
           {balance ? (
-            <dl className="divide-y divide-line text-[14px]">
+            <dl className="pb-2 pt-1 text-[14px]">
               <Row
                 term="Daily"
                 value={daily?.eligible ? `${balance.daily} of ${daily.perDay}` : String(balance.daily)}
@@ -142,7 +146,7 @@ export function BalanceBadge({ className = "", size = "md" }: { className?: stri
                   <button
                     type="button"
                     onClick={() => void credits.refresh()}
-                    className="mt-2 font-semibold text-ink underline decoration-[color:var(--fb-line-strong)] underline-offset-[3px] hover:text-[var(--fb-coral-deep)]"
+                    className={`mt-2 ${TEXT_LINK}`}
                   >
                     Try again
                   </button>
@@ -158,29 +162,19 @@ export function BalanceBadge({ className = "", size = "md" }: { className?: stri
               <Link
                 href={SUPPORT_HREF}
                 onClick={() => setOpen(false)}
-                className="font-semibold text-ink underline decoration-[color:var(--fb-line-strong)] underline-offset-[3px] hover:text-[var(--fb-coral-deep)]"
+                className={TEXT_LINK}
               >
                 Contact support
               </Link>
             </p>
           ) : null}
 
-          <div className="grid grid-cols-2 border-t border-line">
-            <Link
-              href="/pricing"
-              onClick={() => setOpen(false)}
-              className="group flex h-12 items-center justify-between gap-2 border-r border-line px-4 text-[13.5px] font-semibold transition-colors hover:text-[var(--fb-coral-deep)]"
-            >
+          <div className="grid grid-cols-2 gap-2 border-t border-line px-4 py-3">
+            <Link href="/pricing" onClick={() => setOpen(false)} className={buttonClasses("primary", "md")}>
               Get credits
-              <Arrow size={14} />
             </Link>
-            <Link
-              href="/account"
-              onClick={() => setOpen(false)}
-              className="flex h-12 items-center justify-between gap-2 px-4 text-[13.5px] font-semibold transition-colors hover:text-[var(--fb-coral-deep)]"
-            >
+            <Link href="/account" onClick={() => setOpen(false)} className={buttonClasses("secondary", "md")}>
               Account
-              <Arrow size={14} />
             </Link>
           </div>
         </div>
@@ -191,12 +185,12 @@ export function BalanceBadge({ className = "", size = "md" }: { className?: stri
 
 function Row({ term, value, detail }: { term: string; value: string; detail?: string }) {
   return (
-    <div className="px-4 py-2.5">
+    <div className="px-4 py-2">
       <div className="flex items-baseline justify-between gap-3">
-        <dt className="text-muted">{term}</dt>
-        <dd className="fb-num font-semibold">{value}</dd>
+        <dt>{term}</dt>
+        <dd className="fb-num font-medium">{value}</dd>
       </div>
-      {detail ? <p className="mt-0.5 text-[12.5px] leading-[1.4] text-muted">{detail}</p> : null}
+      {detail ? <p className="mt-0.5 text-[13px] leading-[1.4] text-muted">{detail}</p> : null}
     </div>
   );
 }

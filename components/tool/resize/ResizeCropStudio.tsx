@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Crop, Download, Image as ImageIcon, Pencil, Plus, Scaling, Square } from "lucide-react";
-import { StudioDropzone, StudioChip } from "@/components/tool/studio/StudioDropzone";
+import { StudioDropzone } from "@/components/tool/studio/StudioDropzone";
 import { stripSource, useImageQueue } from "@/components/tool/studio/useImageQueue";
 import {
   ActionRow,
@@ -14,10 +14,12 @@ import {
   StartOverAction,
   StudioFrame,
   StudioStage,
+  ToolIcon,
   ToolText,
 } from "@/components/tool/kit";
+import { DropOver } from "@/components/tool/viewer/DropOver";
 import { Filmstrip } from "@/components/tool/viewer/Filmstrip";
-import { ImageViewer, Ruler, ViewTabs, type ViewMode } from "@/components/tool/viewer/ImageViewer";
+import { ImageViewer, ViewTabs, type ViewMode } from "@/components/tool/viewer/ImageViewer";
 import {
   canvasToBlob,
   downloadBlob,
@@ -421,10 +423,6 @@ export function ResizeCropStudio() {
   // Room for the picture inside the crop stage
   const availableW = Math.max(120, stageSize.width - 56);
   const availableH = Math.max(120, stageSize.height - 56);
-  const cropScale =
-    sourceWidth && sourceHeight ? Math.min(availableW / sourceWidth, availableH / sourceHeight) : 0;
-  const cropLeft = (stageSize.width - sourceWidth * cropScale) / 2;
-  const cropTop = (stageSize.height - sourceHeight * cropScale) / 2;
 
   const activeResult = activeItem ? results[activeItem.id] : null;
 
@@ -618,13 +616,13 @@ export function ResizeCropStudio() {
       : items.length > 1
         ? "Downloads as one ZIP when it finishes"
         : estimate > 0
-          ? `About ${formatBytes(estimate)} · downloads when it finishes`
+          ? `About ${formatBytes(estimate)}`
           : "Downloads when it finishes";
   const noticeError = noticeTone === "error" ? notice : null;
   const noticeInfo = noticeTone === "info" ? notice : null;
 
   return (
-    <StudioFrame id="resize" label="Image resize and crop studio">
+    <StudioFrame id="resize" className="max-lg:bg-panel" label="Image resize and crop studio">
       <StudioStage flush>
         {items.length === 0 || !activeItem ? (
           <StudioDropzone
@@ -637,13 +635,6 @@ export function ResizeCropStudio() {
             onDragOver={onDragOver}
             onDragLeave={onDragLeave}
             onDrop={onDrop}
-            chips={
-              <>
-                <StudioChip>Exact pixels</StudioChip>
-                <StudioChip>Ratio crop</StudioChip>
-                <StudioChip>Batch to ZIP</StudioChip>
-              </>
-            }
           />
         ) : (
           <div
@@ -660,13 +651,14 @@ export function ResizeCropStudio() {
               meta={
                 originalWidth && originalHeight ? (
                   <span className="fb-num">
-                    <span className="sr-only">Original size </span>
-                    {originalWidth} × {originalHeight} →{" "}
-                    <span className="font-semibold text-ink">
-                      <span className="sr-only">Output size </span>
-                      {outputWidth} × {outputHeight} px
-                    </span>
-                    {estimate > 0 ? ` · about ${formatBytes(estimate)}` : ""}
+                    {originalWidth === outputWidth && originalHeight === outputHeight ? null : (
+                      <>
+                        <span className="sr-only">Original size </span>
+                        {originalWidth} × {originalHeight} →{" "}
+                      </>
+                    )}
+                    <span className="sr-only">Output size </span>
+                    {outputWidth} × {outputHeight} px
                   </span>
                 ) : (
                   "Reading image…"
@@ -675,6 +667,9 @@ export function ResizeCropStudio() {
               onReplace={() => openPicker(activeItem.id)}
               onRemove={() => handleRemoveItem(activeItem.id)}
             >
+              {!isCrop && outputReady && activeResult ? (
+                <ViewTabs mode={viewMode} onChange={setViewMode} afterLabel="Resized" />
+              ) : null}
               {items.length === 1 ? (
                 <ToolText onClick={() => openPicker()} icon={<Plus size={14} aria-hidden />}>
                   <span>
@@ -682,63 +677,33 @@ export function ResizeCropStudio() {
                   </span>
                 </ToolText>
               ) : outputReady && activeResult ? (
-                <ToolText
+                <ToolIcon
+                  label={`Save only ${activeResult.name}`}
                   onClick={() => downloadBlob(activeResult.blob, activeResult.name)}
-                  title={`Download ${activeResult.name} (${formatBytes(activeResult.bytes)})`}
-                  icon={<Download size={14} aria-hidden />}
-                  compact
                 >
-                  Save this one
-                </ToolText>
+                  <Download size={16} aria-hidden />
+                </ToolIcon>
               ) : (
                 <ToolText onClick={handleClearAll}>Clear all</ToolText>
               )}
-              {!isCrop && outputReady && activeResult ? (
-                <ViewTabs mode={viewMode} onChange={setViewMode} afterLabel="Resized" />
-              ) : null}
             </FileRow>
 
             {isCrop ? (
-              <div className="grid min-h-[max(320px,50svh)] flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] sm:grid-cols-[22px_minmax(0,1fr)] sm:grid-rows-[22px_minmax(0,1fr)] lg:min-h-0">
-                <span aria-hidden className="hidden border-b border-r border-line bg-panel sm:block" />
-                <Ruler
-                  axis="x"
-                  length={stageSize.width}
-                  origin={cropLeft}
-                  scale={cropScale}
-                  extent={sourceWidth}
-                  from={activeCrop.x * sourceWidth}
-                  to={(activeCrop.x + activeCrop.width) * sourceWidth}
-                />
-                <Ruler
-                  axis="y"
-                  length={stageSize.height}
-                  origin={cropTop}
-                  scale={cropScale}
-                  extent={sourceHeight}
-                  from={activeCrop.y * sourceHeight}
-                  to={(activeCrop.y + activeCrop.height) * sourceHeight}
-                />
-                <div ref={setStageEl} className="relative min-h-0 min-w-0 overflow-hidden">
-                  <div className="absolute inset-0">
-                    <CropCanvas
-                      key={activeItem.id}
-                      src={currentPreview}
-                      naturalWidth={sourceWidth}
-                      naturalHeight={sourceHeight}
-                      crop={activeCrop}
-                      ratioId={settings.cropRatio}
-                      stageWidth={availableW}
-                      stageHeight={availableH}
-                      onChange={handleCropChange}
-                    />
-                  </div>
-                  {dragging ? (
-                    <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center border-[3px] border-accent bg-canvas/85">
-                      <p className="fb-wide text-[clamp(22px,2.6vw,38px)]">Drop to add</p>
-                    </div>
-                  ) : null}
+              <div ref={setStageEl} className="relative min-h-[max(320px,50svh)] min-w-0 flex-1 overflow-hidden lg:min-h-0">
+                <div className="absolute inset-0">
+                  <CropCanvas
+                    key={activeItem.id}
+                    src={currentPreview}
+                    naturalWidth={sourceWidth}
+                    naturalHeight={sourceHeight}
+                    crop={activeCrop}
+                    ratioId={settings.cropRatio}
+                    stageWidth={availableW}
+                    stageHeight={availableH}
+                    onChange={handleCropChange}
+                  />
                 </div>
+                {dragging ? <DropOver /> : null}
               </div>
             ) : (
               <ImageViewer
@@ -836,14 +801,14 @@ export function ResizeCropStudio() {
           data-error={error ?? (noticeTone === "error" ? notice : undefined)}
         />
 
-        {error ? <Note tone="error" className="m-3 shrink-0">{error}</Note> : null}
+        {error ? <Note tone="error" className="m-3 shrink-0 max-lg:-order-1">{error}</Note> : null}
         {activeFailure && !noticeError ? (
-          <Note tone="error" className="m-3 shrink-0">
+          <Note tone="error" className="m-3 shrink-0 max-lg:-order-1">
             {activeItem?.file.name} could not be done. {activeFailure}
           </Note>
         ) : null}
-        {noticeError ? <Note tone="error" className="m-3 shrink-0">{noticeError}</Note> : null}
-        {noticeInfo ? <Note className="m-3 shrink-0">{noticeInfo}</Note> : null}
+        {noticeError ? <Note tone="error" className="m-3 shrink-0 max-lg:-order-1">{noticeError}</Note> : null}
+        {noticeInfo ? <Note className="m-3 shrink-0 max-lg:-order-1">{noticeInfo}</Note> : null}
       </StudioStage>
 
       <ImageResizeSettings

@@ -1,10 +1,10 @@
 "use client";
 
-import { Cpu, FileImage, Wand2 } from "lucide-react";
 import { Field, OptionCard, Segmented } from "@/components/tool/kit";
 import { PaidSlider, PaidToggle } from "@/components/tool/paid/PaidControls";
 import { RailSection } from "@/components/tool/studio/RailSection";
 import { RailColors, RailHint, RailLabel, RailPick, RailReset } from "@/components/tool/studio/RailControls";
+import { buttonClasses } from "@/components/ui/Button";
 import { CREDITS_LIVE } from "@/lib/site/business";
 import {
   DEFAULT_UPSCALE_SETTINGS,
@@ -157,7 +157,7 @@ export function UpscalerControls({
                 <span className="flex items-baseline justify-between gap-2">
                   <span>Fast</span>
                   {CREDITS_LIVE ? (
-                    <span className="fb-num text-[13px] font-normal opacity-65">
+                    <span className="fb-num text-[13px] font-normal text-muted">
                       {creditsLabel(upscaleCredits("free", settings.factor, targetDims.width, targetDims.height))}
                     </span>
                   ) : null}
@@ -172,7 +172,7 @@ export function UpscalerControls({
                 <span className="flex items-baseline justify-between gap-2">
                   <span>Best detail</span>
                   {CREDITS_LIVE ? (
-                    <span className="fb-num text-[13px] font-normal opacity-65">
+                    <span className="fb-num text-[13px] font-normal text-muted">
                       {creditsLabel(upscaleCredits("pro", settings.factor, targetDims.width, targetDims.height))}
                     </span>
                   ) : null}
@@ -214,7 +214,7 @@ export function UpscalerControls({
           />
           {outgrown && !(validation && !validation.ok) ? <RailHint>{outgrown}</RailHint> : null}
           {validation && !validation.ok ? (
-            <div className="mt-2.5 border border-danger/35 bg-danger-soft/40 px-3 py-2 text-[12.5px] leading-snug text-danger">
+            <div className="mt-2.5 rounded-lg bg-danger-soft px-3.5 py-2.5 text-[13px] leading-[1.45] text-danger">
               <p>{validation.reason}</p>
               {validation.canCapTo4k || validation.canSwitchTo2x ? (
                 <div className="mt-2 flex flex-wrap gap-2">
@@ -222,7 +222,7 @@ export function UpscalerControls({
                     <button
                       type="button"
                       onClick={() => onPatch({ factor: 2 })}
-                      className="border border-danger bg-canvas px-2.5 py-1 text-[12px] font-semibold text-ink transition-colors hover:bg-hover hover:text-ink"
+                      className={buttonClasses("secondary", "md")}
                     >
                       Switch to 2×
                     </button>
@@ -231,7 +231,7 @@ export function UpscalerControls({
                     <button
                       type="button"
                       onClick={() => onPatch({ targetPreset: "4k" })}
-                      className="border border-danger bg-canvas px-2.5 py-1 text-[12px] font-semibold text-ink transition-colors hover:bg-hover hover:text-ink"
+                      className={buttonClasses("secondary", "md")}
                     >
                       Limit output to 4K
                     </button>
@@ -245,7 +245,7 @@ export function UpscalerControls({
         <Field label="Image type">
           <RailPick
             label="Image type"
-            columns={3}
+            columns={2}
             value={settings.profile}
             options={UPSCALE_PROFILES.map((profile) => ({ value: profile.value, label: profile.label }))}
             onChange={selectProfile}
@@ -254,9 +254,8 @@ export function UpscalerControls({
         </Field>
       </div>
 
-      <div className="-mx-4 border-t border-line px-4 sm:-mx-5 sm:px-5">
+      <div className="-mx-4 border-t border-line px-4 pt-3 sm:-mx-5 sm:px-5">
         <RailSection
-          icon={Wand2}
           title="Clean-up"
           aside={activeCleanup ? (CLEANUP_LABELS[activeCleanup.id] ?? activeCleanup.label) : "Custom"}
           defaultOpen={false}
@@ -327,7 +326,6 @@ export function UpscalerControls({
         </RailSection>
 
         <RailSection
-          icon={FileImage}
           title="File format"
           aside={activeFormat?.label ?? settings.format.toUpperCase()}
           defaultOpen={false}
@@ -393,7 +391,7 @@ export function UpscalerControls({
           </div>
         </RailSection>
 
-        <RailSection icon={Cpu} title="Model" aside={MODEL_BENEFITS[settings.engineModel]} defaultOpen={false}>
+        <RailSection title="Model" aside={MODEL_BENEFITS[settings.engineModel]} defaultOpen={false}>
           {settings.tier === "pro" ? (
             <p className="text-[13.5px] leading-relaxed text-muted">
               Best detail always runs on one model ({PRO_UPSCALE_MODEL.label}). Switch to Fast to choose

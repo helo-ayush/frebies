@@ -23,6 +23,7 @@ import { AudioPlayer } from "@/components/tool/audio/AudioPlayer";
 import { formatBytes, formatTime } from "@/components/tool/audio/format";
 import { computePeaks } from "@/components/tool/audio/useAudioFile";
 import type { SavedCustomVoice } from "@/components/tool/audio/tts/model";
+import { CUE_PILL } from "@/components/tool/audio/tts/TtsControls";
 import { loadSavedClonedVoices } from "@/components/tool/audio/tts/voice-clone-utils";
 import { GenerationExpiryBadge } from "@/components/tool/GenerationRetentionBadge";
 import {
@@ -33,14 +34,13 @@ import {
   PrimaryAction,
   STUDIO_GRID,
   SecondaryAction,
-  StageBar,
   StudioFrame,
   StudioStage,
   ToolIcon,
   ToolTabs,
   ToolText,
 } from "@/components/tool/kit";
-import { DropChip, Dropzone } from "@/components/tool/kit/Dropzone";
+import { Dropzone } from "@/components/tool/kit/Dropzone";
 import {
   HistoryButton,
   HistoryEmpty,
@@ -204,6 +204,16 @@ function plainStageDetail(label: string): string {
 const LEFT_COLUMN = "lg:col-start-1 lg:self-stretch";
 /** At least a screen tall, but free to grow with the script. */
 const STAGE_FILL = "lg:min-h-[max(540px,calc(100dvh-var(--fb-bar)-var(--fb-head)))]";
+
+/** Everything on the stage sits in one of these: player, progress, script. */
+const CARD = "rounded-xl border border-line bg-panel";
+/** Small keys grow to a thumb's size on phones. */
+const KEY = "max-lg:!h-10";
+/** Time, original, translation, remove. */
+const LINE_GRID = "sm:grid-cols-[148px_minmax(0,1fr)_minmax(0,1fr)_36px] sm:gap-x-2";
+/** A line of the script: grows with its words. */
+const LINE_INPUT =
+  "min-h-[40px] w-full min-w-0 resize-none rounded-md border px-3 py-2 text-[14px] leading-[1.5] outline-none transition-colors placeholder:text-faint focus:border-ink focus-visible:!outline-none [field-sizing:content] max-sm:text-[16px]";
 
 export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number }) {
   const { isLoaded, isSignedIn, user } = useAuthSession();
@@ -1199,6 +1209,10 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
         : 3
       : 0;
 
+  /** What the player can show and play besides the plain file. */
+  const hasCaptions = media?.kind === "video" && (segments.length > 0 || Boolean(latestCompletedForMedia));
+  const hasPreviewControls = hasCaptions || Boolean(activeDubAudioUrl);
+
   const pipelineBusy = submitting || transcribing || translating || Boolean(browserStage);
   /** A dub into the language now selected is still running, so the button tracks it. */
   const actionJob =
@@ -1222,7 +1236,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
           label={groupZipping ? "Zipping…" : `Download all ${groupDone.length} languages`}
           hint={
             groupZipping ??
-            `${groupDone.map((j) => getDubLanguageLabel(j.targetLanguage)).join(", ")} · audio and subtitles in one zip`
+            `${groupDone.map((j) => getDubLanguageLabel(j.targetLanguage)).join(", ")} · zip with subtitles`
           }
         />
         <ActionRow>
@@ -1233,7 +1247,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
             }}
             icon={<Film size={13} aria-hidden />}
           >
-            Add all to video
+            Add to video
           </SecondaryAction>
           <SecondaryAction
             onClick={() => setActiveDubJobId(null)}
@@ -1376,6 +1390,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
               {/* Drives the finished / problem sounds */}
               <span aria-hidden className="hidden" data-success={resultJob?.id} data-error={failedJob?.id ?? loadError ?? statusError ?? undefined} />
               <StageNotes
+                className="p-3 pb-0 sm:p-4 sm:pb-0"
                 failed={failedJob ? `${failedJob.error || "The dub failed."} You can try again.` : null}
                 loadError={loadError}
                 statusError={statusError}
@@ -1400,20 +1415,13 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                   const file = e.dataTransfer.files?.[0];
                   if (file) void ingestMediaFile(file);
                 }}
-                chips={
-                  <>
-                    <DropChip>{DUB_TARGET_LANGUAGES.length} languages</DropChip>
-                    <DropChip>Editable script</DropChip>
-                    <DropChip>Subtitles included</DropChip>
-                  </>
-                }
               />
             </>
           ) : (
             <div className="relative flex min-h-0 flex-1 flex-col">
               <FileRow
                 flush
-                className="shrink-0 border-b border-line"
+                className="border-b border-line"
                 icon={media.kind === "video" ? <Film size={17} aria-hidden /> : <FileAudio size={17} aria-hidden />}
                 name={media.name}
                 meta={[
@@ -1425,56 +1433,9 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                   .filter(Boolean)
                   .join(" · ")}
                 onReplace={() => fileInputRef.current?.click()}
-              >
-                {media.kind === "video" && (segments.length > 0 || latestCompletedForMedia) ? (
-                  <select
-                    aria-label="Preview caption language"
-                    value={captionMode}
-                    onChange={(e) => setCaptionMode(e.target.value as OverlayCaptionMode)}
-                    className="fb-input !h-9 !w-auto cursor-pointer !text-[13px]"
-                  >
-                    <option value="translated">Captions: translated</option>
-                    <option value="original">Captions: original</option>
-                    <option value="dual">Captions: both</option>
-                    <option value="off">Captions: off</option>
-                  </select>
-                ) : null}
-                {groupDone.length > 1 && activeDubAudioUrl ? (
-                  <select
-                    aria-label="Dubbed language to preview"
-                    value={latestCompletedForMedia?.id ?? ""}
-                    onChange={(e) => {
-                      setActiveDubJobId(e.target.value);
-                      setPreviewTrack("dubbed");
-                    }}
-                    className="fb-input !h-9 !w-auto cursor-pointer !text-[13px]"
-                  >
-                    {groupDone.map((j) => (
-                      <option key={j.id} value={j.id}>
-                        Dub: {getDubLanguageLabel(j.targetLanguage)}
-                      </option>
-                    ))}
-                  </select>
-                ) : null}
-                {activeDubAudioUrl && previewTrack === "dubbed" ? <AiLabel /> : null}
-                {activeDubAudioUrl ? (
-                  <ToolTabs
-                    label="Preview audio"
-                    options={[
-                      { value: "original", label: "Original" },
-                      {
-                        value: "dubbed",
-                        label: "Dubbed",
-                        title: getDubLanguageLabel(
-                          latestCompletedForMedia?.targetLanguage || settings.targetLanguage,
-                        ),
-                      },
-                    ]}
-                    value={previewTrack}
-                    onChange={setPreviewTrack}
-                  />
-                ) : null}
-              </FileRow>
+              />
+
+              <div className="flex min-h-0 flex-1 flex-col gap-3 p-3 sm:gap-4 sm:p-4">
 
               <StageNotes
                 failed={failedJob ? `${failedJob.error || "The dub failed."} You can try again.` : null}
@@ -1484,15 +1445,13 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
               />
 
               {!activeDubJobId && !runningJob && !dubPickerDismissed && pickerCandidateDubs.length > 0 ? (
-                <div className="shrink-0 border-b border-line bg-panel px-4 py-3 sm:px-5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-[13.5px] font-semibold text-ink">
-                      Attach a previous dub to preview with this file?
-                    </p>
+                <div className={`shrink-0 p-3 sm:px-4 ${CARD}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                    <p className="text-[14px] font-medium">Attach a previous dub to preview with this file?</p>
                     <button
                       type="button"
                       onClick={() => setDubPickerDismissed(true)}
-                      className="text-[12.5px] font-medium text-muted hover:text-ink hover:underline"
+                      className="-mr-2 h-9 rounded-md px-2.5 max-sm:-ml-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-hover hover:text-ink"
                     >
                       Start fresh
                     </button>
@@ -1512,15 +1471,10 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                               setSegments(cand.segments);
                             }
                           }}
-                          className="inline-flex max-w-full items-center gap-2 border border-line-strong bg-canvas px-3 py-1.5 text-left text-[13px] transition-colors hover:border-accent-deep hover:text-accent-deep"
+                          className="inline-flex min-h-[36px] max-w-full items-center gap-2 rounded-lg bg-hover px-3 py-1.5 text-left text-[13px] transition-colors hover:bg-active max-lg:min-h-[40px]"
                         >
-                          <span className="font-semibold">{getDubLanguageLabel(cand.targetLanguage)}</span>
-                          <span className="truncate text-muted">{cand.sourceVideoName}</span>
-                          {sameFile ? (
-                            <span className="shrink-0 bg-accent-deep px-1.5 py-0.5 text-[10.5px] font-semibold tracking-wide text-white">
-                              Same file
-                            </span>
-                          ) : null}
+                          <span className="shrink-0 font-medium">{getDubLanguageLabel(cand.targetLanguage)}</span>
+                          <span className="truncate text-muted">{sameFile ? "Same file" : cand.sourceVideoName}</span>
                         </button>
                       );
                     })}
@@ -1540,10 +1494,65 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                 onVolume={(value) => {
                   if (syncedAudioRef.current) syncedAudioRef.current.volume = value;
                 }}
-                className={`shrink-0 ${media.kind === "video" ? "h-[clamp(320px,56vh,680px)]" : "h-[clamp(280px,40vh,420px)]"}`}
+                ratio={media.width > 0 && media.height > 0 ? media.width / media.height : undefined}
+                className={`shrink-0 overflow-hidden ${CARD}`}
+                controls={
+                  hasPreviewControls ? (
+                    <>
+                      {activeDubAudioUrl && previewTrack === "dubbed" ? <AiLabel className="max-sm:order-last" /> : null}
+                      {activeDubAudioUrl ? (
+                        <ToolTabs
+                          label="Preview audio"
+                          options={[
+                            { value: "original", label: "Original" },
+                            {
+                              value: "dubbed",
+                              label: "Dubbed",
+                              title: getDubLanguageLabel(
+                                latestCompletedForMedia?.targetLanguage || settings.targetLanguage,
+                              ),
+                            },
+                          ]}
+                          value={previewTrack}
+                          onChange={setPreviewTrack}
+                        />
+                      ) : null}
+                      {groupDone.length > 1 && activeDubAudioUrl ? (
+                        <select
+                          aria-label="Dubbed language to preview"
+                          value={latestCompletedForMedia?.id ?? ""}
+                          onChange={(e) => {
+                            setActiveDubJobId(e.target.value);
+                            setPreviewTrack("dubbed");
+                          }}
+                          className="fb-input !h-9 !w-auto max-w-full cursor-pointer !pr-8 !text-[13px] max-lg:!h-10"
+                        >
+                          {groupDone.map((j) => (
+                            <option key={j.id} value={j.id}>
+                              {getDubLanguageLabel(j.targetLanguage)}
+                            </option>
+                          ))}
+                        </select>
+                      ) : null}
+                      {hasCaptions ? (
+                        <select
+                          aria-label="Preview caption language"
+                          value={captionMode}
+                          onChange={(e) => setCaptionMode(e.target.value as OverlayCaptionMode)}
+                          className="fb-input !h-9 !w-auto max-w-full cursor-pointer !pr-8 !text-[13px] max-lg:!h-10"
+                        >
+                          <option value="translated">Captions: translated</option>
+                          <option value="original">Captions: original</option>
+                          <option value="dual">Captions: both</option>
+                          <option value="off">Captions: off</option>
+                        </select>
+                      ) : null}
+                    </>
+                  ) : null
+                }
                 captions={
                   activeCaptionSegment && captionMode !== "off" ? (
-                    <div className="max-w-[92%] bg-ink/90 px-4 py-2 text-center text-white">
+                    <div className="max-w-[92%] rounded-lg bg-black/75 px-3.5 py-1.5 text-center text-white">
                       {(captionMode === "translated" || captionMode === "dual") && (
                         <p className="text-[clamp(14px,1.25vw,20px)] font-medium leading-snug">
                           {stripDramaTagsForSubtitles(
@@ -1555,7 +1564,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                         <p
                           className={
                             captionMode === "dual"
-                              ? "mt-0.5 text-[clamp(12.5px,1vw,16px)] leading-snug text-white/65"
+                              ? "mt-0.5 text-[clamp(12.5px,1vw,16px)] leading-snug text-white/75"
                               : "text-[clamp(14px,1.25vw,20px)] font-medium leading-snug"
                           }
                         >
@@ -1584,84 +1593,76 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
               {segments.length === 0 ? (
                 <section
                   aria-label="Script"
-                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line bg-panel px-4 py-3 sm:px-5"
+                  className={`flex shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-3 p-4 ${CARD}`}
                 >
-                  <p className="text-[14px] text-muted" role={scriptNotReady && runningJob ? "status" : undefined}>
-                    {scriptNotReady && runningJob ? (
-                      <>The script isn&rsquo;t ready yet. The dub that is running is still making it.</>
-                    ) : (
-                      <>
-                        Want to read and edit the words before dubbing?{" "}
-                        <span className="text-faint">Optional, {scriptCostText}.</span>
-                      </>
-                    )}
-                  </p>
-                  <span className="flex [&>*]:-ml-px">
+                  <div className="min-w-0 flex-1 basis-[260px]">
+                    <h3 className="text-[14px] font-semibold">
+                      Script <span className="font-normal text-faint">optional</span>
+                    </h3>
+                    <p
+                      className="mt-0.5 text-[13px] leading-snug text-muted"
+                      role={scriptNotReady && runningJob ? "status" : undefined}
+                    >
+                      {scriptNotReady && runningJob
+                        ? "The script isn\u2019t ready yet. The dub that is running is still making it."
+                        : "Read and edit the words before you dub."}
+                    </p>
+                  </div>
+                  <span className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:[&>*]:w-full max-sm:[&>*]:justify-center">
+                    <ToolText
+                      onClick={() => captionInputRef.current?.click()}
+                      icon={<Captions size={15} aria-hidden />}
+                      className={KEY}
+                    >
+                      Import subtitles
+                    </ToolText>
                     <ToolText
                       onClick={showScript}
                       disabled={Boolean(browserStage) || transcribing || submitting}
                       title={runningJob ? undefined : `Transcribe and translate: ${scriptCostText}`}
+                      className={KEY}
                       icon={
                         transcribing ? (
-                          <Loader2 size={14} className="animate-spin" aria-hidden />
+                          <Loader2 size={15} className="animate-spin" aria-hidden />
                         ) : (
-                          <Wand2 size={14} aria-hidden />
+                          <Wand2 size={15} aria-hidden />
                         )
                       }
                     >
                       Show the script
-                    </ToolText>
-                    <ToolText onClick={() => captionInputRef.current?.click()} icon={<Captions size={14} aria-hidden />}>
-                      Import subtitles
+                      {runningJob ? null : <span className="font-normal text-muted">{scriptCostText}</span>}
                     </ToolText>
                   </span>
                 </section>
               ) : (
-              <section aria-label="Script" className="flex flex-1 flex-col bg-panel">
-                <StageBar
-                  className="!bg-panel"
-                  end={
-                    <>
-                      {/* Both start a paid step: the price is on the key (transcribing pays again; translating is free for a day after). */}
+                <section aria-label="Script" className={`flex shrink-0 flex-col overflow-hidden ${CARD}`}>
+                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 pb-1 pt-3">
+                    <h3 className="text-[15px] font-semibold">
+                      Script{" "}
+                      <span className="fb-num pl-1 text-[13px] font-normal text-faint">
+                        {segments.length} {segments.length === 1 ? "line" : "lines"}
+                      </span>
+                    </h3>
+                    <span className="flex flex-wrap items-center gap-2">
+                      {/* Starts a paid step: the price is on the key (free for a day after it was paid). */}
                       <PaidText
-                        label={segments.length > 0 ? "Transcribe again" : "Transcribe"}
-                        cost={scriptCost}
+                        label="Translate again"
+                        cost={translateCost}
                         estimate
-                        onRun={showScript}
-                        disabled={Boolean(browserStage) || transcribing || submitting || Boolean(runningJob)}
-                        title={runningJob ? "The dub that is running makes its own script" : undefined}
+                        onRun={() => void handleTranslateOnly()}
+                        disabled={translating}
+                        className={KEY}
                         icon={
-                          transcribing ? (
+                          translating ? (
                             <Loader2 size={14} className="animate-spin" aria-hidden />
                           ) : (
-                            <Wand2 size={14} aria-hidden />
+                            <Languages size={14} aria-hidden />
                           )
                         }
                       />
-                      {segments.length > 0 ? (
-                        <PaidText
-                          label="Translate again"
-                          cost={translateCost}
-                          estimate
-                          onRun={() => void handleTranslateOnly()}
-                          disabled={translating}
-                          icon={
-                            translating ? (
-                              <Loader2 size={14} className="animate-spin" aria-hidden />
-                            ) : (
-                              <Languages size={14} aria-hidden />
-                            )
-                          }
-                        />
-                      ) : null}
-                      <ToolText
-                        onClick={() => captionInputRef.current?.click()}
-                        icon={<Captions size={14} aria-hidden />}
-                      >
-                        Import
-                      </ToolText>
                       <ToolText
                         icon={<Plus size={14} aria-hidden />}
+                        className={KEY}
                         onClick={() => {
                           const lastEnd = segments[segments.length - 1]?.endSec ?? 0;
                           const maxDur = media.duration || Math.max(lastEnd + 10, 60);
@@ -1681,128 +1682,122 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                           ]);
                         }}
                       >
-                        Line
+                        Add a line
                       </ToolText>
-                    </>
-                  }
-                >
-                  <h3 className="fb-wide text-[18px]">Script</h3>
-                  {segments.length > 0 ? (
-                    <span className="fb-num text-[13px] text-faint">
-                      [{segments.length} {segments.length === 1 ? "line" : "lines"}]
                     </span>
-                  ) : null}
-                </StageBar>
+                  </div>
 
-                {(
-                  <>
-                    <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-4 py-3 sm:px-5">
-                      <span
-                        className="mr-1.5 text-[13px] text-muted"
-                        title="Cues shape how a line is spoken. They never appear in subtitles."
+                  <div
+                    role="group"
+                    aria-label="Add a delivery cue"
+                    className="flex items-center gap-1.5 border-b border-line px-4 pb-3 pt-2 max-lg:overflow-x-auto max-lg:[scrollbar-width:none] lg:flex-wrap"
+                  >
+                    <span
+                      className="mr-1.5 shrink-0 text-[13px] text-muted"
+                      title="Cues shape how a line is spoken. They never appear in subtitles."
+                    >
+                      Add a cue
+                    </span>
+                    {DUB_EXPRESSION_TAGS.map((t) => (
+                      <button
+                        key={t.tag}
+                        type="button"
+                        onClick={() => insertExpressionTagIntoFocused(t.tag)}
+                        title={`Insert ${t.tag} into the selected line`}
+                        className={CUE_PILL}
                       >
-                        Add a delivery cue
-                      </span>
-                      {DUB_EXPRESSION_TAGS.map((t) => (
-                        <ToolText
-                          key={t.tag}
-                          onClick={() => insertExpressionTagIntoFocused(t.tag)}
-                          title={`Insert ${t.tag} into the selected line`}
-                          className="!h-8 !px-2.5 !normal-case"
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div
+                    aria-hidden
+                    className={`hidden px-4 pb-1.5 pt-3 text-[12.5px] text-faint sm:grid ${LINE_GRID}`}
+                  >
+                    <span className="pl-2.5">Time</span>
+                    <span className="pl-3">Original</span>
+                    <span className="truncate pl-3">{targetLabel}</span>
+                  </div>
+
+                  <ol className="studio-main max-h-[min(70vh,680px)] overflow-y-auto pb-2">
+                    {segments.map((seg, idx) => {
+                      const live = mediaCurrentSec >= seg.startSec && mediaCurrentSec <= seg.endSec;
+                      return (
+                        <li
+                          key={seg.id}
+                          className={`relative grid gap-x-2 gap-y-1 px-4 py-1.5 transition-colors max-sm:border-b max-sm:border-line max-sm:py-3 max-sm:last:border-b-0 ${LINE_GRID} ${
+                            live ? "bg-hover" : ""
+                          }`}
                         >
-                          {t.label}
-                        </ToolText>
-                      ))}
-                    </div>
-
-                    <ol className="studio-main max-h-[560px] overflow-y-auto">
-                      {segments.map((seg, idx) => {
-                        const isRefSource = speakerRef && Math.abs(speakerRef.startSec - seg.startSec) < 0.25;
-                        const live = mediaCurrentSec >= seg.startSec && mediaCurrentSec <= seg.endSec;
-                        return (
-                          <li
-                            key={seg.id}
-                            className={`relative grid gap-3 border-b border-line px-4 py-4 sm:grid-cols-[164px_minmax(0,1fr)] sm:px-5 ${
-                              live ? "bg-canvas" : ""
-                            }`}
-                          >
-                            {live ? <span aria-hidden className="absolute inset-y-0 left-0 w-[4px] bg-accent" /> : null}
-                            <div className="flex flex-row flex-wrap items-start justify-between gap-2 sm:flex-col sm:justify-start">
-                              <ToolText
-                                title="Play from this line"
-                                className="fb-num !normal-case"
-                                icon={
-                                  <svg aria-hidden width="9" height="9" viewBox="0 0 12 12" fill="currentColor">
-                                    <path d="M2 .8 11 6l-9 5.2z" />
-                                  </svg>
+                          <div className="flex min-w-0 items-center gap-2 max-sm:pr-10 sm:flex-col sm:items-start sm:gap-0">
+                            <button
+                              type="button"
+                              title="Play from this line"
+                              className="fb-num inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-md px-2.5 text-[13px] text-muted transition-colors hover:bg-active hover:text-ink max-sm:-ml-2.5 max-sm:h-10"
+                              onClick={() => {
+                                const el = videoElRef.current;
+                                if (el) {
+                                  el.currentTime = seg.startSec;
+                                  void el.play().catch(() => {});
                                 }
-                                onClick={() => {
-                                  const el = videoElRef.current;
-                                  if (el) {
-                                    el.currentTime = seg.startSec;
-                                    void el.play().catch(() => {});
-                                  }
-                                }}
-                              >
-                                {formatTime(seg.startSec, true)}–{formatTime(seg.endSec, true)}
-                              </ToolText>
+                              }}
+                            >
+                              <svg aria-hidden width="9" height="9" viewBox="0 0 12 12" fill="currentColor">
+                                <path d="M2 .8 11 6l-9 5.2z" />
+                              </svg>
+                              {formatTime(seg.startSec, true)}–{formatTime(seg.endSec, true)}
+                            </button>
+                            {typeof seg.speaker === "number" && (
+                              <span className="truncate text-[12.5px] text-faint sm:pl-2.5">Speaker {seg.speaker + 1}</span>
+                            )}
+                          </div>
 
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                {typeof seg.speaker === "number" && (
-                                  <span className="border border-line-strong px-2 py-1 text-[12.5px] text-muted">
-                                    Speaker {seg.speaker + 1}
-                                  </span>
-                                )}
-                                <ToolIcon
-                                  label={`Remove segment ${idx + 1}`}
-                                  slot="line-remove"
-                                  className="!h-7 !w-7"
-                                  onClick={() => setSegments((cur) => cur.filter((x) => x.id !== seg.id))}
-                                >
-                                  <Trash2 size={13} aria-hidden />
-                                </ToolIcon>
-                              </div>
-                            </div>
+                          <textarea
+                            rows={1}
+                            value={seg.sourceText}
+                            aria-label={`Original text, line ${idx + 1}`}
+                            placeholder="Original line"
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setSegments((cur) => cur.map((x) => (x.id === seg.id ? { ...x, sourceText: val } : x)));
+                            }}
+                            className={`${LINE_INPUT} border-transparent bg-transparent text-muted hover:border-line-strong focus:bg-raised focus:text-ink max-sm:!px-0`}
+                          />
+                          <textarea
+                            rows={1}
+                            value={seg.translatedText}
+                            aria-label={`${targetLabel} translation, line ${idx + 1}`}
+                            onFocus={() => {
+                              focusedSegmentIdRef.current = seg.id;
+                            }}
+                            placeholder={`${targetLabel} translation`}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setSegments((cur) =>
+                                cur.map((x) => (x.id === seg.id ? { ...x, translatedText: val } : x)),
+                              );
+                            }}
+                            className={`${LINE_INPUT} border-line bg-raised hover:border-line-strong`}
+                          />
+                          <ToolIcon
+                            label={`Remove segment ${idx + 1}`}
+                            slot="line-remove"
+                            className="max-sm:absolute max-sm:right-2 max-sm:top-3 max-sm:!h-10 max-sm:!w-10"
+                            onClick={() => setSegments((cur) => cur.filter((x) => x.id !== seg.id))}
+                          >
+                            <Trash2 size={15} aria-hidden />
+                          </ToolIcon>
+                        </li>
+                      );
+                    })}
+                  </ol>
 
-                            <div className="grid gap-2 sm:grid-cols-2">
-                              <textarea
-                                rows={2}
-                                value={seg.sourceText}
-                                aria-label={`Original text, line ${idx + 1}`}
-                                placeholder="Original line"
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setSegments((cur) =>
-                                    cur.map((x) => (x.id === seg.id ? { ...x, sourceText: val } : x)),
-                                  );
-                                }}
-                                className="fb-input resize-none !bg-canvas !text-[14.5px]"
-                              />
-                              <textarea
-                                rows={2}
-                                value={seg.translatedText}
-                                aria-label={`${targetLabel} translation, line ${idx + 1}`}
-                                onFocus={() => {
-                                  focusedSegmentIdRef.current = seg.id;
-                                }}
-                                placeholder={`${targetLabel} translation`}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setSegments((cur) =>
-                                    cur.map((x) => (x.id === seg.id ? { ...x, translatedText: val } : x)),
-                                  );
-                                }}
-                                className="fb-input resize-none !text-[14.5px]"
-                              />
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ol>
-
-                    <div className="flex flex-wrap items-center gap-2 px-4 py-3 text-[13px] text-muted sm:px-5">
-                      <span className="mr-1">Download subtitles</span>
+                  <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line px-4 py-3 text-[13px] text-muted">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="mr-0.5">Download subtitles</span>
                       <ToolText
+                        className={KEY}
                         onClick={() =>
                           downloadTextBlob(
                             buildSrtFromSegments(segments, false),
@@ -1813,6 +1808,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                         Original
                       </ToolText>
                       <ToolText
+                        className={KEY}
                         onClick={() =>
                           downloadTextBlob(
                             buildSrtFromSegments(segments, translatedCount > 0),
@@ -1822,11 +1818,38 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                       >
                         Translated
                       </ToolText>
-                    </div>
-                  </>
-                )}
-              </section>
+                    </span>
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="mr-0.5">Replace this script</span>
+                      <ToolText
+                        onClick={() => captionInputRef.current?.click()}
+                        icon={<Captions size={14} aria-hidden />}
+                        className={KEY}
+                      >
+                        Import
+                      </ToolText>
+                      {/* Transcribing pays again: the price is on the key. */}
+                      <PaidText
+                        label="Transcribe again"
+                        cost={scriptCost}
+                        estimate
+                        onRun={showScript}
+                        disabled={Boolean(browserStage) || transcribing || submitting || Boolean(runningJob)}
+                        title={runningJob ? "The dub that is running makes its own script" : undefined}
+                        className={KEY}
+                        icon={
+                          transcribing ? (
+                            <Loader2 size={14} className="animate-spin" aria-hidden />
+                          ) : (
+                            <Wand2 size={14} aria-hidden />
+                          )
+                        }
+                      />
+                    </span>
+                  </div>
+                </section>
               )}
+              </div>
 
               {dragging ? <DropOver label="Drop to replace" /> : null}
             </div>
@@ -1879,7 +1902,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                         setGateAction("dub videos and keep them for 24 hours");
                         setGateOpen(true);
                       }}
-                      className="font-semibold text-ink underline decoration-line-strong underline-offset-4 transition-colors hover:text-accent-deep"
+                      className="font-semibold text-ink underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-ink"
                     >
                       Sign in or create a free account
                     </button>
@@ -1929,6 +1952,9 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                         }}
                         onDownloadText={downloadTextBlob}
                         onEditLines={(picked) => setLineEditJobId(picked.id)}
+                        zipOnStage={
+                          stageJob?.groupId === job.groupId && groupRunning.length === 0 && groupDone.length > 0 && !pipelineBusy
+                        }
                       />
                     );
                   }
@@ -1947,7 +1973,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                       thumb={
                         <HistoryThumb>
                           {isRunning ? (
-                            <Loader2 size={18} className="animate-spin text-accent" aria-hidden />
+                            <Loader2 size={18} className="animate-spin" aria-hidden />
                           ) : (
                             <Film size={18} aria-hidden />
                           )}
@@ -1995,9 +2021,9 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                               >
                                 Add to video
                               </HistoryButton>
-                              {job.downloadUrl ? (
+                              {/* The dub on the stage already has the big download key in view. */}
+                              {job.downloadUrl && !(job.id === downloadJob?.id && stageGroup.length <= 1) ? (
                                 <HistoryButton
-                                  loud
                                   href={job.downloadUrl}
                                   filename={job.fileName}
                                   icon={<Download size={14} aria-hidden />}
@@ -2018,7 +2044,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                       }
                     >
                       {job.status === "completed" && job.audioUrl ? (
-                        <div className="space-y-3 px-4 pb-4 sm:px-6">
+                        <div className="space-y-3 px-4 pb-4">
                           <AudioPlayer
                             src={job.audioUrl}
                             duration={Math.max(1, job.durationSeconds)}
@@ -2164,15 +2190,17 @@ function StageNotes({
   loadError,
   statusError,
   onDismiss,
+  className = "",
 }: {
   failed: string | null;
   loadError: string | null;
   statusError: string | null;
   onDismiss: () => void;
+  className?: string;
 }) {
   if (!failed && !loadError && !statusError) return null;
   return (
-    <div className="shrink-0 space-y-2 p-3">
+    <div className={`shrink-0 space-y-2 ${className}`}>
       {failed ? <Note tone="error">{failed}</Note> : null}
       {loadError ? <Note tone="error">{loadError}</Note> : null}
       {statusError ? (
@@ -2189,7 +2217,7 @@ function StageNotes({
 
 const DUB_STEPS = ["Upload", "Separate", "Transcribe", "Translate", "Voices", "Mix"] as const;
 
-/** The whole pipeline in one place: four cells, and one progress line for the active one. */
+/** What is happening now, one progress line, and where that is on the way. */
 function DubStepper({
   activeStep,
   stepsDone,
@@ -2206,8 +2234,26 @@ function DubStepper({
   title?: string;
 }) {
   return (
-    <div className="shrink-0 border-b border-line bg-panel">
-      <ol className="grid grid-cols-6" aria-label="Dubbing steps">
+    <div className={`shrink-0 p-4 ${CARD}`}>
+      {label ? (
+        <div role="status" title={title}>
+          <div className="flex items-center justify-between gap-3 text-[14px]">
+            <span className="min-w-0 truncate font-medium">
+              {label}
+              {detail ? <span className="font-normal text-muted"> · {detail}</span> : null}
+            </span>
+            {percent !== null ? <span className="fb-num shrink-0 text-muted">{Math.round(percent)}%</span> : null}
+          </div>
+          <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-active">
+            <div
+              className={`h-full rounded-full bg-accent transition-[width] duration-[1200ms] ease-linear ${percent === null ? "animate-pulse" : ""}`}
+              style={{ width: percent === null ? "100%" : `${Math.max(4, Math.min(100, percent))}%` }}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      <ol className={`flex flex-wrap items-center gap-x-4 gap-y-1.5 ${label ? "mt-3" : ""}`} aria-label="Dubbing steps">
         {DUB_STEPS.map((name, index) => {
           const active = activeStep === index;
           const done = !active && ((activeStep !== null && index < activeStep) || index < stepsDone);
@@ -2215,52 +2261,23 @@ function DubStepper({
             <li
               key={name}
               aria-current={active ? "step" : undefined}
-              className={`relative flex min-h-[52px] min-w-0 items-center gap-2 border-l border-line px-2 first:border-l-0 max-xl:justify-center xl:px-3.5 ${
-                active ? "bg-raised" : ""
+              className={`inline-flex items-center gap-1.5 text-[13px] ${
+                active ? "font-medium text-ink" : done ? "text-muted" : "text-faint"
               }`}
             >
-              <span
-                className={`fb-num grid h-6 w-6 shrink-0 place-items-center text-[12.5px] font-semibold max-xl:hidden ${
-                  done ? "bg-accent-deep text-white" : active ? "bg-accent-deep text-white" : "border border-line-strong text-faint"
-                }`}
-              >
-                {done ? (
-                  <Check size={13} strokeWidth={3} aria-hidden />
-                ) : active ? (
-                  <Loader2 size={13} className="animate-spin" aria-hidden />
-                ) : (
-                  index + 1
-                )}
-              </span>
-              <span className={`truncate text-[11.5px] xl:text-[12.5px] ${active || done ? "font-semibold" : "text-muted"}`}>
-                {name}
-                {done ? <span className="sr-only"> (done)</span> : null}
-              </span>
-              {active ? <span aria-hidden className="absolute inset-x-0 bottom-0 h-[2px] bg-accent" /> : null}
+              {done ? (
+                <Check size={14} strokeWidth={2.4} aria-hidden />
+              ) : active ? (
+                <Loader2 size={14} className="animate-spin" aria-hidden />
+              ) : (
+                <span aria-hidden className="mx-[4px] h-1.5 w-1.5 rounded-full bg-line-strong" />
+              )}
+              {name}
+              {done ? <span className="sr-only"> (done)</span> : null}
             </li>
           );
         })}
       </ol>
-
-      {label ? (
-        <div className="border-t border-line px-4 py-3 sm:px-5" role="status" title={title}>
-          <div className="flex items-center justify-between gap-3 text-[14px]">
-            <span className="min-w-0 truncate font-semibold">
-              {label}
-              {detail ? <span className="font-normal text-muted"> · {detail}</span> : null}
-            </span>
-            {percent !== null ? (
-              <span className="fb-num shrink-0 text-muted">{Math.round(percent)}%</span>
-            ) : null}
-          </div>
-          <div className="mt-2 h-[6px] overflow-hidden bg-line-strong/50">
-            <div
-              className={`h-full bg-accent transition-[width] duration-[1200ms] ease-linear ${percent === null ? "fb-blink" : ""}`}
-              style={{ width: percent === null ? "100%" : `${Math.max(4, Math.min(100, percent))}%` }}
-            />
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }

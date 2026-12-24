@@ -40,10 +40,10 @@ export function ShapeGrid({ onPick, active }: { onPick: (kind: string) => void; 
     <div>
       {GROUPS.map((group) => (
         <div key={group}>
-          <p className="sticky top-0 z-[1] border-y border-line bg-canvas px-3 py-1.5 text-[12px] text-muted first:border-t-0">
+          <p className="sticky top-0 z-[1] bg-raised px-4 pb-1 pt-2.5 text-[12.5px] text-faint">
             {group}
           </p>
-          <div className="grid grid-cols-8 p-1.5">
+          <div className="grid grid-cols-8 px-2 pb-1">
             {SHAPES.filter((def) => def.group === group).map((def) => (
               <button
                 key={def.kind}
@@ -54,7 +54,7 @@ export function ShapeGrid({ onPick, active }: { onPick: (kind: string) => void; 
                 data-sound="select"
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => onPick(def.kind)}
-                className={`grid h-9 place-items-center ${active === def.kind ? "fb-ed-on" : "hover:bg-hover"}`}
+                className={`grid h-9 place-items-center rounded-md ${active === def.kind ? "fb-ed-on" : "hover:bg-hover"}`}
               >
                 <ShapeIcon def={def} />
               </button>

@@ -20,8 +20,8 @@ const FORMATS: { value: Format; label: string; hint: string; icon: ReactNode }[]
   { value: "pdf", label: "PDF", hint: "Exactly as you see it", icon: <FileType {...ICON} /> },
   { value: "docx", label: "Word", hint: ".docx", icon: <FileText {...ICON} /> },
   { value: "odt", label: "OpenDocument", hint: ".odt", icon: <FileText {...ICON} /> },
-  { value: "rtf", label: "Rich text", hint: ".rtf, opens in any Word", icon: <FileText {...ICON} /> },
-  { value: "pptx", label: "PowerPoint", hint: ".pptx, a slide per page", icon: <Presentation {...ICON} /> },
+  { value: "rtf", label: "Rich text", hint: ".rtf", icon: <FileText {...ICON} /> },
+  { value: "pptx", label: "PowerPoint", hint: ".pptx, as slides", icon: <Presentation {...ICON} /> },
   { value: "xlsx", label: "Excel", hint: ".xlsx, the tables", icon: <FileSpreadsheet {...ICON} /> },
   { value: "png", label: "PNG", hint: "Pictures of the pages", icon: <FileImage {...ICON} /> },
   { value: "jpg", label: "JPG", hint: "Smaller pictures", icon: <FileImage {...ICON} /> },
@@ -116,7 +116,7 @@ export function SaveDialog({
               },
             });
           }}
-          className="fb-btn w-full"
+          className="fb-btn ml-auto !flex w-fit min-w-[180px] max-sm:w-full"
         >
           {picture && count > 1
             ? `Save ${count} pictures in a zip`
@@ -133,14 +133,14 @@ export function SaveDialog({
               aria-pressed={format === item.value}
               data-sound="select"
               onClick={() => store.setView({ format: item.value })}
-              className={`flex items-center gap-2.5 border px-3 py-2.5 text-left ${
-                format === item.value ? "fb-ed-tile-on" : "border-line-strong bg-white hover:border-ink"
+              className={`flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                format === item.value ? "fb-ed-tile-on" : "border-line-strong bg-raised hover:bg-hover"
               }`}
             >
               {item.icon}
               <span className="min-w-0">
                 <span className="block text-[14px] leading-tight">{item.label}</span>
-                <span className={`block truncate text-[11.5px] leading-tight text-muted`}>{item.hint}</span>
+                <span className="mt-0.5 block truncate text-[12px] leading-tight text-muted">{item.hint}</span>
               </span>
             </button>
           ))}
@@ -209,7 +209,7 @@ export function SaveDialog({
               Lock it with a password
             </Tick>
             {lock ? (
-              <div className="mt-2 border border-line bg-canvas p-3.5">
+              <div className="mt-2 rounded-lg bg-hover p-4">
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="text-[13px] text-muted">
                     Password to open it
@@ -244,7 +244,7 @@ export function SaveDialog({
                     </Tick>
                   ))}
                 </div>
-                <p className="mt-2 text-[12.5px] leading-snug text-muted">
+                <p className="mt-2 text-[13px] leading-snug text-muted">
                   Keep the password safe: without it nobody can open the file again, and it is not stored anywhere.
                 </p>
               </div>
@@ -258,7 +258,7 @@ export function SaveDialog({
       format === "html" ||
       format === "md" ||
       format === "txt" ? (
-        <p className="px-5 py-4 text-[13px] leading-snug text-muted">
+        <p className="px-5 pb-5 text-[13px] leading-snug text-muted">
           Words, lists, tables and pictures come along as text that flows. Drawings and exact places are kept as far as
           the kind of file allows.
         </p>

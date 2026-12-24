@@ -7,7 +7,7 @@ import { MARGINS, UNITS, marginText, presetOf, sameMargin, type Unit } from "./e
 import { pageBox, type Margin } from "./model";
 import { fileMargins, filesOpen, setMargin, type Reach } from "./pages";
 import { useEditor, type EditorStore } from "./store";
-import { MenuRow, NumberBox } from "./ui";
+import { Caret, MenuRow, NumberBox, TRACK, segment } from "./ui";
 
 const SIDES = ["top", "bottom", "left", "right"] as const;
 const SIDE_NAMES = { top: "Top", bottom: "Bottom", left: "Left", right: "Right" };
@@ -48,7 +48,7 @@ export function MarginBoxes({
           );
         })}
       </div>
-      <div role="group" aria-label="Unit" className="mt-3 flex border border-line-strong">
+      <div role="group" aria-label="Unit" className={`mt-3 ${TRACK}`}>
         {(Object.keys(UNITS) as Unit[]).map((item) => (
           <button
             key={item}
@@ -56,7 +56,7 @@ export function MarginBoxes({
             aria-pressed={unit === item}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => onUnit(item)}
-            className={`h-8 flex-1 border-l border-line-strong text-[12.5px] first:border-l-0 ${unit === item ? "fb-ed-on" : "bg-white hover:bg-hover"}`}
+            className={`flex-1 !px-1 ${segment(unit === item)}`}
           >
             {UNITS[item].label}
           </button>
@@ -86,10 +86,10 @@ export function MarginMenu({ store }: { store: EditorStore }) {
     ...(files > 1 ? [{ value: "all" as Reach, label: "All pages" }] : []),
   ];
   return (
-    <Drop label="Margins" icon={<SquareDashed {...ICON} />} text={`Margins: ${label}`} width={290}>
+    <Drop label="Margins" icon={<SquareDashed {...ICON} />} text={`Margins: ${label}`} width={324}>
       {(close) => (
         <div>
-          <div role="group" aria-label="Which pages" className="flex border-b border-line">
+          <div role="group" aria-label="Which pages" className={`m-2 ${TRACK}`}>
             {reaches.map((item) => (
               <button
                 key={item.value}
@@ -97,14 +97,14 @@ export function MarginMenu({ store }: { store: EditorStore }) {
                 aria-pressed={reach === item.value}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => setReach(item.value)}
-                className={`h-9 flex-1 border-l border-line text-[12.5px] font-medium first:border-l-0 ${reach === item.value ? "fb-ed-on" : "hover:bg-hover"}`}
+                className={`flex-1 !px-1 ${segment(reach === item.value)}`}
               >
                 {item.label}
               </button>
             ))}
           </div>
           {mixed ? (
-            <p className="border-b border-line bg-accent-soft px-3 py-2 text-[12.5px] leading-snug">
+            <p className="mx-2 mb-2 rounded-md bg-hover px-3 py-2 text-[13px] leading-snug text-muted">
               Pages here have different margins: every file keeps its own until you change it.
             </p>
           ) : null}
@@ -121,12 +121,12 @@ export function MarginMenu({ store }: { store: EditorStore }) {
                   setMargin(store, item.margin, reach);
                   close();
                 }}
-                className={`flex w-full items-center gap-3 border-b border-line px-3 py-2 text-left ${on ? "fb-ed-row-on" : "hover:bg-hover"}`}
+                className={`mx-1.5 flex w-[calc(100%-0.75rem)] items-center gap-3 rounded-md px-2.5 py-1.5 text-left ${on ? "fb-ed-row-on" : "hover:bg-hover"}`}
               >
                 <MarginArt margin={item.margin} />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[14px] leading-tight">{item.label}</span>
-                  <span className={`block truncate text-[12px] leading-tight text-muted`}>{item.hint}</span>
+                  <span className="mt-0.5 block truncate text-[12.5px] leading-tight text-muted">{item.hint}</span>
                 </span>
               </button>
             );
@@ -145,15 +145,16 @@ export function MarginMenu({ store }: { store: EditorStore }) {
             aria-expanded={custom}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => setCustom((value) => !value)}
-            className={`flex min-h-[42px] w-full items-center justify-between border-b border-line px-3 text-left text-[14px] ${!preset && page.margin ? "fb-ed-row-on" : "hover:bg-hover"}`}
+            className={`mx-1.5 flex min-h-[36px] w-[calc(100%-0.75rem)] items-center gap-2 rounded-md px-2.5 text-left text-[14px] ${!preset && page.margin ? "fb-ed-row-on" : "hover:bg-hover"}`}
           >
             Custom
-            <span className={`fb-num truncate pl-3 text-[12px] text-muted`}>
+            <span className="fb-num ml-auto truncate pl-3 text-[12.5px] text-muted">
               {page.margin ? marginText(page.margin, unit) : ""}
             </span>
+            <Caret open={custom} />
           </button>
           {custom || (!preset && page.margin) ? (
-            <div className="border-b border-line p-3">
+            <div className="px-4 py-2.5">
               <MarginBoxes
                 value={page.margin ?? { top: 72, right: 72, bottom: 72, left: 72 }}
                 unit={unit}
@@ -179,15 +180,15 @@ export function MarginArt({ margin }: { margin: Margin | null }) {
   const k = 26 / 595;
   const m = margin ?? { top: 0, right: 0, bottom: 0, left: 0 };
   return (
-    <svg width="26" height="36" viewBox="0 0 26 36" className="shrink-0 bg-white text-ink" aria-hidden>
-      <rect x="0.5" y="0.5" width="25" height="35" fill="none" stroke="currentColor" strokeOpacity="0.5" />
+    <svg width="26" height="36" viewBox="0 0 26 36" className="shrink-0 rounded-[2px] bg-white text-[#171717]" aria-hidden>
+      <rect x="0.5" y="0.5" width="25" height="35" fill="none" stroke="currentColor" strokeOpacity="0.35" />
       <rect
         x={Math.max(1.5, m.left * k)}
         y={Math.max(1.5, m.top * k)}
         width={Math.max(4, 26 - Math.max(1.5, m.left * k) - Math.max(1.5, m.right * k))}
         height={Math.max(4, 36 - Math.max(1.5, m.top * k) - Math.max(1.5, m.bottom * k))}
-        fill="#f2552c"
-        fillOpacity="0.28"
+        fill="currentColor"
+        fillOpacity="0.16"
       />
     </svg>
   );

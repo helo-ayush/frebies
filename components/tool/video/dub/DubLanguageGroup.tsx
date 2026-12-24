@@ -21,7 +21,7 @@ export function LineEditState({ job }: { job: DubJobSnapshot }) {
   if (job.editing) {
     return (
       <p role="status" className="flex items-center gap-2 text-[13px] text-ink">
-        <Loader2 size={14} className="animate-spin text-accent-deep" aria-hidden />
+        <Loader2 size={14} className="animate-spin" aria-hidden />
         {job.stageLabel}
       </p>
     );
@@ -95,6 +95,7 @@ export function DubLanguageGroupRow({
   onDelete,
   onDownloadText,
   onEditLines,
+  zipOnStage = false,
 }: {
   jobs: DubJobSnapshot[];
   active: boolean;
@@ -107,6 +108,8 @@ export function DubLanguageGroupRow({
   onDelete: (jobs: DubJobSnapshot[]) => void;
   onDownloadText: (content: string, fileName: string) => void;
   onEditLines: (job: DubJobSnapshot) => void;
+  /** The run is on the stage, where the big key downloads the same zip. */
+  zipOnStage?: boolean;
 }) {
   const [zipping, setZipping] = useState<string | null>(null);
   const [zipError, setZipError] = useState<string | null>(null);
@@ -140,7 +143,7 @@ export function DubLanguageGroupRow({
       thumb={
         <HistoryThumb>
           {running.length > 0 ? (
-            <Loader2 size={18} className="animate-spin text-accent" aria-hidden />
+            <Loader2 size={18} className="animate-spin" aria-hidden />
           ) : (
             <Languages size={18} aria-hidden />
           )}
@@ -171,8 +174,8 @@ export function DubLanguageGroupRow({
               >
                 {done.length > 1 ? "Add all to video" : "Add to video"}
               </HistoryButton>
+              {zipOnStage ? null : (
               <HistoryButton
-                loud
                 disabled={Boolean(zipping)}
                 onClick={() => {
                   setZipError(null);
@@ -185,6 +188,7 @@ export function DubLanguageGroupRow({
               >
                 {zipping ? "Zipping" : "All (zip)"}
               </HistoryButton>
+              )}
             </>
           ) : null}
           <ToolIcon
@@ -198,35 +202,35 @@ export function DubLanguageGroupRow({
       }
     >
       {zipping ? (
-        <p role="status" className="px-4 pb-2 text-[13px] text-muted sm:px-6">
+        <p role="status" className="px-4 pb-2 text-[13px] text-muted">
           {zipping}
         </p>
       ) : null}
-      <ul aria-label="Languages" className="mx-4 mb-4 border border-line-strong sm:mx-6">
+      <ul aria-label="Languages" className="mb-2 px-2 sm:px-4 lg:pl-[64px]">
         {ordered.map((job) => {
           const isDone = job.status === "completed" && Boolean(job.audioUrl);
           const isRunning = isDubRunning(job);
           const expanded = open === job.id && isDone;
           const language = getDubLanguageLabel(job.targetLanguage);
           return (
-            <li key={job.id} className="border-b border-line bg-raised last:border-b-0">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5">
+            <li key={job.id} className={`rounded-lg ${expanded ? "bg-hover" : ""}`}>
+              <div className="flex min-h-[48px] flex-wrap items-center gap-x-3 gap-y-2 px-2 py-1.5">
                 <button
                   type="button"
                   onClick={() => setOpen(expanded ? null : job.id)}
                   disabled={!isDone}
                   aria-expanded={isDone ? expanded : undefined}
-                  className="flex min-w-0 flex-1 basis-[160px] items-center gap-2 text-left disabled:cursor-default"
+                  className="flex min-h-[36px] min-w-0 flex-1 basis-[160px] items-center gap-2 rounded-md text-left disabled:cursor-default"
                 >
                   <ChevronDown
                     size={15}
                     aria-hidden
-                    className={`shrink-0 transition-transform ${expanded ? "rotate-180" : ""} ${isDone ? "text-ink" : "text-faint"}`}
+                    className={`shrink-0 text-muted transition-transform ${expanded ? "" : "-rotate-90"} ${isDone ? "" : "invisible"}`}
                   />
-                  <span className="truncate text-[14px] font-semibold">{language}</span>
+                  <span className="truncate text-[14px] font-medium">{language}</span>
                   <span
-                    className={`shrink-0 text-[12.5px] ${
-                      job.status === "failed" ? "text-danger" : isDone ? "text-accent-deep" : "text-muted"
+                    className={`min-w-0 truncate text-[13px] ${
+                      job.status === "failed" ? "text-danger" : "text-muted"
                     }`}
                     title={job.stageLabel}
                   >
@@ -251,15 +255,15 @@ export function DubLanguageGroupRow({
                   </span>
                 ) : null}
                 {isRunning && job.status !== "queued" ? (
-                  <JobBar value={job.progress} label={`${language} progress`} className="basis-full" />
+                  <JobBar value={job.progress} label={`${language} progress`} className="mb-2 ml-[23px] flex-1 basis-[calc(100%-23px)]" />
                 ) : null}
                 {job.status === "failed" && job.error ? (
-                  <p className="basis-full text-[12.5px] text-danger">{job.error}</p>
+                  <p className="basis-full pl-[23px] text-[13px] text-danger">{job.error}</p>
                 ) : null}
               </div>
 
               {expanded ? (
-                <div className="space-y-3 border-t border-line px-3 pb-3 pt-3">
+                <div className="space-y-3 px-3 pb-3">
                   <AudioPlayer
                     src={job.audioUrl!}
                     duration={Math.max(1, job.durationSeconds)}

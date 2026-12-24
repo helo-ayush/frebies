@@ -2,15 +2,7 @@
 
 import { useState } from "react";
 import type { ReactNode } from "react";
-import {
-  FlipHorizontal2,
-  FlipVertical2,
-  Link2,
-  RotateCcw,
-  RotateCw,
-  SlidersHorizontal,
-  Unlink2,
-} from "lucide-react";
+import { FlipHorizontal2, FlipVertical2, Link2, RotateCcw, RotateCw, Unlink2 } from "lucide-react";
 import { Field, Note, Segmented, ToolIcon } from "@/components/tool/kit";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import { RailSlider } from "@/components/tool/studio/RailSlider";
@@ -66,24 +58,24 @@ const POPULAR_PRESETS = [
   { label: "Web banner", detail: "800 × 600", width: 800, height: 600 },
 ];
 
-const PERCENT_CHIPS = [25, 50, 75, 100, 125, 150, 200];
+const PERCENT_CHIPS = [25, 50, 75, 100, 150, 200];
 
 const QUALITY_PRESETS = [
-  { label: "Max", value: 100 },
-  { label: "High", value: 90 },
-  { label: "Good", value: 80 },
-  { label: "Mid", value: 65 },
-  { label: "Small", value: 40 },
-];
+  { name: "Small", value: 40 },
+  { name: "Mid", value: 65 },
+  { name: "Good", value: 80 },
+  { name: "High", value: 90 },
+  { name: "Max", value: 100 },
+].map(({ name, value }) => ({ value, label: `${value}%`, title: name, ariaLabel: `${name}, ${value}%` }));
 
 const BG_PRESETS: { id: Background; label: string; swatch: string }[] = [
   { id: "transparent", label: "None", swatch: "fb-checker !bg-[length:9px_9px]" },
-  { id: "white", label: "White", swatch: "bg-raised" },
+  { id: "white", label: "White", swatch: "bg-white" },
   { id: "black", label: "Black", swatch: "bg-black" },
   { id: "custom", label: "Custom", swatch: "bg-[conic-gradient(#f2552c,#f5c542,#3aa76d,#3a7bd5,#8a4fd3,#f2552c)]" },
 ];
 
-const SIZE_INPUT = "fb-wide h-12 w-full pl-3 pr-9 !text-[18px] tabular-nums";
+const SIZE_INPUT = "h-10 w-full pl-3 pr-9 text-[15px] font-medium tabular-nums";
 
 const RATIO_BOXES: Record<CropRatioId, [number, number]> = {
   free: [16, 16],
@@ -99,7 +91,7 @@ function RatioShape({ id }: { id: CropRatioId }) {
   const [w, h] = RATIO_BOXES[id];
   return (
     <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.5">
-      <rect x={(22 - w) / 2} y={(22 - h) / 2} width={w} height={h} strokeDasharray={id === "free" ? "3 2.4" : undefined} />
+      <rect x={(22 - w) / 2} y={(22 - h) / 2} width={w} height={h} rx="1.5" strokeDasharray={id === "free" ? "3 2.4" : undefined} />
     </svg>
   );
 }
@@ -186,14 +178,12 @@ export function ImageResizeSettings({
   return (
     <StudioRail label="Resize & crop settings" action={action}>
       <div className="space-y-7 pb-7">
-        <Field label="Mode">
-          <Segmented
-            label="Resize mode"
-            options={MODE_OPTIONS}
-            value={settings.mode}
-            onChange={(mode) => onPatch({ mode })}
-          />
-        </Field>
+        <Segmented
+          label="Resize mode"
+          options={MODE_OPTIONS}
+          value={settings.mode}
+          onChange={(mode) => onPatch({ mode })}
+        />
 
         {settings.mode === "crop" && (
           <Field
@@ -244,7 +234,7 @@ export function ImageResizeSettings({
                   label="Lock aspect ratio"
                   active={settings.linked}
                   onClick={() => onPatch({ linked: !settings.linked })}
-                  className="!h-12 !w-12"
+                  className="!h-10 !w-10"
                 >
                   {settings.linked ? <Link2 size={17} aria-hidden /> : <Unlink2 size={17} aria-hidden />}
                 </ToolIcon>
@@ -275,7 +265,7 @@ export function ImageResizeSettings({
                   type="button"
                   onClick={() => setShowAllPresets(!showAllPresets)}
                   aria-expanded={showAllPresets}
-                  className="text-[13px] font-medium text-muted transition-colors hover:text-accent-deep"
+                  className="text-[13px] font-medium text-muted transition-colors hover:text-ink"
                 >
                   {showAllPresets ? "Show fewer" : "Show all"}
                 </button>
@@ -310,13 +300,13 @@ export function ImageResizeSettings({
                   <RailLabel>Padding color</RailLabel>
                   <RailPick
                     label="Padding color"
-                    columns={4}
+                    columns={2}
                     value={settings.background}
                     options={BG_PRESETS.map((bg) => ({
                       value: bg.id,
                       label: (
                         <>
-                          <span aria-hidden className={`h-4 w-4 shrink-0 border border-black/25 ${bg.swatch}`} />
+                          <span aria-hidden className={`h-4 w-4 shrink-0 rounded-full border border-line-strong ${bg.swatch}`} />
                           {bg.label}
                         </>
                       ),
@@ -330,7 +320,7 @@ export function ImageResizeSettings({
                         value={settings.customBackground || "#ffffff"}
                         onChange={(event) => onPatch({ customBackground: event.target.value })}
                         aria-label="Custom padding color"
-                        className="h-11 w-14 cursor-pointer"
+                        className="h-10 w-14 cursor-pointer"
                       />
                       <input
                         type="text"
@@ -338,7 +328,7 @@ export function ImageResizeSettings({
                         onChange={(event) => onPatch({ customBackground: event.target.value })}
                         placeholder="#ffffff"
                         aria-label="Custom padding color as hex"
-                        className="h-11 min-w-0 flex-1 px-3 text-[15px]"
+                        className="h-10 min-w-0 flex-1 px-3 text-[14px]"
                       />
                     </div>
                   )}
@@ -361,7 +351,7 @@ export function ImageResizeSettings({
             />
             <RailPick
               className="mt-3"
-              columns={7}
+              columns={6}
               label="Scale presets"
               value={settings.percent}
               options={PERCENT_CHIPS.map((pct) => ({ value: pct, label: `${pct}%` }))}
@@ -391,9 +381,8 @@ export function ImageResizeSettings({
         )}
       </div>
 
-      <div className="-mx-4 border-t border-line px-4 sm:-mx-5 sm:px-5">
+      <div className="-mx-4 border-t border-line px-4 pt-3 sm:-mx-5 sm:px-5">
         <RailSection
-          icon={RotateCw}
           title="Rotate & flip"
           defaultOpen
           aside={
@@ -402,7 +391,7 @@ export function ImageResizeSettings({
               : undefined
           }
         >
-          <div className="grid grid-cols-4 gap-px border border-line-strong bg-line-strong">
+          <div className="grid grid-cols-4 gap-1.5">
             <TurnKey label="Rotate 90° counter-clockwise" caption="−90°" onClick={() => rotate(-90)}>
               <RotateCcw size={17} aria-hidden />
             </TurnKey>
@@ -429,7 +418,6 @@ export function ImageResizeSettings({
         </RailSection>
 
         <RailSection
-          icon={SlidersHorizontal}
           title="Format & quality"
           defaultOpen={false}
           aside={`${formatLabel(settings.format)}${lossy ? ` · ${settings.quality}%` : " · Lossless"}`}
@@ -522,13 +510,14 @@ function TurnKey({
       aria-pressed={pressed}
       aria-label={label}
       title={label}
-      className={`relative flex h-[60px] flex-col items-center justify-center gap-1.5 text-[12.5px] font-medium transition-colors ${
-        pressed ? "bg-ink text-on-ink" : "bg-raised hover:bg-hover"
+      className={`flex h-[58px] flex-col items-center justify-center gap-1.5 rounded-md border text-[12.5px] font-medium transition-colors ${
+        pressed
+          ? "border-ink bg-raised shadow-[inset_0_0_0_1px_rgb(var(--c-ink))]"
+          : "border-line-strong bg-raised hover:bg-hover"
       }`}
     >
       {children}
       <span>{caption}</span>
-      {pressed ? <span aria-hidden className="absolute inset-x-0 bottom-0 h-[3px] bg-accent" /> : null}
     </button>
   );
 }

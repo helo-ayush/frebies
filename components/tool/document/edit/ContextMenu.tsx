@@ -98,9 +98,13 @@ export function ContextMenu({
   const rows: ReactNode[] = [];
   const row = (label: string, icon: ReactNode, work: () => void, hint?: string) =>
     rows.push(<MenuRow key={label} label={label} icon={icon} hint={hint} onClick={go(work)} />);
+  const line = () => {
+    if (rows.length > 0) rows.push(<div key={`line-${rows.length}`} className="mx-4 my-1.5 border-t border-line" />);
+  };
   if (store.canUndo) row("Undo", <Undo2 {...ICON} />, () => store.undo(), "Ctrl Z");
   if (store.canRedo) row("Redo", <Redo2 {...ICON} />, () => store.redo(), "Ctrl Y");
 
+  line();
   if (objects.length > 0) {
     const grouped = objects.some((object) => object.group);
     const locked = objects.some((object) => object.lock);
@@ -108,6 +112,7 @@ export function ContextMenu({
     row("Cut", <Scissors {...ICON} />, () => (store.copy(ids), store.remove(ids)), "Ctrl X");
     row("Copy", <Copy {...ICON} />, () => store.copy(ids), "Ctrl C");
     row("Duplicate", <CopyPlus {...ICON} />, () => store.duplicate(ids), "Ctrl D");
+    line();
     if (first.type === "table" && objects.length === 1) {
       row("Add a row below", <Plus {...ICON} />, () => tableDo(store, "row-below"));
       row("Add a column on the right", <Plus {...ICON} />, () => tableDo(store, "col-right"));
@@ -146,6 +151,7 @@ export function ContextMenu({
         };
         store.add(page.id, link);
       });
+    line();
     if (objects.length > 1 && !grouped) row("Group", <Group {...ICON} />, () => groupSelection(store), "Ctrl G");
     if (grouped) row("Ungroup", <Ungroup {...ICON} />, () => ungroupSelection(store), "Ctrl Shift G");
     row("Bring to front", <BringToFront {...ICON} />, () => store.order(ids, "front"));
@@ -153,6 +159,7 @@ export function ContextMenu({
     row(locked ? "Unlock" : "Lock in place", locked ? <LockOpen {...ICON} /> : <Lock {...ICON} />, () =>
       store.patchMany(ids, () => ({ lock: locked ? undefined : true })),
     );
+    line();
     row("Delete", <Trash2 {...ICON} />, () => store.remove(ids), "Del");
   } else {
     row("Type here", <Type {...ICON} />, () => store.addText(menu.page, menu.at.x, menu.at.y));
@@ -177,6 +184,7 @@ export function ContextMenu({
       };
       store.add(menu.page, note);
     });
+    line();
     row(
       "Pick everything on the page",
       <Group {...ICON} />,
@@ -187,6 +195,7 @@ export function ContextMenu({
       "Ctrl A",
     );
     row("Turn this page", <RotateCw {...ICON} />, () => store.rotatePages([menu.page], 90));
+    line();
     row("Blank page after this one", <Plus {...ICON} />, () => store.addBlank(index + 1));
     row("Document after this page", <FilePlus2 {...ICON} />, () => onAddFiles(index + 1));
     if (store.doc.pages.length > 1) row("Delete this page", <Trash2 {...ICON} />, () => store.deletePages([menu.page]));
@@ -198,7 +207,7 @@ export function ContextMenu({
       role="menu"
       data-editor-panel
       onContextMenu={(event) => event.preventDefault()}
-      className="fixed z-[120] max-h-[calc(100dvh-16px)] w-[236px] overflow-y-auto fb-ed-pop border border-line-strong bg-panel text-ink [&_button]:min-h-[36px] [&_button]:py-1.5 [&_button]:text-[13.5px]"
+      className="fixed z-[120] max-h-[calc(100dvh-16px)] w-[244px] overflow-y-auto rounded-xl border border-line bg-raised text-ink shadow-pop fb-ed-pop [@media(pointer:fine)]:[&_button]:min-h-[31px] [@media(pointer:fine)]:[&_button]:py-1"
       style={{ left: place?.left ?? -9999, top: place?.top ?? 0 }}
     >
       {rows}

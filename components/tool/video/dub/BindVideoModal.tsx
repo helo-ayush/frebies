@@ -70,7 +70,7 @@ const SUBTITLE_MODE_OPTIONS: {
   { id: "none", title: "No subtitles", desc: "Audio only" },
 ];
 
-const SECTION_LABEL = "text-[13px] font-semibold";
+const SECTION_LABEL = "text-[14px] font-medium";
 
 export function BindVideoModal({
   job,
@@ -233,18 +233,18 @@ export function BindVideoModal({
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-ink/60 p-3 sm:p-4"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="bind-modal-title"
     >
-      <div className="relative flex max-h-[92dvh] w-full max-w-[760px] flex-col overflow-hidden bg-panel shadow-pop">
-        <div className="flex items-stretch justify-between bg-ink text-on-ink">
-          <div className="min-w-0 px-5 py-4 sm:px-6">
-            <h3 id="bind-modal-title" className="fb-wide text-[clamp(18px,2.2vw,24px)]">
+      <div className="relative flex max-h-[92dvh] w-full max-w-[720px] flex-col overflow-hidden rounded-2xl bg-panel text-ink shadow-pop">
+        <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
+          <div className="min-w-0">
+            <h3 id="bind-modal-title" className="text-[17px] font-semibold tracking-[-0.01em]">
               {multi ? `Add all ${multi.length} languages to your video` : "Add the dub to your video"}
             </h3>
-            <p className="fb-num mt-2 truncate text-[13.5px] text-white/60">
+            <p className="fb-num mt-1 truncate text-[13px] text-muted">
               {currentJob.sourceVideoName} · {formatTime(currentJob.durationSeconds, false)} · {targetLabel}
             </p>
           </div>
@@ -254,7 +254,7 @@ export function BindVideoModal({
             onClick={onClose}
             aria-label="Close bind dialog"
             data-slot="dialog-close"
-            className="grid w-[60px] shrink-0 place-items-center border-l border-white/15 transition-colors hover:bg-raised hover:text-ink"
+            className="-mr-2 grid h-10 w-10 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink"
           >
             <X size={19} aria-hidden />
           </button>
@@ -273,30 +273,7 @@ export function BindVideoModal({
           }}
           className="sr-only"
         />
-        <div className="studio-main space-y-7 overflow-y-auto p-5 sm:p-6">
-          {boundResult && (
-            <ResultCard title="Video ready" meta={`${boundResult.fileName} · ${formatBytes(boundResult.blob.size)}`}>
-              {boundResult.blob.size <= 45 * 1024 * 1024 && !boundResult.savedToVault && (
-                <ResultButton
-                  onClick={() => void handleSaveToVault()}
-                  disabled={savingVault}
-                  icon={
-                    savingVault ? (
-                      <Loader2 size={16} className="animate-spin" aria-hidden />
-                    ) : (
-                      <Cloud size={16} aria-hidden />
-                    )
-                  }
-                >
-                  Keep 24 hours
-                </ResultButton>
-              )}
-              <ResultButton loud href={boundResult.url} filename={boundResult.fileName} icon={<Download size={16} aria-hidden />}>
-                Download
-              </ResultButton>
-            </ResultCard>
-          )}
-
+        <div className="studio-main space-y-6 overflow-y-auto p-5 sm:p-6">
           <div>
             <div className="mb-2 flex items-center justify-between gap-2">
               <p className={SECTION_LABEL}>Original video</p>
@@ -330,23 +307,21 @@ export function BindVideoModal({
                   inputRef.current?.click();
                 }
               }}
-              className={`border border-dashed px-5 py-4 outline-none transition-colors focus-visible:border-accent ${
+              className={`rounded-xl border px-4 py-3 transition-colors ${
                 dragging
-                  ? "border-accent bg-accent-soft"
-                  : checkResult?.matches
-                    ? "border-ink bg-raised"
-                    : checkResult && !checkResult.matches
-                      ? "border-danger/40 bg-danger-soft"
-                      : selectedVideo
-                        ? "border-line-strong bg-raised"
-                        : "fb-hatch cursor-pointer border-line-strong hover:border-ink"
+                  ? "border-dashed border-accent bg-accent-soft"
+                  : checkResult && !checkResult.matches
+                    ? "border-danger bg-danger-soft"
+                    : selectedVideo
+                      ? "border-line-strong bg-raised"
+                      : "cursor-pointer border-dashed border-line-strong hover:bg-hover"
               }`}
             >
               {!selectedVideo ? (
                 <div className="flex flex-col items-center py-3 text-center">
-                  <UploadCloud size={26} strokeWidth={1.6} aria-hidden />
-                  <p className="mt-3 text-[15px] font-semibold">Choose or drop the original video</p>
-                  <p className="mt-1 text-[13.5px] text-muted">
+                  <UploadCloud size={22} strokeWidth={1.7} className="text-muted" aria-hidden />
+                  <p className="mt-2 text-[14px] font-medium">Choose or drop the original video</p>
+                  <p className="mt-0.5 text-[13px] text-muted">
                     It should be about {formatTime(currentJob.durationSeconds, false)} long.
                   </p>
                 </div>
@@ -355,7 +330,7 @@ export function BindVideoModal({
                   <div className="flex min-w-0 items-center gap-2.5">
                     <Film size={17} className="shrink-0 text-muted" aria-hidden />
                     <div className="min-w-0">
-                      <p className="truncate text-[14.5px] font-semibold">{selectedVideo.name}</p>
+                      <p className="truncate text-[14px] font-medium">{selectedVideo.name}</p>
                       <p className="fb-num mt-0.5 text-[13px] text-muted">
                         {formatBytes(selectedVideo.size)}
                         {checkResult ? ` · ${formatTime(checkResult.videoDuration, false)}` : ""}
@@ -368,16 +343,16 @@ export function BindVideoModal({
                       role="status"
                       className="inline-flex items-center gap-2 text-[13.5px] text-muted"
                     >
-                      <Loader2 size={13} className="animate-spin text-accent" aria-hidden />
+                      <Loader2 size={13} className="animate-spin" aria-hidden />
                       Checking length…
                     </span>
                   ) : checkResult?.matches ? (
-                    <span className="inline-flex items-center gap-2 text-[13.5px] font-semibold">
-                      <CheckCircle2 size={16} className="text-accent-deep" aria-hidden />
+                    <span className="inline-flex items-center gap-2 text-[13px] font-medium text-success">
+                      <CheckCircle2 size={16} aria-hidden />
                       Length matches
                     </span>
                   ) : checkResult && !checkResult.matches ? (
-                    <span className="inline-flex items-center gap-2 text-[13.5px] font-semibold text-danger">
+                    <span className="inline-flex items-center gap-2 text-[13px] font-medium text-danger">
                       <AlertTriangle size={14} aria-hidden />
                       Length does not match
                     </span>
@@ -402,7 +377,7 @@ export function BindVideoModal({
           {multi ? (
             <div>
               <p className={`mb-2 ${SECTION_LABEL}`}>Tracks</p>
-              <p className="mb-3 text-[14px] leading-relaxed text-muted">
+              <p className="mb-3 text-[13.5px] leading-relaxed text-muted">
                 Each language becomes its own audio track ({targetLabel}), followed by the original audio. Your
                 player lets you switch between them; {getDubLanguageLabel(multi[0].targetLanguage)} plays first.
               </p>
@@ -421,32 +396,22 @@ export function BindVideoModal({
           <>
           <div>
             <p className={`mb-2 ${SECTION_LABEL}`}>Audio</p>
-            <div className="grid gap-px border border-line-strong bg-line-strong sm:grid-cols-3">
-              {AUDIO_MODE_OPTIONS.map((opt) => {
-                const active = audioMode === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setAudioMode(opt.id)}
-                    className={`relative px-4 py-3 text-left transition-colors ${active ? "bg-ink text-on-ink" : "bg-raised hover:bg-hover"}`}
-                  >
-                    <span className="block text-[14px] font-semibold">{opt.title}</span>
-                    <span className={`mt-1 block text-[13px] leading-snug ${active ? "text-white/60" : "text-muted"}`}>{opt.desc}</span>
-                    {active ? <span aria-hidden className="absolute inset-x-0 bottom-0 h-[3px] bg-accent" /> : null}
-                  </button>
-                );
-              })}
-            </div>
+            <RailCards
+              label="Audio"
+              columns={3}
+              className="max-sm:!grid-cols-1"
+              value={audioMode}
+              options={AUDIO_MODE_OPTIONS.map((opt) => ({ value: opt.id, label: opt.title, note: opt.desc }))}
+              onChange={setAudioMode}
+            />
           </div>
 
           <div>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <p className={SECTION_LABEL}>Subtitles</p>
               {(currentJob.srtText || currentJob.sourceSrtText || currentJob.dualSrtText) && (
-                <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
-                  <span>Download SRT</span>
+                <div className="flex flex-wrap items-center gap-1.5 text-[13px] text-muted">
+                  <span className="mr-0.5">Download</span>
                   {currentJob.srtText && (
                     <ToolText
                       onClick={() => onDownloadText(currentJob.srtText, `${stem}-${currentJob.targetLanguage}.srt`)}
@@ -479,19 +444,45 @@ export function BindVideoModal({
           </div>
           </>
           )}
-
-          {bindStage && (
-            <p role="status" className="flex items-center gap-2.5 text-[14.5px] font-semibold">
-              <Loader2 size={17} className="animate-spin text-accent-deep" aria-hidden />
-              <span>{bindStage}</span>
-            </p>
-          )}
-
-          {bindError && <Note tone="error">{bindError}</Note>}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-4 sm:px-6">
-          <p className="text-[13.5px] text-muted">Made on this device. Your video is not uploaded.</p>
+        {/* What the key below is doing, or made: always in view. */}
+        {bindStage && (
+          <p role="status" className="flex shrink-0 items-center gap-2.5 border-t border-line px-5 py-3 text-[14px] font-medium sm:px-6">
+            <Loader2 size={16} className="animate-spin" aria-hidden />
+            <span>{bindStage}</span>
+          </p>
+        )}
+        {bindError && (
+          <div className="shrink-0 border-t border-line px-5 pt-3 sm:px-6">
+            <Note tone="error">{bindError}</Note>
+          </div>
+        )}
+        {boundResult && (
+          <ResultCard className="sm:!px-2" title="Video ready" meta={`${boundResult.fileName} · ${formatBytes(boundResult.blob.size)}`}>
+            {boundResult.blob.size <= 45 * 1024 * 1024 && !boundResult.savedToVault && (
+              <ResultButton
+                onClick={() => void handleSaveToVault()}
+                disabled={savingVault}
+                icon={
+                  savingVault ? (
+                    <Loader2 size={16} className="animate-spin" aria-hidden />
+                  ) : (
+                    <Cloud size={16} aria-hidden />
+                  )
+                }
+              >
+                Keep 24 hours
+              </ResultButton>
+            )}
+            <ResultButton loud href={boundResult.url} filename={boundResult.fileName} icon={<Download size={16} aria-hidden />}>
+              Download
+            </ResultButton>
+          </ResultCard>
+        )}
+
+        <div className={`flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6 ${bindError ? "" : "border-t border-line"}`}>
+          <p className="text-[13px] text-muted">Made on this device. Your video is not uploaded.</p>
           <div className="flex items-center gap-2 max-sm:w-full max-sm:[&>*]:flex-1">
             <button type="button" onClick={onClose} className={buttonClasses("secondary", "lg")}>
               Close
@@ -501,7 +492,7 @@ export function BindVideoModal({
               onClick={() => void handleRunBind()}
               disabled={!selectedVideo || !checkResult?.matches || binding || checking}
               aria-busy={binding || undefined}
-              className={buttonClasses("accent", "lg")}
+              className={buttonClasses(boundResult ? "secondary" : "accent", "lg")}
             >
               {binding ? (
                 <Loader2 size={15} className="animate-spin" aria-hidden />

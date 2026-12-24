@@ -208,7 +208,7 @@ export function CropCanvas({
           maxWidth: "100%",
           maxHeight: "100%",
         }}
-        className="fb-checker relative shrink-0 touch-none select-none shadow-[0_0_0_1px_rgba(24,24,27,0.22)]"
+        className="fb-checker relative shrink-0 touch-none select-none shadow-[0_0_0_1px_rgb(var(--c-ink)/0.1)]"
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
@@ -223,10 +223,10 @@ export function CropCanvas({
 
         {/* Everything outside the crop, dimmed */}
         <div aria-hidden className="pointer-events-none absolute inset-0 z-10">
-          <div className="absolute inset-x-0 top-0 bg-ink/65" style={{ height: topPct }} />
-          <div className="absolute inset-x-0 bottom-0 bg-ink/65" style={{ height: bottomPct }} />
-          <div className="absolute left-0 bg-ink/65" style={{ top: topPct, height: heightPct, width: leftPct }} />
-          <div className="absolute right-0 bg-ink/65" style={{ top: topPct, height: heightPct, width: rightPct }} />
+          <div className="absolute inset-x-0 top-0 bg-black/55" style={{ height: topPct }} />
+          <div className="absolute inset-x-0 bottom-0 bg-black/55" style={{ height: bottomPct }} />
+          <div className="absolute left-0 bg-black/55" style={{ top: topPct, height: heightPct, width: leftPct }} />
+          <div className="absolute right-0 bg-black/55" style={{ top: topPct, height: heightPct, width: rightPct }} />
         </div>
 
         {/* The crop */}
@@ -238,7 +238,7 @@ export function CropCanvas({
           className="group absolute z-20 select-none outline-none"
           style={{ left: leftPct, top: topPct, width: widthPct, height: heightPct }}
         >
-          <div className="pointer-events-none absolute inset-0 border border-white shadow-[0_0_0_1px_rgba(29,28,31,0.7)] group-focus-visible:border-accent" />
+          <div className="pointer-events-none absolute inset-0 border border-white shadow-[0_0_0_1px_rgb(0_0_0/0.35)] group-focus-visible:shadow-[0_0_0_2px_#fff,0_0_0_4px_rgb(0_0_0/0.7)]" />
 
           {/* Thirds */}
           <div aria-hidden className="pointer-events-none absolute inset-0">
@@ -256,7 +256,7 @@ export function CropCanvas({
           />
 
           {/* Size tag */}
-          <div className="fb-num pointer-events-none absolute left-0 top-0 z-30 flex h-7 select-none items-center gap-2 whitespace-nowrap bg-accent-deep px-2.5 text-[12px] font-semibold leading-none text-white">
+          <div className="fb-num pointer-events-none absolute left-2.5 top-2.5 z-30 flex h-7 select-none items-center gap-2 whitespace-nowrap rounded-full bg-black/65 px-3 text-[12.5px] font-medium leading-none text-white">
             <span>
               {pixels.width} × {pixels.height}
             </span>
@@ -293,7 +293,7 @@ export function CropCanvas({
               onPointerDown={(e) => startDrag(e, corner.mode)}
               title={corner.label}
             >
-              <span className={`absolute h-[22px] w-[22px] border-accent ${corner.bracket}`} />
+              <span className={`absolute h-[22px] w-[22px] border-white drop-shadow-[0_0_1.5px_rgb(0_0_0/0.7)] ${corner.bracket}`} />
             </div>
           ))}
 
@@ -307,7 +307,7 @@ export function CropCanvas({
               onPointerDown={(e) => startDrag(e, edge.mode)}
               title={edge.label}
             >
-              <div className={`bg-accent ${edge.isVertical ? "h-7 w-[4px]" : "h-[4px] w-7"}`} />
+              <div className={`rounded-full bg-white shadow-[0_0_3px_rgb(0_0_0/0.6)] ${edge.isVertical ? "h-7 w-[4px]" : "h-[4px] w-7"}`} />
             </div>
           ))}
         </div>

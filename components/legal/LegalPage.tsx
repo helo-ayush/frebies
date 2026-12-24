@@ -1,14 +1,12 @@
 import type { ReactNode } from "react";
-import { Motion } from "@/components/ui";
-import { Footer } from "@/components/landing/site/Closing";
-import { Nav } from "@/components/landing/site/Nav";
-import { Sq } from "@/components/site/kit";
+import { ChevronDown } from "lucide-react";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { MONTHLY_PLANS, TOPUP_PACKS, formatInr } from "@/lib/billing/catalog";
 import { PRICE_TABLE, type PricedTool } from "@/lib/billing/prices";
 import { DUB_REVOICE_PRICE, tools } from "@/lib/registry/tools";
 import { breadcrumbJsonLd } from "@/lib/seo/schema";
 import { CREDITS_LIVE, PAYMENTS_LIVE, POLICY_UPDATED, checkBusinessDetails, type Shown } from "@/lib/site/business";
+import { Contents } from "./Contents";
 
 export type LegalSection = {
   /** Anchor for the section, also used by the contents list. */
@@ -38,14 +36,13 @@ function longDate(iso: string): string {
   return `${day} ${MONTHS[month - 1]} ${year}`;
 }
 
-const pad = (n: number) => String(n).padStart(2, "0");
-
-/** Body text of a section: readable measure, ink links with a hairline underline that turns coral. */
+/** Body text of a section: quiet, about 70 characters a line, underlined links. */
 const PROSE = [
-  "mt-5 max-w-[720px] space-y-4 text-[16px] leading-[1.62] text-[#3d3c41]",
-  "[&_strong]:font-semibold [&_strong]:text-[var(--fb-ink)]",
-  "[&_a]:text-[var(--fb-ink)] [&_a]:underline [&_a]:decoration-[color:var(--fb-line-strong)] [&_a]:underline-offset-[3px]",
-  "[&_a:hover]:text-[var(--fb-coral-deep)] [&_a:hover]:decoration-[color:var(--fb-coral)]",
+  "space-y-3.5 text-[15.5px] leading-[1.65] text-ink-2",
+  "[&_strong]:font-semibold [&_strong]:text-ink",
+  "[&_a]:text-ink [&_a]:underline [&_a]:decoration-faint/60 [&_a]:underline-offset-[3px] [&_a]:transition-colors",
+  "[&_a:hover]:text-accent-text [&_a:hover]:decoration-current",
+  "[&_code]:rounded-sm [&_code]:bg-hover [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[0.88em]",
 ].join(" ");
 
 /** The paid tools' names as the site lists them, so the policies call each tool by the same name. */
@@ -64,16 +61,16 @@ export const AI_TOOL = {
  */
 export const creditsNotice: ReactNode | undefined = !CREDITS_LIVE ? (
   <>
-    <p className="fb-label">Credits are not switched on yet</p>
-    <p className="mt-2">
+    <p className="font-semibold text-ink">Credits are not switched on yet</p>
+    <p className="mt-1">
       Until they are, the AI tools are free for signed-in accounts within daily limits, and nothing can be bought. The
       credit and payment rules on this page start when we switch them on, and we will update this page before then.
     </p>
   </>
 ) : !PAYMENTS_LIVE ? (
   <>
-    <p className="fb-label">Payments are not open yet</p>
-    <p className="mt-2">
+    <p className="font-semibold text-ink">Payments are not open yet</p>
+    <p className="mt-1">
       The daily free credits work as described below, but credits can&apos;t be bought yet. The rules about buying and
       refunds on this page start when we open payments, and we will update this page before then.
     </p>
@@ -81,11 +78,10 @@ export const creditsNotice: ReactNode | undefined = !CREDITS_LIVE ? (
 ) : undefined;
 
 /**
- * The shared layout of the policy, contact and about pages: the landing page's bar and footer, a title
- * block with the date the text last changed, a contents list, and numbered sections on hairlines.
+ * The shared layout of the policy, contact and about pages, inside the app's shell: a title with the date
+ * the text last changed, the sections, and a contents list that stays beside them on wide screens.
  */
 export function LegalPage({
-  label,
   title,
   path,
   intro,
@@ -93,14 +89,12 @@ export function LegalPage({
   sections,
   updated = POLICY_UPDATED,
 }: {
-  /** Small label above the title, such as "Legal" or "Company". */
-  label: string;
   /** The page's one H1. */
   title: string;
   /** The page's own path, for the breadcrumb data. */
   path: string;
   intro?: ReactNode;
-  /** A short note under the intro, on a light panel with a coral edge. */
+  /** A short note under the intro. */
   notice?: ReactNode;
   sections: LegalSection[];
   /** YYYY-MM-DD. */
@@ -108,26 +102,10 @@ export function LegalPage({
 }) {
   checkBusinessDetails();
 
-  const contents = (
-    <ol className="space-y-2.5">
-      {sections.map((section, index) => (
-        <li key={section.id}>
-          <a
-            href={`#${section.id}`}
-            className="group flex gap-3 text-[14.5px] leading-[1.35] transition-colors hover:text-[var(--fb-coral-deep)]"
-          >
-            <span className="fb-num w-5 shrink-0 text-[12.5px] leading-[1.6] text-[var(--fb-muted)] group-hover:text-[var(--fb-coral-deep)]">
-              {pad(index + 1)}
-            </span>
-            {section.title}
-          </a>
-        </li>
-      ))}
-    </ol>
-  );
+  const contents = <Contents sections={sections.map(({ id, title: name }) => ({ id, title: name }))} />;
 
   return (
-    <Motion>
+    <>
       <JsonLd
         data={{
           "@context": "https://schema.org",
@@ -137,90 +115,65 @@ export function LegalPage({
           ]),
         }}
       />
-      <Nav home={false} />
-      <main className="pt-[var(--fb-nav)]">
-        <header className="px-[var(--fb-pad)] pb-[clamp(40px,5vw,72px)] pt-[clamp(44px,6.5vw,104px)]">
-          <p className="fb-label flex items-center gap-3">
-            <Sq />
-            {label} //
-          </p>
-          <h1 className="fb-wide mt-6 max-w-[16ch] break-words text-[clamp(26px,7.4vw,40px)] md:text-[clamp(40px,5.2vw,84px)]">
-            {title}
-          </h1>
-          <p className="fb-label mt-6">
-            Last updated <time dateTime={updated}>{longDate(updated)}</time>
-          </p>
-          {intro ? (
-            <div className="mt-8 max-w-[760px] space-y-4 text-[clamp(17px,1.3vw,20px)] leading-[1.5] text-[#3d3c41]">{intro}</div>
-          ) : null}
-          {notice ? (
-            <div
-              role="note"
-              className="mt-7 max-w-[760px] border border-l-[3px] border-[var(--fb-line-strong)] border-l-[var(--fb-coral)] bg-[var(--fb-panel)] px-5 py-4 text-[16px] leading-[1.55] text-[var(--fb-ink)] sm:px-6"
-            >
-              {notice}
-            </div>
-          ) : null}
-        </header>
-
-        <div className="mx-[var(--fb-pad)] border-t border-[var(--fb-line)]">
-          <div className="grid grid-cols-1 md:grid-cols-[minmax(200px,22%)_minmax(0,1fr)]">
-            {/* Phones: the contents fold away, so the first section is on the first screen. */}
-            <details className="group border-b border-[var(--fb-line)] md:hidden">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-6 py-5">
-                <span className="fb-label">
-                  On this page <span className="fb-num">({sections.length})</span>
-                </span>
-                <span className="fb-plus grid h-8 w-8 shrink-0 place-items-center bg-[var(--fb-panel)] text-[var(--fb-ink)] transition-colors">
-                  <svg aria-hidden width="12" height="12" viewBox="0 0 13 13" stroke="currentColor" strokeWidth="1.6">
-                    <path d="M6.5 0v13M0 6.5h13" />
-                  </svg>
-                </span>
-              </summary>
-              <nav aria-label="On this page" className="pb-6">
-                {contents}
-              </nav>
-            </details>
-            <nav aria-label="On this page" className="border-r border-[var(--fb-line)] max-md:hidden">
-              <div className="py-7 md:sticky md:top-[calc(var(--fb-nav)+8px)] md:pr-6">
-                <p className="fb-label">On this page</p>
-                <div className="mt-4">{contents}</div>
+      <div className="mx-auto grid max-w-[592px] px-4 pb-24 pt-8 sm:pt-12 xl:max-w-[964px] xl:grid-cols-[minmax(0,556px)_240px] xl:justify-between xl:px-8">
+        <article className="min-w-0">
+          <header>
+            <h1 className="break-words text-[28px] font-semibold leading-[1.2] tracking-[-0.022em] sm:text-[32px]">{title}</h1>
+            <p className="mt-2 text-[14px] text-faint">
+              Last updated <time dateTime={updated}>{longDate(updated)}</time>
+            </p>
+            {intro ? <div className="mt-5 space-y-3 text-[16.5px] leading-[1.6] text-muted">{intro}</div> : null}
+            {notice ? (
+              <div role="note" className="mt-6 rounded-lg bg-hover px-4 py-3.5 text-[14.5px] leading-[1.55] text-muted">
+                {notice}
               </div>
-            </nav>
+            ) : null}
+          </header>
 
-            <div className="min-w-0 pb-[clamp(64px,8vw,128px)] md:pl-[clamp(24px,3vw,48px)]">
-              {sections.map((section, index) => (
-                <section
-                  key={section.id}
-                  id={section.id}
-                  aria-labelledby={`${section.id}-title`}
-                  className="scroll-mt-[calc(var(--fb-nav)+16px)] border-b border-[var(--fb-line)] py-9 last:border-b-0 md:py-11"
-                >
-                  <h2 id={`${section.id}-title`} className="fb-wide flex items-baseline gap-4 text-[clamp(20px,1.85vw,30px)] !leading-[1.08]">
-                    <span aria-hidden className="fb-num shrink-0 font-sans text-[13px] font-normal tracking-normal text-[var(--fb-muted)]">
-                      {pad(index + 1)}
-                    </span>
-                    <span>{section.title}</span>
-                  </h2>
-                  <div className={PROSE}>{section.content}</div>
-                </section>
-              ))}
-            </div>
+          {/* Narrower screens: the contents fold away, so the first section is on the first screen. */}
+          <details className="group mt-6 rounded-lg border border-line bg-panel xl:hidden">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between rounded-lg px-4 text-[14px] font-medium transition-colors hover:bg-hover [&::-webkit-details-marker]:hidden">
+              On this page
+              <ChevronDown size={17} aria-hidden className="text-faint transition-transform duration-150 group-open:rotate-180" />
+            </summary>
+            <nav aria-label="On this page" className="px-1.5 pb-1.5">
+              {contents}
+            </nav>
+          </details>
+
+          {sections.map((section) => (
+            <section
+              key={section.id}
+              id={section.id}
+              aria-labelledby={`${section.id}-title`}
+              className="scroll-mt-[calc(var(--fb-bar)+24px)] pt-10"
+            >
+              <h2 id={`${section.id}-title`} className="text-[19px] font-semibold leading-[1.3] tracking-[-0.014em]">
+                {section.title}
+              </h2>
+              <div className={`mt-3 ${PROSE}`}>{section.content}</div>
+            </section>
+          ))}
+        </article>
+
+        <nav aria-label="On this page" className="max-xl:hidden">
+          <div className="studio-rail sticky top-[calc(var(--fb-bar)+32px)] max-h-[calc(100dvh-var(--fb-bar)-64px)] overflow-y-auto">
+            <p className="px-2.5 pb-2 text-[13px] font-medium text-faint">On this page</p>
+            {contents}
           </div>
-        </div>
-      </main>
-      <Footer />
-    </Motion>
+        </nav>
+      </div>
+    </>
   );
 }
 
-/** A list with the coral square marks of the landing page. */
+/** A plain list with small round marks. */
 export function Bullets({ items }: { items: ReactNode[] }) {
   return (
     <ul className="space-y-2">
       {items.map((item, index) => (
         <li key={index} className="relative pl-5">
-          <span aria-hidden className="absolute left-0 top-[0.66em] h-[6px] w-[6px] bg-[var(--fb-coral)]" />
+          <span aria-hidden className="absolute left-1 top-[0.7em] h-[5px] w-[5px] rounded-full bg-faint" />
           {item}
         </li>
       ))}
@@ -230,11 +183,11 @@ export function Bullets({ items }: { items: ReactNode[] }) {
 
 /**
  * A business detail in running text: the value, a link when `href` is given, or the development
- * placeholder in coral. Renders nothing when the detail is left out.
+ * placeholder in coral text. Renders nothing when the detail is left out.
  */
 export function Detail({ value, href }: { value: Shown | null; href?: (text: string) => string }) {
   if (!value) return null;
-  if (value.placeholder) return <span className="font-medium text-[var(--fb-coral-deep)]">{value.text}</span>;
+  if (value.placeholder) return <span className="font-medium text-accent-text">{value.text}</span>;
   return href ? <a href={href(value.text)}>{value.text}</a> : <>{value.text}</>;
 }
 
@@ -247,7 +200,7 @@ export function andList(items: string[]): string {
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
-/** Label and value rows on hairlines, for addresses and contacts. Rows whose value is left out disappear. */
+/** Label and value rows, for addresses and contacts. Rows whose value is left out disappear. */
 export function DetailList({
   rows,
 }: {
@@ -256,11 +209,11 @@ export function DetailList({
   const shown = rows.filter((row) => row.value);
   if (shown.length === 0) return null;
   return (
-    <dl className="border-t border-[var(--fb-line-strong)]">
+    <dl className="divide-y divide-line border-y border-line">
       {shown.map((row) => (
-        <div key={row.label} className="grid gap-1 border-b border-[var(--fb-line)] py-3.5 sm:grid-cols-[180px_minmax(0,1fr)] sm:gap-6">
-          <dt className="fb-label !leading-[1.6]">{row.label}</dt>
-          <dd className="text-[16px] text-[var(--fb-ink)]">
+        <div key={row.label} className="grid gap-0.5 py-3 sm:grid-cols-[160px_minmax(0,1fr)] sm:gap-6">
+          <dt className="text-[14.5px] text-muted sm:leading-[1.76]">{row.label}</dt>
+          <dd className="min-w-0 break-words text-ink">
             <Detail value={row.value} href={row.href} />
           </dd>
         </div>
@@ -308,7 +261,7 @@ export function PriceTable() {
   return (
     <>
       <LegalTable head={["Tool", "Price in credits"]} rows={PRICE_TABLE.map((line) => [names[line.tool] ?? line.name, line.summary])} />
-      <p className="text-[14.5px] text-[var(--fb-muted)]">{PRICE_NOTES.join(" ")}</p>
+      <p className="text-[14px] text-muted">{PRICE_NOTES.join(" ")}</p>
     </>
   );
 }
@@ -320,12 +273,12 @@ export function PriceTable() {
 export function LegalTable({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
   return (
     <>
-      <div className="max-w-full overflow-x-auto max-sm:hidden">
-        <table className="w-full min-w-[560px] border-collapse text-left text-[15px] leading-[1.5]">
+      <div className="max-sm:hidden">
+        <table className="w-full border-collapse text-left text-[14.5px] leading-[1.5]">
           <thead>
-            <tr className="border-b border-[var(--fb-line-strong)]">
+            <tr className="border-b border-line-strong">
               {head.map((cell) => (
-                <th key={cell} scope="col" className="fb-label py-3 pr-5 align-bottom font-normal">
+                <th key={cell} scope="col" className="py-2.5 pr-5 align-bottom text-[13.5px] font-medium text-muted last:pr-0">
                   {cell}
                 </th>
               ))}
@@ -333,9 +286,9 @@ export function LegalTable({ head, rows }: { head: string[]; rows: ReactNode[][]
           </thead>
           <tbody>
             {rows.map((row, index) => (
-              <tr key={index} className="border-b border-[var(--fb-line)] align-top">
+              <tr key={index} className="border-b border-line align-top">
                 {row.map((cell, at) => (
-                  <td key={at} className={`py-3.5 pr-5 ${at === 0 ? "font-medium text-[var(--fb-ink)]" : ""}`}>
+                  <td key={at} className={`py-3 pr-5 last:pr-0 ${at === 0 ? "font-medium text-ink" : ""}`}>
                     {cell}
                   </td>
                 ))}
@@ -344,14 +297,14 @@ export function LegalTable({ head, rows }: { head: string[]; rows: ReactNode[][]
           </tbody>
         </table>
       </div>
-      <div className="border-t border-[var(--fb-line-strong)] sm:hidden">
+      <div className="divide-y divide-line border-y border-line sm:hidden">
         {rows.map((row, index) => (
-          <div key={index} className="border-b border-[var(--fb-line)] py-3.5 text-[15px] leading-[1.5]">
-            <p className="font-medium text-[var(--fb-ink)]">{row[0]}</p>
+          <div key={index} className="py-3.5 text-[15px] leading-[1.5]">
+            <p className="font-medium text-ink">{row[0]}</p>
             <dl className="mt-2 space-y-1.5">
               {row.slice(1).map((cell, at) => (
                 <div key={at}>
-                  <dt className="fb-label !text-[12px]">{head[at + 1]}</dt>
+                  <dt className="text-[13px] text-muted">{head[at + 1]}</dt>
                   <dd>{cell}</dd>
                 </div>
               ))}

@@ -20,6 +20,7 @@ module.exports = {
         "line-strong": "rgb(var(--c-line-strong) / <alpha-value>)",
         "hover": "rgb(var(--c-hover) / <alpha-value>)",
         "active": "rgb(var(--c-active) / <alpha-value>)",
+        "key": "rgb(var(--c-key) / <alpha-value>)",
         "muted": "rgb(var(--c-muted) / <alpha-value>)",
         "faint": "rgb(var(--c-faint) / <alpha-value>)",
         "accent": "rgb(var(--c-accent) / <alpha-value>)",

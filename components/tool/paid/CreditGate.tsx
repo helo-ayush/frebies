@@ -8,8 +8,7 @@ import { useAuthSession } from "@/components/auth/AuthContext";
 import { useCredits } from "@/components/billing/CreditsProvider";
 import { creditWord, dailyNote, getsDaily, refillLine } from "@/components/billing/format";
 import { FREE_FOR_NOW, heldLine, priceAskText, type PriceAsk } from "@/components/billing/RunCredits";
-import { LockGlyph } from "@/components/icons/NavGlyph";
-import { Arrow } from "@/components/site/kit";
+import { TEXT_LINK } from "@/components/billing/styles";
 import { buttonClasses } from "@/components/ui/Button";
 import { canHoldFile, holdFile } from "@/lib/held-file";
 import { CREDITS_LIVE } from "@/lib/site/business";
@@ -144,27 +143,22 @@ export function CreditGate({
         ? "Credits"
         : `${estimate && !shortfall ? "≈ " : ""}${creditWord(shown)}`;
   const held = heldLine(credits.balance?.held);
-  const linkClass =
-    "font-semibold text-ink underline decoration-[color:var(--fb-line-strong)] underline-offset-[3px] hover:text-[var(--fb-coral-deep)]";
 
   return (
     <dialog
       ref={ref}
       aria-labelledby="credit-gate-title"
       aria-describedby="credit-gate-description"
-      className="fixed inset-0 m-auto h-fit max-h-[calc(100dvh-32px)] w-[min(500px,calc(100vw-32px))] overflow-y-auto border border-line-strong bg-panel p-0 text-ink"
+      className="fixed inset-0 m-auto h-fit max-h-[calc(100dvh-32px)] w-[min(420px,calc(100vw-32px))] overflow-y-auto rounded-2xl border-0 bg-raised p-0 text-ink shadow-pop"
     >
-      <div className="flex h-14 items-stretch justify-between border-b border-line">
-        <span className="grid w-14 place-items-center border-r border-line text-accent-deep">
-          <LockGlyph size={19} />
-        </span>
-        <span className="fb-num flex flex-1 items-center px-4 text-[13px] text-muted">This run // {costText}</span>
+      <div className="flex items-center justify-between gap-3 pl-6 pr-3 pt-3">
+        <span className="fb-num text-[13px] text-muted">This run: {costText}</span>
         <button
           type="button"
           onClick={() => ref.current?.close()}
           aria-label="Close dialog"
           data-slot="dialog-close"
-          className="grid w-14 place-items-center border-l border-line text-muted transition-colors hover:bg-hover hover:text-ink"
+          className="grid h-10 w-10 place-items-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink"
         >
           <X size={18} aria-hidden />
         </button>
@@ -175,19 +169,19 @@ export function CreditGate({
           ask={priceChange}
           onConfirm={() => onConfirmPrice?.()}
           onNotNow={() => ref.current?.close()}
-          linkClass={linkClass}
+          linkClass={TEXT_LINK}
         />
       ) : isSignedIn && shortfall ? (
-        <div className="p-6 sm:p-8">
-          <h2 id="credit-gate-title" className="fb-wide text-[clamp(25px,5vw,34px)]">
+        <div className="px-6 pb-6">
+          <h2 id="credit-gate-title" className="text-[20px] font-semibold tracking-[-0.015em]">
             {noAccount ? "Setting up your credits" : "Not enough credits"}
           </h2>
-          <div id="credit-gate-description" aria-live="polite" className="mt-4 space-y-3 text-[15.5px] leading-[1.5] text-muted">
+          <div id="credit-gate-description" aria-live="polite" className="mt-2 space-y-2.5 text-[14.5px] leading-[1.5] text-muted">
             {noAccount ? (
               accountReady && credits.balance ? (
                 <p>
                   Your credits are ready: you have{" "}
-                  <span className="fb-num font-semibold text-ink">{creditWord(credits.balance.total)}</span>. Close this and
+                  <span className="fb-num font-medium text-ink">{creditWord(credits.balance.total)}</span>. Close this and
                   run it again. Nothing was charged.
                 </p>
               ) : credits.status === "error" ? (
@@ -203,8 +197,8 @@ export function CreditGate({
                 <p>
                   {shortfall.required !== undefined && shortfall.balance !== undefined ? (
                     <>
-                      This run needs <span className="fb-num font-semibold text-ink">{creditWord(shortfall.required)}</span> and
-                      you have <span className="fb-num font-semibold text-ink">{shortfall.balance}</span>.
+                      This run needs <span className="fb-num font-medium text-ink">{creditWord(shortfall.required)}</span> and
+                      you have <span className="fb-num font-medium text-ink">{shortfall.balance}</span>.
                     </>
                   ) : (
                     "This run needs more credits than you have."
@@ -222,13 +216,10 @@ export function CreditGate({
             )}
           </div>
 
-          <div className="mt-7 space-y-2.5">
+          <div className="mt-6 space-y-2">
             {noAccount ? (
               credits.status === "error" ? (
                 <button type="button" onClick={() => void credits.refresh()} className="fb-run w-full">
-                  <span className="fb-run-icon">
-                    <Arrow size={18} />
-                  </span>
                   <span className="fb-run-label">Try again</span>
                 </button>
               ) : (
@@ -239,17 +230,11 @@ export function CreditGate({
                   aria-busy={!accountReady || undefined}
                   className="fb-run w-full"
                 >
-                  <span className="fb-run-icon">
-                    <Arrow size={18} />
-                  </span>
                   <span className="fb-run-label">{accountReady ? "Close and run it again" : "Setting up…"}</span>
                 </button>
               )
             ) : (
               <Link href="/pricing" className="fb-run">
-                <span className="fb-run-icon">
-                  <Arrow size={18} />
-                </span>
                 <span className="fb-run-label">{credits.paymentsMode === "off" ? "See credit options" : "Get credits"}</span>
               </Link>
             )}
@@ -258,25 +243,22 @@ export function CreditGate({
             </button>
           </div>
 
-          <p className="mt-5 text-[13px] leading-relaxed text-faint">
-            Your file and settings stay on this page. <Link href="/account" className={linkClass}>See your credits</Link>
+          <p className="mt-4 text-[13px] leading-[1.5] text-faint">
+            Your file and settings stay on this page. <Link href="/account" className={TEXT_LINK}>See your credits</Link>
           </p>
         </div>
       ) : isSignedIn ? (
-        <div className="p-6 sm:p-8">
-          <h2 id="credit-gate-title" className="fb-wide text-[clamp(25px,5vw,34px)]">
+        <div className="px-6 pb-6">
+          <h2 id="credit-gate-title" className="text-[20px] font-semibold tracking-[-0.015em]">
             We couldn&apos;t check your sign-in
           </h2>
-          <p id="credit-gate-description" className="mt-4 text-[15.5px] leading-[1.5] text-muted">
+          <p id="credit-gate-description" className="mt-2 text-[14.5px] leading-[1.5] text-muted">
             You&apos;re signed in, but the server could not confirm it just now. Reload the page and try again.
             If it keeps happening, sign out and sign in again.
           </p>
 
-          <div className="mt-7 space-y-2.5">
+          <div className="mt-6 space-y-2">
             <button type="button" onClick={() => window.location.reload()} className="fb-run w-full">
-              <span className="fb-run-icon">
-                <Arrow size={18} />
-              </span>
               <span className="fb-run-label">Reload and try again</span>
             </button>
             <button type="button" onClick={() => void signOut()} className={buttonClasses("secondary", "lg", "w-full")}>
@@ -284,28 +266,25 @@ export function CreditGate({
             </button>
           </div>
 
-          <p className="mt-5 text-[13px] leading-relaxed text-faint">
+          <p className="mt-4 text-[13px] leading-[1.5] text-faint">
             {file && canHoldFile(file)
               ? "Your file and settings wait in this browser for up to 60 minutes."
               : "You come straight back to this tool."}
           </p>
         </div>
       ) : (
-        <div className="p-6 sm:p-8">
-          <h2 id="credit-gate-title" className="fb-wide text-[clamp(25px,5vw,34px)]">
+        <div className="px-6 pb-6">
+          <h2 id="credit-gate-title" className="text-[20px] font-semibold tracking-[-0.015em]">
             Sign in to {action}
           </h2>
-          <p id="credit-gate-description" className="mt-4 text-[15.5px] leading-[1.5] text-muted">
+          <p id="credit-gate-description" className="mt-2 text-[14.5px] leading-[1.5] text-muted">
             {/* The site's one offer line says what holds today (lib/site/offer.ts): only eligible accounts get daily credits. */}
-            <span className="font-semibold text-ink">{FREE_OFFER.sentence}</span>{" "}
+            <span className="font-medium text-ink">{FREE_OFFER.sentence}</span>{" "}
             No credits are used until the run starts, and a run that fails gives them back.
           </p>
 
-          <div className="mt-7 space-y-2.5">
+          <div className="mt-6 space-y-2">
             <Link href={`/sign-up${redirectQuery}`} className="fb-run">
-              <span className="fb-run-icon">
-                <Arrow size={18} />
-              </span>
               <span className="fb-run-label">Create a free account</span>
             </Link>
             <Link href={`/sign-in${redirectQuery}`} className={buttonClasses("secondary", "lg", "w-full")}>
@@ -313,11 +292,11 @@ export function CreditGate({
             </Link>
           </div>
 
-          <p className="mt-5 text-[13px] leading-relaxed text-faint">
+          <p className="mt-4 text-[13px] leading-[1.5] text-faint">
             {file && canHoldFile(file)
               ? "Your file and settings wait in this browser while you sign in, for up to 60 minutes."
               : "You come straight back to this tool."}{" "}
-            <Link href="/pricing" className={linkClass}>
+            <Link href="/pricing" className={TEXT_LINK}>
               How credits work
             </Link>
           </p>
@@ -343,22 +322,19 @@ export function PriceChangeBody({
   linkClass: string;
 }) {
   return (
-    <div className="p-6 sm:p-8">
-      <h2 id="credit-gate-title" className="fb-wide text-[clamp(25px,5vw,34px)]">
+    <div className="px-6 pb-6">
+      <h2 id="credit-gate-title" className="text-[20px] font-semibold tracking-[-0.015em]">
         Check the new price
       </h2>
-      <div id="credit-gate-description" aria-live="polite" className="mt-4 space-y-3 text-[15.5px] leading-[1.5] text-muted">
+      <div id="credit-gate-description" aria-live="polite" className="mt-2 space-y-2.5 text-[14.5px] leading-[1.5] text-muted">
         <p>
           {priceAskText(ask)} <span className="text-ink">Nothing was charged.</span>
         </p>
         <p>Run it?</p>
       </div>
 
-      <div className="mt-7 space-y-2.5">
+      <div className="mt-6 space-y-2">
         <button type="button" onClick={onConfirm} data-slot="price-confirm" className="fb-run w-full">
-          <span className="fb-run-icon">
-            <Arrow size={18} />
-          </span>
           <span className="fb-run-label">Run it · {creditWord(ask.required)}</span>
         </button>
         <button type="button" onClick={onNotNow} className={buttonClasses("secondary", "lg", "w-full")}>
@@ -366,7 +342,7 @@ export function PriceChangeBody({
         </button>
       </div>
 
-      <p className="mt-5 text-[13px] leading-relaxed text-faint">
+      <p className="mt-4 text-[13px] leading-[1.5] text-faint">
         Your file and settings stay on this page.{" "}
         <Link href="/pricing" target="_blank" rel="noopener" className={linkClass}>
           How prices work

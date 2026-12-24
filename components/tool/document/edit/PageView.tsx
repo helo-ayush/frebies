@@ -955,7 +955,7 @@ const PageBody = memo(function PageBody({
 
   return (
     <div
-      className="absolute inset-0"
+      className="fb-ed-paper absolute inset-0"
       style={{ touchAction: tool === "select" ? "manipulation" : "none" }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -1227,7 +1227,7 @@ export const PageView = memo(function PageView({
       ref={sheet}
       data-page={page.id}
       aria-label={`Page ${index + 1}`}
-      className="relative shrink-0 shadow-[0_0_0_1px_rgba(24,24,27,0.2)]"
+      className="relative shrink-0 shadow-[0_0_0_1px_rgb(0_0_0/0.09),0_1px_4px_rgb(0_0_0/0.08)]"
       style={{ width: size.w * zoom, height: size.h * zoom, background: page.paper ?? "#ffffff" }}
     >
       {near ? <PageBody store={store} page={page} index={index} count={count} zoom={zoom} queue={queue} /> : null}

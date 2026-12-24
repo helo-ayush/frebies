@@ -2,18 +2,7 @@
 
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
-import {
-  FileOutput,
-  Frame,
-  Gauge,
-  Image as ImageIcon,
-  Lock,
-  Palette,
-  Percent,
-  Scaling,
-  Unlock,
-  Wand2,
-} from "lucide-react";
+import { Frame, Image as ImageIcon, Lock, Percent, Scaling, Unlock } from "lucide-react";
 import { Segmented, ToolIcon } from "@/components/tool/kit";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import { RailSection } from "@/components/tool/studio/RailSection";
@@ -22,7 +11,6 @@ import { RailSwitch } from "@/components/tool/studio/RailSwitch";
 import {
   RailCards,
   RailColors,
-  RailEnds,
   RailHint,
   RailLabel,
   RailNumber,
@@ -33,7 +21,6 @@ import {
   FORMAT_INFO,
   FORMAT_LABEL,
   type EncodeFormat,
-  type FormatCategory,
 } from "@/lib/image/encode";
 
 export type ResizeMode = "original" | "scale" | "maxEdge" | "custom";
@@ -57,13 +44,13 @@ export type ConvertSettings = {
 };
 
 const QUALITY_PRESETS = [
-  { label: "Max", value: 100 },
-  { label: "High", value: 90 },
-  { label: "Good", value: 80 },
-  { label: "Mid", value: 65 },
-  { label: "Compact", value: 40 },
-  { label: "Low", value: 20 },
-];
+  { name: "Low", value: 20 },
+  { name: "Compact", value: 40 },
+  { name: "Mid", value: 65 },
+  { name: "Good", value: 80 },
+  { name: "High", value: 90 },
+  { name: "Max", value: 100 },
+].map(({ name, value }) => ({ value, label: `${value}%`, title: name, ariaLabel: `${name}, ${value}%` }));
 
 const BG_COLOR_PRESETS = [
   { label: "White", value: "#ffffff" },
@@ -78,12 +65,6 @@ const ICO_SIZES = [
   { value: 48, usage: "Windows" },
   { value: 32, usage: "Retina favicon" },
   { value: 16, usage: "Browser tab" },
-];
-
-const CATEGORY_TABS: { value: "all" | FormatCategory; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "web", label: "Web" },
-  { value: "pro", label: "Print & pro" },
 ];
 
 const RESIZE_MODES: { id: ResizeMode; label: string; icon: LucideIcon }[] = [
@@ -110,12 +91,10 @@ function qualityBand(quality: number) {
 export function ImageConvertSettings({
   settings,
   available,
-  category,
   dimensions,
   targetSize,
   longestEdge,
   hasImage,
-  onCategory,
   onPatch,
   onCustomWidth,
   onCustomHeight,
@@ -124,12 +103,10 @@ export function ImageConvertSettings({
 }: {
   settings: ConvertSettings;
   available: EncodeFormat[];
-  category: "all" | FormatCategory;
   dimensions: { width: number; height: number } | null;
   targetSize: { width: number; height: number } | null;
   longestEdge: number;
   hasImage: boolean;
-  onCategory: (category: "all" | FormatCategory) => void;
   onPatch: (patch: Partial<ConvertSettings>) => void;
   onCustomWidth: (value: number) => void;
   onCustomHeight: (value: number) => void;
@@ -138,9 +115,6 @@ export function ImageConvertSettings({
 }) {
   const formatInfo = FORMAT_INFO[settings.format];
   const isLossy = formatInfo.lossy && !settings.losslessMode;
-  const filteredFormats = available.filter((option) =>
-    category === "all" ? true : FORMAT_INFO[option].category === category,
-  );
   const dimensionsChanged =
     Boolean(dimensions && targetSize) &&
     (targetSize!.width !== dimensions!.width || targetSize!.height !== dimensions!.height);
@@ -175,24 +149,21 @@ export function ImageConvertSettings({
 
   return (
     <StudioRail label="Conversion settings" action={action}>
-      <RailSection icon={FileOutput} title="Convert to" aside={FORMAT_LABEL[settings.format]}>
-        <Segmented label="Format group" options={CATEGORY_TABS} value={category} onChange={onCategory} />
-
-        <RailCards
-          className="mt-2.5"
-          columns={3}
+      <RailSection title="Convert to" aside={FORMAT_LABEL[settings.format]}>
+        <RailPick
+          columns={4}
           label="Output format"
           value={settings.format}
-          options={filteredFormats.map((option) => ({
+          options={available.map((option) => ({
             value: option,
             label: FORMAT_INFO[option].label,
-            note: FORMAT_INFO[option].hint,
+            title: FORMAT_INFO[option].hint,
           }))}
           onChange={(format) => onPatch({ format })}
         />
 
         <RailHint>
-          <span className="font-semibold text-ink">{formatInfo.fullName}</span>
+          <span className="font-medium text-ink">{formatInfo.fullName}</span>
           {` (.${formatInfo.ext}). ${formatInfo.description}`}
         </RailHint>
 
@@ -215,7 +186,7 @@ export function ImageConvertSettings({
         )}
       </RailSection>
 
-      <RailSection icon={Gauge} title="Quality" aside={isLossy ? `${settings.quality}%` : "Lossless"}>
+      <RailSection title="Quality" aside={isLossy ? `${settings.quality}%` : "Lossless"}>
         {formatInfo.supportsLosslessToggle ? (
           <RailSwitch
             label="Lossless"
@@ -227,7 +198,7 @@ export function ImageConvertSettings({
 
         {isLossy ? (
           <div className={formatInfo.supportsLosslessToggle ? "mt-4" : ""}>
-            <RailLabel value={`${settings.quality}%`}>{qualityBand(settings.quality)}</RailLabel>
+            <RailLabel className="!mb-0">{qualityBand(settings.quality)}</RailLabel>
             <RailSlider
               label="Quality"
               value={settings.quality}
@@ -235,16 +206,12 @@ export function ImageConvertSettings({
               max={100}
               onValueChange={(quality) => onPatch({ quality })}
             />
-            <RailEnds left="Smaller file" right="Best detail" />
             <RailPick
               className="mt-3"
+              columns={6}
               label="Quality presets"
               value={settings.quality}
-              options={QUALITY_PRESETS.map((preset) => ({
-                value: preset.value,
-                label: preset.label,
-                note: `${preset.value}%`,
-              }))}
+              options={QUALITY_PRESETS}
               onChange={(quality) => onPatch({ quality })}
             />
           </div>
@@ -258,7 +225,7 @@ export function ImageConvertSettings({
 
       {/* ICO output is always one of the square icon sizes above. */}
       {settings.format !== "ico" && (
-        <RailSection icon={Scaling} title="Resize" aside={resizeSummary} defaultOpen={false}>
+        <RailSection title="Resize" aside={resizeSummary} defaultOpen={false}>
           <RailCards
             label="Resize mode"
             value={settings.resizeMode}
@@ -338,7 +305,7 @@ export function ImageConvertSettings({
                   label={settings.lockAspect ? "Unlock aspect ratio" : "Lock aspect ratio"}
                   active={settings.lockAspect}
                   onClick={() => onPatch({ lockAspect: !settings.lockAspect })}
-                  className="!h-11 !w-11"
+                  className="!h-10 !w-10"
                 >
                   {settings.lockAspect ? <Lock size={15} aria-hidden /> : <Unlock size={15} aria-hidden />}
                 </ToolIcon>
@@ -360,7 +327,7 @@ export function ImageConvertSettings({
           {dimensions && targetSize && dimensionsChanged ? (
             <p className="mt-3.5 flex items-baseline justify-between gap-3 text-[13px]">
               <span className="text-faint">Output size</span>
-              <span className="fb-num font-semibold">
+              <span className="fb-num font-medium">
                 <span className="font-normal text-faint line-through">
                   {dimensions.width} × {dimensions.height}
                 </span>{" "}
@@ -372,7 +339,6 @@ export function ImageConvertSettings({
       )}
 
       <RailSection
-        icon={Palette}
         title="Background"
         aside={needsFill ? fillName : "Transparent"}
         defaultOpen={false}
@@ -402,7 +368,6 @@ export function ImageConvertSettings({
       </RailSection>
 
       <RailSection
-        icon={Wand2}
         title="Adjustments"
         aside={adjustments.length > 0 ? adjustments.join(" · ") : undefined}
         defaultOpen={false}

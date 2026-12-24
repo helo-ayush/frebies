@@ -1,9 +1,9 @@
 "use client";
 
 /**
- * The image viewing window used by every image tool: rulers in image pixels, a
- * checker behind transparency, zoom and pan by mouse, trackpad, touch and
- * keyboard, a before/after wipe, and a full-window mode.
+ * The image viewing window used by every image tool: a checker behind transparency,
+ * zoom and pan by mouse, trackpad, touch and keyboard, a before/after wipe, and a
+ * full-window mode.
  *
  * The result, the original and the wipe always share one rectangle on screen,
  * so switching between them never moves the picture.
@@ -20,10 +20,10 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
-  type RefObject,
 } from "react";
-import { Grid2x2, Maximize, Minus, Plus, X } from "lucide-react";
-import { ToolTabs } from "@/components/tool/kit";
+import { Grid2x2, ImageOff, Loader2, Maximize, Minus, Plus, X } from "lucide-react";
+import { ToolIcon, ToolTabs } from "@/components/tool/kit";
+import { DropOver } from "./DropOver";
 
 export type ViewSource = {
   src: string;
@@ -115,7 +115,7 @@ export function ImageViewer({
   dropLabel?: string;
   /** Shown in the full-window bar. */
   title?: string;
-  /** Already filling a dialog: no full-window key, and a plain wheel zooms. */
+  /** Already filling a dialog: no name note, no full-window key, and a plain wheel zooms. */
   inDialog?: boolean;
   className?: string;
   /** Extra overlay inside the viewport. */
@@ -127,16 +127,17 @@ export function ImageViewer({
   const [checker, setChecker] = useState(true);
   const [full, setFull] = useState(false);
   const [grabbing, setGrabbing] = useState(false);
+  /** Pictures the browser cannot draw: a broken file, or HEIC before it is converted. */
+  const [unreadable, setUnreadable] = useState<readonly string[]>([]);
   const help = useId();
 
   const portRef = useRef<HTMLDivElement | null>(null);
-  const crossX = useRef<HTMLSpanElement | null>(null);
-  const crossY = useRef<HTMLSpanElement | null>(null);
-  const readout = useRef<HTMLSpanElement | null>(null);
 
   const shownMode: ViewMode = after ? mode : "before";
   const reference = after ?? before;
   const current = shownMode === "before" ? before : reference;
+  const blank = unreadable.includes(current.src);
+  const markUnreadable = (src: string) => setUnreadable((list) => (list.includes(src) ? list : [...list, src]));
 
   useLayoutEffect(() => {
     const node = portRef.current;
@@ -151,14 +152,16 @@ export function ImageViewer({
   // A different picture starts from fit; a new render of the same one keeps its place.
   useEffect(() => setView(FIT), [before.src]);
 
-  const pad = box.w < 520 ? 14 : 34;
+  const padX = box.w < 520 ? 14 : 40;
+  // Room for the note above the picture and the zoom keys below it.
+  const padY = box.w < 520 ? 52 : 62;
   const narrow = box.w > 0 && box.w < 440;
   const fit =
     box.w > 0 && box.h > 0
       ? clamp(
           Math.min(
-            (box.w - pad * 2) / Math.max(1, reference.width),
-            (box.h - pad * 2) / Math.max(1, reference.height),
+            (box.w - padX * 2) / Math.max(1, reference.width),
+            (box.h - padY * 2) / Math.max(1, reference.height),
           ),
           MIN_Z,
           MAX_FIT,
@@ -227,6 +230,8 @@ export function ImageViewer({
 
   const visLeft = Math.max(0, left);
   const visRight = Math.min(box.w, left + w);
+  const visTop = Math.max(0, top);
+  const visBottom = Math.min(box.h, top + h);
   const splitX = visLeft + (visRight - visLeft) * split;
 
   function local(event: ReactPointerEvent) {
@@ -275,7 +280,6 @@ export function ImageViewer({
 
   function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
     const point = local(event);
-    trackCursor(point.x, point.y);
     if (!pointers.current.has(event.pointerId)) return;
     pointers.current.set(event.pointerId, point);
     const active = gesture.current;
@@ -306,17 +310,6 @@ export function ImageViewer({
     pointers.current.delete(event.pointerId);
     gesture.current = null;
     setGrabbing(false);
-  }
-
-  function trackCursor(x: number, y: number) {
-    if (crossX.current) crossX.current.style.transform = `translateX(${x}px)`;
-    if (crossY.current) crossY.current.style.transform = `translateY(${y}px)`;
-    if (readout.current) {
-      const px = Math.floor((x - left) / scale);
-      const py = Math.floor((y - top) / scale);
-      const inside = px >= 0 && py >= 0 && px < current.width && py < current.height;
-      readout.current.textContent = inside ? `X ${px}   Y ${py}` : "";
-    }
   }
 
   function onDoubleClick(event: ReactMouseEvent<HTMLDivElement>) {
@@ -404,217 +397,196 @@ export function ImageViewer({
       aria-label={full ? "Image viewer" : undefined}
     >
       {full ? (
-        <div className="flex min-h-[60px] shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-panel py-2 pl-5 pr-3">
-          <p className="min-w-0 flex-1 truncate text-[15px] font-semibold">{title ?? current.label}</p>
+        <div className="flex min-h-[56px] shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-panel py-2 pl-4 pr-2 sm:pl-5 sm:pr-3">
+          <p className="min-w-0 flex-1 truncate text-[14.5px] font-semibold">{title ?? current.label}</p>
           {after && onModeChange ? (
             <ViewTabs mode={mode} onChange={onModeChange} afterLabel={after.label} beforeLabel={before.label} />
           ) : null}
-          <button
-            type="button"
-            onClick={() => setFull(false)}
-            aria-label="Close full window"
-            data-slot="viewer-close"
-            className="grid h-10 w-10 place-items-center bg-ink text-on-ink transition-colors hover:bg-accent-deep"
-          >
-            <X size={17} aria-hidden />
-          </button>
+          <ToolIcon label="Close full window" onClick={() => setFull(false)} slot="viewer-close" className="[@media(hover:none)]:h-10 [@media(hover:none)]:w-10">
+            <X size={18} aria-hidden />
+          </ToolIcon>
         </div>
       ) : null}
 
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] sm:grid-cols-[22px_minmax(0,1fr)] sm:grid-rows-[22px_minmax(0,1fr)]">
-        <span aria-hidden className="hidden border-b border-r border-line bg-panel sm:block" />
-        <Ruler axis="x" length={box.w} origin={left} scale={scale} extent={current.width} crossRef={crossX} />
-        <Ruler axis="y" length={box.h} origin={top} scale={scale} extent={current.height} crossRef={crossY} />
+      <div
+        ref={portRef}
+        tabIndex={0}
+        role="group"
+        aria-label={`Image viewer, ${current.alt ?? current.label}`}
+        aria-describedby={help}
+        data-slot="image-viewer"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        onDoubleClick={onDoubleClick}
+        onKeyDown={onKeyDown}
+        className="fb-stage relative min-h-0 min-w-0 flex-1 select-none overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink"
+        style={{
+          touchAction: zoomed ? "none" : "pan-y",
+          cursor: zoomed ? (grabbing ? "grabbing" : "grab") : shownMode === "compare" ? "ew-resize" : "default",
+        }}
+      >
+        <p id={help} className="sr-only">
+          Plus and minus zoom, zero fits, one shows actual size, arrow keys move a zoomed image.
+        </p>
 
-        <div
-          ref={portRef}
-          tabIndex={0}
-          role="group"
-          aria-label={`Image viewer, ${current.alt ?? current.label}`}
-          aria-describedby={help}
-          data-slot="image-viewer"
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
-          onDoubleClick={onDoubleClick}
-          onKeyDown={onKeyDown}
-          className="fb-stage group/view relative min-h-0 min-w-0 select-none overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
-          style={{
-            touchAction: zoomed ? "none" : "pan-y",
-            cursor: zoomed ? (grabbing ? "grabbing" : "grab") : shownMode === "compare" ? "ew-resize" : "default",
-          }}
-        >
-          <p id={help} className="sr-only">
-            Plus and minus zoom, zero fits, one shows actual size, arrow keys move a zoomed image.
-          </p>
-
-          {box.w > 0 ? (
-            <div
-              className={`absolute left-0 top-0 ${backing}`}
-              style={{
-                width: w,
-                height: h,
-                transform: `translate(${left}px, ${top}px)`,
-                boxShadow: "0 0 0 1px rgba(24,24,27,.22)",
-              }}
-            >
-              {shownMode !== "after" || !after ? (
-                <img
-                  src={before.src}
-                  alt={before.alt ?? before.label}
-                  draggable={false}
-                  className="absolute inset-0 h-full w-full max-w-none"
-                  style={{
-                    imageRendering: pixelated ? "pixelated" : "auto",
-                    objectFit: before.objectFit ?? "contain",
-                    background: before.backdrop,
-                  }}
-                />
-              ) : null}
-              {after && shownMode !== "before" ? (
-                <img
-                  src={after.src}
-                  alt={after.alt ?? after.label}
-                  draggable={false}
-                  className={`absolute inset-0 h-full w-full max-w-none ${shownMode === "compare" ? backing : ""}`}
-                  style={{
-                    imageRendering: pixelated ? "pixelated" : "auto",
-                    objectFit: after.objectFit ?? "contain",
-                    background: after.backdrop,
-                    clipPath: shownMode === "compare" ? `inset(0 0 0 ${clip}%)` : undefined,
-                  }}
-                />
-              ) : null}
-              {busy ? (
-                <span aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-                  <span className="absolute inset-0 bg-canvas/30" />
-                  <span className="fb-scanline absolute inset-x-0 top-0 h-full" />
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-
-          {/* The wipe */}
-          {after && shownMode === "compare" && box.w > 0 ? (
-            <div
-              data-split-handle
-              role="slider"
-              tabIndex={0}
-              aria-label={`Compare ${before.label} with ${after.label}`}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(split * 100)}
-              onKeyDown={(event) => {
-                const step = event.shiftKey ? 0.1 : 0.02;
-                if (event.key === "ArrowLeft") setSplit((value) => clamp(value - step, 0, 1));
-                else if (event.key === "ArrowRight") setSplit((value) => clamp(value + step, 0, 1));
-                else if (event.key === "Home") setSplit(0);
-                else if (event.key === "End") setSplit(1);
-                else return;
-                event.preventDefault();
-              }}
-              className="group/handle absolute inset-y-0 z-[2] w-11 -translate-x-1/2 cursor-ew-resize outline-none"
-              style={{ left: splitX, touchAction: "none" }}
-            >
-              <span aria-hidden className="absolute inset-y-0 left-1/2 w-[2px] -translate-x-1/2 bg-accent" />
-              <span
-                aria-hidden
-                className="absolute left-1/2 top-1/2 grid h-11 w-11 -translate-x-1/2 -translate-y-1/2 place-items-center bg-accent-deep text-white transition-colors group-hover/handle:bg-ink group-focus-visible/handle:bg-ink"
-              >
-                <svg width="20" height="12" viewBox="0 0 20 12" fill="none" stroke="currentColor" strokeWidth="1.7">
-                  <path d="M6 1 1 6l5 5M14 1l5 5-5 5M1 6h18" />
-                </svg>
-              </span>
-            </div>
-          ) : null}
-
-          {/* Tags */}
-          {after && shownMode === "compare" ? (
-            <>
-              <Tag source={before} className="left-3 top-3" bare={narrow} />
-              <Tag source={after} className="right-3 top-3" loud bare={narrow} />
-            </>
-          ) : (
-            <Tag source={current} className="left-3 top-3" loud={Boolean(after) && shownMode === "after"} />
-          )}
-          {busy ? (
-            <span
-              role="status"
-              className={`absolute right-3 z-[3] inline-flex h-7 items-center gap-2 bg-accent-deep px-2.5 text-[12px] font-semibold text-white ${
-                after && shownMode === "compare" ? "top-12" : "top-3"
-              }`}
-            >
-              <span aria-hidden className="fb-blink h-2 w-2 bg-raised" />
-              {busyLabel ?? "Working"}
-            </span>
-          ) : null}
-
-          {/* Pixel under the pointer */}
-          <span
-            ref={readout}
-            aria-hidden
-            className="fb-num pointer-events-none absolute bottom-3 left-3 z-[3] hidden whitespace-pre bg-panel/85 px-1.5 text-[12px] text-muted opacity-0 transition-opacity group-hover/view:opacity-100 sm:block"
-          />
-
-          {/* Zoom */}
+        {box.w > 0 && !blank ? (
           <div
-            role="group"
-            aria-label="Zoom"
-            onPointerDown={(event) => event.stopPropagation()}
-            className="absolute bottom-3 right-3 z-[3] flex border border-line-strong bg-panel"
+            className={`absolute left-0 top-0 ${backing}`}
+            style={{
+              width: w,
+              height: h,
+              transform: `translate(${left}px, ${top}px)`,
+              boxShadow: "0 0 0 1px rgb(var(--c-ink) / 0.1)",
+            }}
           >
-            <ZoomKey label="Zoom out" onClick={() => zoomTo(z / 1.25)} className={narrow ? "hidden" : ""}>
-              <Minus size={14} aria-hidden />
-            </ZoomKey>
-            <button
-              type="button"
-              onClick={() => zoomTo(actual)}
-              title="Show actual pixels"
-              aria-label={`Zoom ${percent}%. Show actual pixels`}
-              className={`fb-num h-9 min-w-[58px] border-line-strong px-2 text-[12.5px] font-medium transition-colors hover:bg-hover ${narrow ? "" : "border-l"}`}
-            >
-              {percent}%
-            </button>
-            <ZoomKey label="Zoom in" onClick={() => zoomTo(z * 1.25)} className={narrow ? "hidden" : ""}>
-              <Plus size={14} aria-hidden />
-            </ZoomKey>
-            <button
-              type="button"
-              onClick={() => setView(FIT)}
-              aria-pressed={!zoomed}
-              className={`h-9 border-l border-line-strong px-3 text-[12.5px] font-medium transition-colors ${
-                zoomed ? "hover:bg-hover" : "bg-ink text-on-ink"
-              }`}
-            >
-              Fit
-            </button>
-            <ZoomKey
-              label={checker ? "Hide transparency grid" : "Show transparency grid"}
-              onClick={() => setChecker((value) => !value)}
-              pressed={checker}
-            >
-              <Grid2x2 size={15} aria-hidden />
-            </ZoomKey>
-            {inDialog ? null : (
-              <ZoomKey
-                label={full ? "Close full window" : "Open full window"}
-                onClick={() => setFull((value) => !value)}
-                slot={full ? "viewer-close" : "viewer-open"}
-              >
-                {full ? <X size={15} aria-hidden /> : <Maximize size={14} aria-hidden />}
-              </ZoomKey>
-            )}
+            {(shownMode !== "after" || !after) && !unreadable.includes(before.src) ? (
+              <img
+                src={before.src}
+                alt={before.alt ?? before.label}
+                onError={() => markUnreadable(before.src)}
+                draggable={false}
+                className="absolute inset-0 h-full w-full max-w-none"
+                style={{
+                  imageRendering: pixelated ? "pixelated" : "auto",
+                  objectFit: before.objectFit ?? "contain",
+                  background: before.backdrop,
+                }}
+              />
+            ) : null}
+            {after && shownMode !== "before" ? (
+              <img
+                src={after.src}
+                alt={after.alt ?? after.label}
+                onError={() => markUnreadable(after.src)}
+                draggable={false}
+                className={`absolute inset-0 h-full w-full max-w-none ${shownMode === "compare" ? backing : ""}`}
+                style={{
+                  imageRendering: pixelated ? "pixelated" : "auto",
+                  objectFit: after.objectFit ?? "contain",
+                  background: after.backdrop,
+                  clipPath: shownMode === "compare" ? `inset(0 0 0 ${clip}%)` : undefined,
+                }}
+              />
+            ) : null}
+            {busy ? (
+              <span aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+                <span className="absolute inset-0 bg-canvas/30" />
+                <span className="fb-scanline absolute inset-x-0 top-0 h-full" />
+              </span>
+            ) : null}
           </div>
+        ) : null}
 
-          {children}
+        {blank ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center text-[14px] text-muted">
+            <span className="grid h-12 w-12 place-items-center rounded-xl bg-hover">
+              <ImageOff size={20} aria-hidden />
+            </span>
+            {busy ? "Opening the picture…" : "No preview for this file"}
+          </div>
+        ) : null}
 
-          {dragging ? (
-            <div className="pointer-events-none absolute inset-0 z-[5] grid place-items-center border-[3px] border-accent bg-canvas/85">
-              <p className="fb-wide text-[clamp(22px,2.6vw,38px)]">{dropLabel}</p>
-            </div>
-          ) : null}
+        {/* The wipe */}
+        {after && shownMode === "compare" && box.w > 0 && !blank ? (
+          <div
+            data-split-handle
+            role="slider"
+            tabIndex={0}
+            aria-label={`Compare ${before.label} with ${after.label}`}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(split * 100)}
+            onKeyDown={(event) => {
+              const step = event.shiftKey ? 0.1 : 0.02;
+              if (event.key === "ArrowLeft") setSplit((value) => clamp(value - step, 0, 1));
+              else if (event.key === "ArrowRight") setSplit((value) => clamp(value + step, 0, 1));
+              else if (event.key === "Home") setSplit(0);
+              else if (event.key === "End") setSplit(1);
+              else return;
+              event.preventDefault();
+            }}
+            className="group/handle absolute z-[2] w-11 -translate-x-1/2 cursor-ew-resize outline-none"
+            style={{ left: splitX, top: visTop, height: Math.max(0, visBottom - visTop), touchAction: "none" }}
+          >
+            <span aria-hidden className="absolute inset-y-0 left-1/2 w-[2px] -translate-x-1/2 bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.18)]" />
+            <span
+              aria-hidden
+              className="absolute left-1/2 top-1/2 grid h-10 w-10 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-white text-neutral-900 shadow-[0_2px_10px_rgb(0_0_0/0.35)] group-focus-visible/handle:ring-2 group-focus-visible/handle:ring-neutral-900 group-focus-visible/handle:ring-offset-2"
+            >
+              <svg width="18" height="11" viewBox="0 0 20 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M6 1 1 6l5 5M14 1l5 5-5 5" />
+              </svg>
+            </span>
+          </div>
+        ) : null}
+
+        {/* Tags */}
+        {after && shownMode === "compare" ? (
+          <>
+            <Tag source={before} className="left-3 top-3 max-w-[46%]" bare={narrow} />
+            <Tag source={after} className="right-3 top-3 max-w-[46%]" bare={narrow} />
+          </>
+        ) : inDialog ? null : (
+          <Tag source={current} className={`left-3 top-3 ${busy ? "max-w-[60%]" : "max-w-[calc(100%-24px)]"}`} />
+        )}
+        {busy ? (
+          <span role="status" className={`${PILL} right-3 ${after && shownMode === "compare" ? "top-12" : "top-3"}`}>
+            <Loader2 size={14} aria-hidden className="animate-spin text-accent" />
+            {busyLabel ?? "Working"}
+          </span>
+        ) : null}
+
+        {/* Zoom */}
+        <div
+          role="group"
+          aria-label="Zoom"
+          onPointerDown={(event) => event.stopPropagation()}
+          className={`absolute bottom-3 right-3 z-[3] items-center gap-0.5 rounded-xl bg-raised p-1 shadow-[0_0_0_1px_rgb(var(--c-ink)/0.08),0_2px_8px_rgb(0_0_0/0.14)] ${blank ? "hidden" : "flex"}`}
+        >
+          <ZoomKey label="Zoom out" onClick={() => zoomTo(z / 1.25)} className={narrow ? "hidden" : ""}>
+            <Minus size={14} aria-hidden />
+          </ZoomKey>
+          <button
+            type="button"
+            onClick={() => zoomTo(actual)}
+            title="Show actual pixels"
+            aria-label={`Zoom ${percent}%. Show actual pixels`}
+            className="fb-num h-9 min-w-[54px] rounded-md px-1.5 text-[13px] font-medium transition-colors hover:bg-hover [@media(hover:none)]:h-10"
+          >
+            {percent}%
+          </button>
+          <ZoomKey label="Zoom in" onClick={() => zoomTo(z * 1.25)} className={narrow ? "hidden" : ""}>
+            <Plus size={14} aria-hidden />
+          </ZoomKey>
+          <button
+            type="button"
+            onClick={() => setView(FIT)}
+            aria-pressed={!zoomed}
+            className={`h-9 rounded-md px-3 text-[13px] font-medium transition-colors [@media(hover:none)]:h-10 ${
+              zoomed ? "text-muted hover:bg-hover hover:text-ink" : "bg-active text-ink"
+            }`}
+          >
+            Fit
+          </button>
+          <ZoomKey
+            label={checker ? "Hide transparency grid" : "Show transparency grid"}
+            onClick={() => setChecker((value) => !value)}
+            pressed={checker}
+          >
+            <Grid2x2 size={15} aria-hidden />
+          </ZoomKey>
+          {inDialog || full ? null : (
+            <ZoomKey label="Open full window" onClick={() => setFull(true)} slot="viewer-open">
+              <Maximize size={14} aria-hidden />
+            </ZoomKey>
+          )}
         </div>
+
+        {children}
+
+        {dragging ? <DropOver label={dropLabel} /> : null}
       </div>
     </div>
   );
@@ -643,8 +615,8 @@ function ZoomKey({
       aria-pressed={pressed}
       title={label}
       data-slot={slot}
-      className={`grid h-9 w-9 place-items-center border-l border-line-strong transition-colors first:border-l-0 hover:bg-hover hover:text-ink ${
-        pressed === false ? "text-faint" : ""
+      className={`grid h-9 w-9 place-items-center rounded-md transition-colors hover:bg-hover hover:text-ink [@media(hover:none)]:h-10 [@media(hover:none)]:w-10 ${
+        pressed ? "text-ink" : pressed === false ? "text-faint" : "text-muted"
       } ${className}`}
     >
       {children}
@@ -652,109 +624,24 @@ function ZoomKey({
   );
 }
 
+/** A quiet note floating on the stage. It can sit over the picture, so it carries its own ground. */
+const PILL =
+  "pointer-events-none absolute z-[3] inline-flex h-7 items-center gap-2 rounded-full bg-raised px-3 text-[12.5px] font-medium shadow-[0_0_0_1px_rgb(var(--c-ink)/0.08),0_2px_8px_rgb(0_0_0/0.14)]";
+
 function Tag({
   source,
   className = "",
-  loud = false,
   bare = false,
 }: {
   source: ViewSource;
   className?: string;
-  loud?: boolean;
   /** No room for the size: the name alone. */
   bare?: boolean;
 }) {
   return (
-    <span
-      className={`pointer-events-none absolute z-[3] inline-flex h-7 max-w-[46%] items-center gap-2 px-2.5 text-[12px] font-semibold ${
-        loud ? "bg-accent-deep text-on-ink" : "bg-ink text-on-ink"
-      } ${className}`}
-    >
+    <span className={`${PILL} ${className}`}>
       <span className="truncate">{source.label}</span>
-      {source.note && !bare ? <span className="fb-num truncate font-normal text-white/80">{source.note}</span> : null}
+      {source.note && !bare ? <span className="fb-num shrink-0 font-normal text-muted">{source.note}</span> : null}
     </span>
-  );
-}
-
-const STEPS = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
-
-/** Edge scale in image pixels, with the picture's extent marked in coral. */
-export function Ruler({
-  axis,
-  length,
-  origin,
-  scale,
-  extent,
-  from = 0,
-  to,
-  crossRef,
-}: {
-  axis: "x" | "y";
-  length: number;
-  origin: number;
-  scale: number;
-  extent: number;
-  /** The stretch marked in coral, in image pixels. Defaults to the whole picture. */
-  from?: number;
-  to?: number;
-  crossRef?: RefObject<HTMLSpanElement>;
-}) {
-  const horizontal = axis === "x";
-  const step = STEPS.find((value) => value * scale >= 72) ?? STEPS[STEPS.length - 1];
-  const minor = step / 5;
-  const marks: { at: number; value: number; major: boolean }[] = [];
-  if (scale > 0 && length > 0) {
-    const first = Math.floor(-origin / scale / minor);
-    const last = Math.ceil((length - origin) / scale / minor);
-    for (let index = first; index <= last && marks.length < 400; index += 1) {
-      marks.push({ at: origin + index * minor * scale, value: index * minor, major: index % 5 === 0 });
-    }
-  }
-  const path = marks
-    .map(({ at, major }) => {
-      const p = Math.round(at) + 0.5;
-      const from = major ? 10 : 17;
-      return horizontal ? `M${p} ${from}V22` : `M${from} ${p}H22`;
-    })
-    .join("");
-
-  return (
-    <div
-      aria-hidden
-      className={`relative hidden overflow-hidden bg-panel text-faint sm:block ${
-        horizontal ? "border-b border-line" : "border-r border-line"
-      }`}
-    >
-      <svg width={horizontal ? length : 22} height={horizontal ? 22 : length} className="absolute left-0 top-0">
-        <path d={path} stroke="currentColor" strokeOpacity="0.55" fill="none" shapeRendering="crispEdges" />
-        {horizontal ? (
-          <rect x={origin + from * scale} y={19} width={Math.max(0, ((to ?? extent) - from) * scale)} height={2} fill="#f2552c" />
-        ) : (
-          <rect x={19} y={origin + from * scale} width={2} height={Math.max(0, ((to ?? extent) - from) * scale)} fill="#f2552c" />
-        )}
-      </svg>
-      {marks
-        .filter((mark) => mark.major && mark.value >= 0 && mark.value <= extent)
-        .map((mark) => (
-          <span
-            key={mark.value}
-            className="fb-num absolute text-[10px] leading-none"
-            style={
-              horizontal
-                ? { left: Math.round(mark.at) + 4, top: 4 }
-                : { left: 4, top: Math.round(mark.at) + 5, writingMode: "vertical-rl" }
-            }
-          >
-            {mark.value}
-          </span>
-        ))}
-      {crossRef ? (
-        <span
-          ref={crossRef}
-          className={`absolute left-0 top-0 bg-ink ${horizontal ? "h-full w-px" : "h-px w-full"}`}
-          style={{ transform: horizontal ? "translateX(-4px)" : "translateY(-4px)" }}
-        />
-      ) : null}
-    </div>
   );
 }

@@ -14,15 +14,17 @@ import {
 import {
   AudioLines,
   Download,
+  Headphones,
   Loader2,
   Lock,
   Mic,
   Music,
-  Play,
   RefreshCw,
   RotateCcw,
   SlidersHorizontal,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
   Zap,
 } from "lucide-react";
@@ -127,7 +129,7 @@ const ITEMS_PER_PAGE = 5;
 
 /** Both left-hand blocks (track, history) share the column beside the sticky rail. */
 const LEFT_COLUMN = "lg:col-start-1 lg:self-stretch";
-/** At least a screen tall, but free to grow when the mixer is open. */
+/** At least a screen tall. With the mixer open the track is one strip, so the list below moves up. */
 const STAGE_FILL = "lg:min-h-[max(540px,calc(100dvh-var(--fb-bar)-var(--fb-head)))]";
 
 function encodePcm16Wav(audioBuffer: AudioBuffer): Blob {
@@ -840,14 +842,6 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
         .join(" · ")
     : "";
 
-  const outputSummary = `${
-    settings.stems === "both"
-      ? "Vocals and instrumental"
-      : settings.stems === "vocals"
-        ? "Vocals only"
-        : "Instrumental only"
-  } · ${settings.format === "mp3" ? `MP3 ${settings.bitrate} kbps` : "WAV"}`;
-
   function seekMixer(fraction: number) {
     const next = Math.min(1, Math.max(0, fraction)) * (mixerDuration || 0);
     playOffsetRef.current = next;
@@ -872,7 +866,7 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
         {/* ============================================================ */}
         {/* 1 · Track in, newest result, mixer                            */}
         {/* ============================================================ */}
-        <StudioStage flush className={`lg:row-start-1 ${LEFT_COLUMN} ${STAGE_FILL}`}>
+        <StudioStage flush className={`lg:row-start-1 ${LEFT_COLUMN} ${mixerJob ? "" : STAGE_FILL}`}>
           <div ref={stageTopRef} aria-hidden className="h-0 scroll-mt-24" />
 
           <input
@@ -892,24 +886,19 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
 
           {latestJob ? (
             ACTIVE_STATUSES.has(latestJob.status) ? (
-              <div className="shrink-0 border-b border-line bg-panel px-4 py-4 sm:px-5">
-                <div className="mb-3 flex items-center justify-between gap-3">
-                  <p className="flex min-w-0 items-center gap-2.5 text-[15px] font-semibold">
-                    <Loader2 size={16} className="shrink-0 animate-spin text-accent-deep" aria-hidden />
-                    <span className="truncate">{latestJob.sourceFileName}</span>
-                  </p>
+              <div className="shrink-0 border-b border-line bg-panel px-3 py-4 sm:px-4">
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="min-w-0 truncate text-[14px] font-medium">{latestJob.sourceFileName}</p>
                   <span className="fb-num shrink-0 text-[13px] text-faint">
                     {formatElapsedClock(nowMs - latestJob.createdAt)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between gap-3 text-[13px] text-muted">
+                <JobBar className="mt-2.5" value={latestJob.progress} label={latestJob.stageLabel || "Separation progress"} />
+                <div className="mt-2 flex items-baseline justify-between gap-3 text-[13px] text-muted">
                   <span className="min-w-0 truncate">{latestJob.stageLabel}</span>
                   <span className="fb-num shrink-0">{Math.round(latestJob.progress)}%</span>
                 </div>
-                <JobBar className="mt-1.5" value={latestJob.progress} label={latestJob.stageLabel || "Separation progress"} />
-                <p className="mt-2.5 text-[13px] text-muted">
-                  Runs in the background. You can add another track while this one finishes.
-                </p>
+                <p className="mt-2 text-[13px] text-faint">You can add another track while this one finishes.</p>
               </div>
             ) : latestJob.status === "failed" ? (
               <Note tone="error" className="m-3 shrink-0">
@@ -931,41 +920,42 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
           ) : null}
 
           {mixerJob ? (
-            <section aria-label="Stem mixer" className="shrink-0 border-t border-white/15 bg-ink text-on-ink">
-              <div className="flex items-stretch border-b border-white/15">
-                <div className="flex min-w-0 flex-1 flex-col justify-center px-5 py-3">
-                  <h2 className="fb-wide text-[18px]">Mixer</h2>
-                  <p className="mt-1 truncate text-[13px] text-white/60">{mixerJob.sourceFileName}</p>
+            <section aria-label="Stem mixer" className="shrink-0 border-b border-line bg-panel pb-4">
+              <div className="flex min-h-[60px] items-center gap-2 py-2 pl-3 pr-2 sm:pl-4">
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-[15px] font-semibold">Mixer</h2>
+                  <p className="truncate text-[13px] text-muted">{mixerJob.sourceFileName}</p>
                 </div>
-                <ResultButton
-                  loud
+                <ToolText
                   disabled={exportingMix || mixerLoading}
                   onClick={() => void handleExportCustomMix()}
                   icon={
                     exportingMix ? (
-                      <Loader2 size={16} className="animate-spin" aria-hidden />
+                      <Loader2 size={15} className="animate-spin" aria-hidden />
                     ) : (
-                      <Download size={16} aria-hidden />
+                      <Download size={15} aria-hidden />
                     )
                   }
+                  className="!h-9"
                 >
-                  Export mix<span className="max-sm:sr-only"> (WAV)</span>
-                </ResultButton>
-                <ResultButton
+                  Export mix (WAV)
+                </ToolText>
+                <ToolIcon
                   label="Close mixer"
                   onClick={() => {
                     stopMixerPlayback(true);
                     setMixerJobId(null);
                   }}
-                  icon={<X size={18} aria-hidden />}
-                />
+                >
+                  <X size={17} aria-hidden />
+                </ToolIcon>
               </div>
 
               {/* One strip per stem */}
               {mixerJob.vocalsUrl ? (
                 <MixerStrip
                   label="Vocals"
-                  icon={<Mic size={17} aria-hidden />}
+                  icon={<Mic size={16} aria-hidden />}
                   peaks={mixerJob.vocalsPeaks}
                   progress={mixerProgress}
                   onSeek={seekMixer}
@@ -981,7 +971,7 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
               {mixerJob.instrumentalUrl ? (
                 <MixerStrip
                   label="Instrumental"
-                  icon={<Music size={17} aria-hidden />}
+                  icon={<Music size={16} aria-hidden />}
                   peaks={mixerJob.instrumentalPeaks}
                   progress={mixerProgress}
                   onSeek={seekMixer}
@@ -996,65 +986,73 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
               ) : null}
 
               {/* Transport */}
-              <div className="flex flex-wrap items-stretch">
-                <span className="grid w-[92px] shrink-0 place-items-center bg-black/40 py-3">
-                  <button
-                    type="button"
-                    data-sound="none"
-                    disabled={mixerLoading}
-                    data-playing={mixerPlaying || undefined}
-                    onClick={() => {
-                      if (mixerPlaying) {
-                        stopMixerPlayback(false);
-                      } else {
-                        void startMixerPlayback(mixerJob);
-                      }
-                    }}
-                    aria-label={mixerPlaying ? "Pause mixer" : "Play mixed stems"}
-                    className="fb-play h-16 w-16"
-                  >
-                    {mixerLoading ? (
-                      <Loader2 size={22} className="animate-spin" aria-hidden />
-                    ) : mixerPlaying ? (
-                      <svg aria-hidden width="22" height="22" viewBox="0 0 12 12" fill="currentColor">
-                        <path d="M2 1h3v10H2zM7 1h3v10H7z" />
-                      </svg>
-                    ) : (
-                      <svg aria-hidden width="22" height="22" viewBox="0 0 12 12" fill="currentColor">
-                        <path d="M3 .8 11 6l-8 5.2z" />
-                      </svg>
-                    )}
-                  </button>
+              <div className="mt-1 flex items-center gap-4 px-3 sm:px-4">
+                <button
+                  type="button"
+                  data-sound="none"
+                  disabled={mixerLoading}
+                  data-playing={mixerPlaying || undefined}
+                  onClick={() => {
+                    if (mixerPlaying) {
+                      stopMixerPlayback(false);
+                    } else {
+                      void startMixerPlayback(mixerJob);
+                    }
+                  }}
+                  aria-label={mixerPlaying ? "Pause mixer" : "Play mixed stems"}
+                  className="fb-play h-12 w-12 shrink-0"
+                >
+                  {mixerLoading ? (
+                    <Loader2 size={17} className="animate-spin" aria-hidden />
+                  ) : mixerPlaying ? (
+                    <svg aria-hidden width="16" height="16" viewBox="0 0 12 12" fill="currentColor">
+                      <path d="M2 1h3v10H2zM7 1h3v10H7z" />
+                    </svg>
+                  ) : (
+                    <svg aria-hidden width="16" height="16" viewBox="0 0 12 12" fill="currentColor">
+                      <path d="M3 .8 11 6l-8 5.2z" />
+                    </svg>
+                  )}
+                </button>
+                <input
+                  type="range"
+                  aria-label="Mixer position"
+                  min={0}
+                  max={Math.max(0.1, mixerDuration || 1)}
+                  step={0.05}
+                  value={mixerCurrentTime}
+                  onChange={(e) => seekMixer(Number(e.target.value) / Math.max(0.1, mixerDuration || 1))}
+                  className="range fb-deck-range min-w-0 flex-1"
+                  style={fillStyle(mixerProgress)}
+                />
+                <span className="fb-num shrink-0 text-[13px]">
+                  <span className="font-medium">{formatTime(mixerCurrentTime)}</span>
+                  <span className="text-faint"> / {formatTime(mixerDuration)}</span>
                 </span>
-                <span className="flex min-w-[150px] flex-col justify-center px-5 py-3">
-                  <span className="fb-wide fb-num text-[clamp(20px,2vw,28px)] normal-case">{formatTime(mixerCurrentTime)}</span>
-                  <span className="fb-num mt-1 text-[13px] text-white/55">of {formatTime(mixerDuration)}</span>
-                </span>
-                <span className="flex min-w-[180px] flex-1 items-center px-4 max-sm:basis-full max-sm:py-3">
-                  <input
-                    type="range"
-                    aria-label="Mixer position"
-                    min={0}
-                    max={Math.max(0.1, mixerDuration || 1)}
-                    step={0.05}
-                    value={mixerCurrentTime}
-                    onChange={(e) => seekMixer(Number(e.target.value) / Math.max(0.1, mixerDuration || 1))}
-                    className="range fb-deck-range min-w-0 flex-1"
-                    style={fillStyle(mixerProgress)}
-                  />
-                </span>
-                <span role="group" aria-label="Mix presets" className="flex flex-wrap items-stretch border-white/15 sm:border-l max-sm:w-full max-sm:border-t">
-                  {MIXER_PRESETS.map((preset) => (
+              </div>
+              <div role="group" aria-label="Mix presets" className="mt-3 flex gap-1 overflow-x-auto px-3 sm:flex-wrap sm:px-4">
+                {MIXER_PRESETS.map((preset) => {
+                  const active =
+                    !vocalsSolo &&
+                    !instSolo &&
+                    preset.vocalsGain === vocalsGain &&
+                    preset.instrumentalGain === instGain &&
+                    preset.vocalsMuted === vocalsMuted &&
+                    preset.instrumentalMuted === instMuted;
+                  return (
                     <button
                       key={preset.id}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => applyMixerPreset(preset)}
-                      className="min-h-[48px] flex-1 whitespace-nowrap border-l border-white/15 px-3.5 text-[13px] font-medium text-white/75 transition-colors first:border-l-0 hover:bg-raised hover:text-ink"
+                      className={`h-9 shrink-0 whitespace-nowrap rounded-md px-3 text-[13px] font-medium transition-colors max-lg:h-10 ${
+                        active ? "bg-active text-ink" : "text-muted hover:bg-hover hover:text-ink"
+                      }`}
                     >
                       {preset.label}
                     </button>
-                  ))}
-                </span>
+                  );
+                })}
               </div>
             </section>
           ) : null}
@@ -1083,7 +1081,7 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
             >
               <FileRow
                 flush
-                className="shrink-0 border-y border-line first:border-t-0"
+                className="shrink-0 border-b border-line"
                 icon={<Music size={17} aria-hidden />}
                 name={stagedAudio.name}
                 meta={stagedMeta}
@@ -1094,12 +1092,14 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
                 }}
               />
               <AudioPlayer
+                key={mixerJob ? "strip" : "full"}
                 src={stagedAudio.url}
                 duration={stagedAudio.duration}
                 peaks={stagedAudio.peaks}
                 fileName={stagedAudio.name}
-                formatLabel={`splits into ${outputSummary.toLowerCase()}`}
-                className="min-h-[330px]"
+                compact={Boolean(mixerJob)}
+                flush
+                className={mixerJob ? "sm:px-1.5" : "min-h-[340px]"}
               />
               {audioFile.dragging ? <DropOver label="Drop to replace" /> : null}
             </div>
@@ -1127,9 +1127,9 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
                 progress={runningJob ? runningJob.progress / 100 : undefined}
                 icon={
                   stagedAudio && signedOut ? (
-                    <Lock size={18} aria-hidden />
+                    <Lock aria-hidden />
                   ) : (
-                    <AudioLines size={19} aria-hidden />
+                    <AudioLines aria-hidden />
                   )
                 }
                 busy={submitting || Boolean(runningJob)}
@@ -1205,7 +1205,7 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
                   <button
                     type="button"
                     onClick={() => setShowCreditGate(true)}
-                    className="font-semibold text-ink underline decoration-line-strong underline-offset-4 transition-colors hover:text-accent-deep"
+                    className="font-medium text-ink underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-ink"
                   >
                     Sign in or create a free account
                   </button>
@@ -1281,7 +1281,7 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
                       }
                     >
                       {!isRunning && !isFailed ? (
-                        <div className="grid gap-3 px-4 pb-4 sm:px-6 xl:grid-cols-2">
+                        <div className="grid gap-3 px-4 pb-4 xl:grid-cols-2">
                           {job.vocalsUrl ? (
                             <StemBlock
                               label="Vocals"
@@ -1370,9 +1370,9 @@ function StemDownloads({ job, onMixer }: { job: VocalJobSnapshot; onMixer: (() =
           <a
             href={instrumental.href}
             download={instrumental.filename}
-            className={buttonClasses("secondary", "md", "!h-11 px-3 !text-[13px]")}
+            className={buttonClasses("secondary", "md", "!h-10 px-3")}
           >
-            <Download size={15} aria-hidden />
+            <Download size={14} aria-hidden />
             <span className="truncate">Instrumental</span>
           </a>
         ) : null}
@@ -1386,7 +1386,7 @@ function StemDownloads({ job, onMixer }: { job: VocalJobSnapshot; onMixer: (() =
   );
 }
 
-/** Sets the coral fill of a `.range` input. */
+/** Sets the filled part of a `.range` input. */
 function fillStyle(fraction: number): CSSProperties {
   const percent = Math.round(Math.min(1, Math.max(0, fraction)) * 1000) / 10;
   return { "--fill": `${percent}%` } as CSSProperties;
@@ -1421,46 +1421,47 @@ function MixerStrip({
   onGain: (gain: number) => void;
 }) {
   const name = label.toLowerCase();
-  const key = "grid h-9 w-9 place-items-center border text-[13px] font-semibold transition-colors";
-  const idle = "border-white/30 text-white/75 hover:bg-raised hover:text-ink";
+  const key =
+    "inline-flex h-9 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium transition-colors max-lg:h-10";
+  const look = (on: boolean) => (on ? "bg-active text-ink" : "text-muted hover:bg-hover hover:text-ink");
   const silent = effectiveGain === 0;
 
   return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-white/15 px-5 py-4">
-      <div className="flex w-[148px] shrink-0 items-center gap-3 max-sm:w-full">
-        <span className={silent ? "text-white/40" : "text-accent"}>{icon}</span>
-        <span className="text-[14.5px] font-semibold">{label}</span>
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 sm:px-4">
+      <div className={`flex w-[116px] items-center gap-2.5 max-sm:flex-1 ${silent ? "text-faint" : ""}`}>
+        <span className="text-muted">{icon}</span>
+        <span className="text-[14px] font-medium">{label}</span>
       </div>
-      <div className="flex shrink-0 [&>*]:-ml-px">
+      <div className="-ml-1 flex shrink-0 gap-0.5">
         <button
           type="button"
           aria-pressed={muted}
           aria-label={`Mute ${name}`}
-          title="Mute"
           onClick={onToggleMute}
-          className={`${key} ${muted ? "relative z-[1] border-accent bg-accent-deep text-white" : idle}`}
+          className={`${key} ${look(muted)}`}
         >
-          M
+          {muted ? <VolumeX size={15} aria-hidden /> : <Volume2 size={15} aria-hidden />}
+          Mute
         </button>
         <button
           type="button"
           aria-pressed={solo}
           aria-label={`Solo ${name}`}
-          title="Solo"
+          title={`Hear only the ${name}`}
           onClick={onToggleSolo}
-          className={`${key} ${solo ? "relative z-[1] border-white bg-raised text-ink" : idle}`}
+          className={`${key} ${look(solo)}`}
         >
-          S
+          <Headphones size={15} aria-hidden />
+          Solo
         </button>
       </div>
       <Waveform
         peaks={peaks}
         progress={progress}
-        idle="rgba(255,255,255,.34)"
         onSeek={onSeek}
-        className={`h-14 min-w-[140px] flex-1 transition-opacity ${silent ? "opacity-35" : ""}`}
+        className={`!w-auto h-12 min-w-[140px] flex-1 transition-opacity max-sm:basis-full ${silent ? "opacity-40" : ""}`}
       />
-      <div className="flex w-[190px] shrink-0 items-center gap-3 max-sm:w-full">
+      <div className="flex w-[170px] shrink-0 items-center gap-2 max-sm:h-10 max-sm:w-full">
         <input
           type="range"
           aria-label={`${label} volume`}
@@ -1472,7 +1473,7 @@ function MixerStrip({
           className="range fb-deck-range min-w-0 flex-1"
           style={fillStyle(gain / 1.5)}
         />
-        <span className="fb-num w-12 shrink-0 text-right text-[13.5px] font-semibold">{Math.round(effectiveGain * 100)}%</span>
+        <span className="fb-num w-11 shrink-0 text-right text-[13px] text-muted">{Math.round(effectiveGain * 100)}%</span>
       </div>
     </div>
   );
@@ -1501,7 +1502,7 @@ function StemBlock({
   return (
     <div className="min-w-0">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <span className="inline-flex min-w-0 items-center gap-2 text-[14px] font-semibold">
+        <span className="inline-flex min-w-0 items-center gap-2 text-[13.5px] font-medium [&>svg]:text-muted">
           {icon}
           {label}
         </span>
@@ -1522,7 +1523,6 @@ function StemBlock({
         peaks={peaks}
         fileName={fileName ?? label}
         compact
-        tone="light"
       />
     </div>
   );

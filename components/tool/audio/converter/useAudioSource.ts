@@ -37,8 +37,8 @@ function isAudioFile(file: File) {
 
 /** What the run button says while a new file is being read. */
 export function readingLabel(stage: string | undefined): string {
-  if (stage === "Getting the audio engine") return "Downloading the audio engine";
-  if (stage === "Starting the audio engine") return "Starting the audio engine";
+  if (stage === "Getting the audio engine") return "Getting audio engine";
+  if (stage === "Starting the audio engine") return "Starting audio engine";
   return "Reading audio";
 }
 

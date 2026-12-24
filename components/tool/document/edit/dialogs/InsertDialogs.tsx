@@ -58,13 +58,13 @@ export function SymbolsDialog({
     onClose();
   };
   const grid = (signs: string[]) => (
-    <div className="grid grid-cols-8 gap-1 sm:grid-cols-12">
+    <div className="-mx-1.5 grid grid-cols-8 gap-0.5 sm:grid-cols-12">
       {signs.map((sign) => (
         <button
           key={sign}
           type="button"
           onClick={() => put(sign)}
-          className="grid h-10 place-items-center border border-line bg-white text-[19px] transition-colors hover:border-ink hover:text-accent-deep"
+          className="grid h-10 place-items-center rounded-md text-[19px] transition-colors hover:bg-active"
           style={{ fontFamily: '"fb-arimo", "fb-symbols", system-ui, sans-serif' }}
         >
           {sign}
@@ -239,7 +239,7 @@ export function CodeDialog({
       onClose={onClose}
       width={520}
       foot={
-        <button type="button" disabled={!good} onClick={put} className="fb-btn w-full">
+        <button type="button" disabled={!good} onClick={put} className="fb-btn ml-auto !flex w-fit min-w-[180px] max-sm:w-full">
           Put it on the page
         </button>
       }
@@ -273,7 +273,7 @@ export function CodeDialog({
               placeholder={type === "ean13" ? "590123412345" : "ABC-12345"}
               aria-label="What the barcode holds"
               onChange={(event) => setText(event.target.value)}
-              className="fb-input mt-3 !h-11"
+              className="fb-input mt-3"
             />
           </>
         )}
@@ -300,9 +300,9 @@ export function CodeDialog({
           </label>
         ) : null}
       </Part>
-      <div className="grid h-[210px] place-items-center bg-canvas">
+      <div className="mx-5 mb-5 grid h-[210px] place-items-center rounded-lg bg-hover">
         {good ? (
-          <span className="block bg-white p-4">
+          <span className="fb-ed-paper block rounded-md bg-white p-4">
             <svg
               width={kind === "qr" ? 150 : 250}
               height={kind === "qr" ? 150 : 250 / good.ratio}
