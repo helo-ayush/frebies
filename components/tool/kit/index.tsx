@@ -92,7 +92,7 @@ export function StageFoot({ children, className = "" }: { children: ReactNode; c
 }
 
 /** The picked option of a joined control: a raised key on a soft track. */
-const ON = "bg-key text-ink shadow-[0_1px_2px_rgb(0_0_0/0.12)]";
+const ON = "bg-key text-ink";
 
 /** Joined toggle buttons for a stage bar. */
 export function ToolTabs<T extends string>({
@@ -107,7 +107,7 @@ export function ToolTabs<T extends string>({
   label: string;
 }) {
   return (
-    <div role="group" aria-label={label} className="flex rounded-lg bg-active p-0.5">
+    <div role="group" aria-label={label} className="flex rounded-lg bg-active p-[3px]">
       {options.map((option) => {
         const active = option.value === value;
         return (
@@ -117,7 +117,7 @@ export function ToolTabs<T extends string>({
             aria-pressed={active}
             title={option.title}
             onClick={() => onChange(option.value)}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors max-lg:h-9 ${
+            className={`inline-flex h-[30px] items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors max-lg:h-9 ${
               active ? ON : "text-muted hover:text-ink"
             }`}
           >
@@ -516,7 +516,7 @@ export function ResultButton({
   label?: string;
 }) {
   const look = `inline-flex h-9 min-w-9 items-center justify-center gap-2 rounded-md px-3 text-[13.5px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-45 ${
-    loud ? "bg-ink text-on-ink hover:bg-ink/85" : "border border-line-strong bg-raised hover:bg-hover"
+    loud ? "fb-btn !h-9 !text-[13.5px]" : "border border-line-strong bg-raised hover:bg-hover"
   }`;
   // In a narrow band only the icon stays: the big download key is in view anyway.
   const text = children ? icon ? <span className="fb-result-text">{children}</span> : children : null;
@@ -679,7 +679,7 @@ export function Segmented<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className={`grid auto-cols-fr grid-flow-col rounded-lg bg-active p-0.5 ${className}`}
+      className={`grid auto-cols-fr grid-flow-col rounded-lg bg-active p-[3px] ${className}`}
     >
       {options.map((option) => {
         const active = option.value === value;
@@ -692,7 +692,7 @@ export function Segmented<T extends string>({
             title={option.title}
             disabled={disabled || option.disabled}
             onClick={() => onChange(option.value)}
-            className={`min-w-0 truncate rounded-md px-1.5 text-[13.5px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-45 h-[34px] max-lg:h-9 ${
+            className={`min-w-0 truncate rounded-md px-1.5 text-[13.5px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-45 h-8 max-lg:h-9 ${
               active ? ON : "text-muted hover:text-ink"
             }`}
           >
@@ -729,7 +729,7 @@ export function OptionCard({
       onClick={onClick}
       disabled={disabled}
       className={`flex w-full items-center gap-3 rounded-lg border px-3.5 py-2.5 text-left transition-colors disabled:pointer-events-none disabled:opacity-45 ${
-        active ? "border-ink bg-raised shadow-[inset_0_0_0_1px_rgb(var(--c-ink))]" : "border-line-strong bg-raised hover:bg-hover"
+        active ? "border-ink bg-hover" : "border-line-strong bg-raised hover:border-faint/70"
       } ${className}`}
     >
       {icon ? <span className="shrink-0 text-muted">{icon}</span> : null}

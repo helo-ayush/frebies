@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Anybody, Geist, Host_Grotesk } from "next/font/google";
+import { Anybody, Host_Grotesk, Inter } from "next/font/google";
 import { ClerkRoot } from "@/components/auth/ClerkRoot";
 import { SoundEffects } from "@/components/ui/sound";
 import { ArcLinkProvider } from "@/components/ArcLinkProvider";
@@ -29,8 +29,9 @@ const host = Host_Grotesk({
 });
 
 /** The app's one family (dashboard, tools, account). The landing page keeps the two above. */
-const app = Geist({
+const app = Inter({
   subsets: ["latin"],
+  axes: ["opsz"],
   variable: "--font-app",
   display: "swap",
 });

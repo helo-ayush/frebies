@@ -28,8 +28,8 @@ export default async function CategoryPage({ params }: CategoryParams) {
   return (
     <div className="mx-auto max-w-[1180px] px-[var(--fb-pad)] pb-16 pt-[clamp(24px,5vh,56px)]">
       <JsonLd data={categoryJsonLd(category)} />
-      <h1 className="text-[clamp(24px,2.6vw,30px)] font-semibold tracking-[-0.02em]">{category.title}</h1>
-      <p className="mb-7 mt-2 max-w-[640px] text-[15px] leading-[1.5] text-muted">{category.description}</p>
+      <h1 className="text-[clamp(25px,2.7vw,32px)] font-semibold !tracking-[-0.03em]">{category.title}</h1>
+      <p className="mb-8 mt-1.5 max-w-[640px] text-[15px] leading-[1.5] text-muted">{category.description}</p>
       <ToolCards tools={toolsForCategory(category.slug)} />
     </div>
   );

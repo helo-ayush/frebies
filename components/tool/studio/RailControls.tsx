@@ -6,8 +6,8 @@ import type { ReactNode } from "react";
 import { Check, Minus, Plus, RotateCcw } from "lucide-react";
 
 /** The picked option: an ink outline, so a grid of options stays calm. */
-const PICKED = "border-ink bg-raised text-ink shadow-[inset_0_0_0_1px_rgb(var(--c-ink))]";
-const FREE = "border-line-strong bg-raised hover:bg-hover";
+const PICKED = "border-ink bg-hover text-ink";
+const FREE = "border-line-strong bg-raised text-muted hover:border-faint/70 hover:text-ink";
 
 /** A grid of small keys where one is chosen: sizes, percentages, presets. */
 export function RailPick<T extends string | number>({

@@ -1,0 +1,110 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useId, useRef, useState } from "react";
+import { CreditCard, LogOut, Settings2 } from "lucide-react";
+import { useAuthSession } from "@/components/auth/AuthContext";
+import { setSoundMuted, useSoundMuted } from "@/components/ui/sound";
+import { ThemeSwitch } from "./ThemeSwitch";
+
+const ROW = "flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13.5px] font-medium transition-colors hover:bg-hover max-lg:h-10";
+
+/** Theme, sounds and the account, behind the person's picture (or a settings key when signed out). */
+export function UserMenu() {
+  const { isSignedIn, user, signOut } = useAuthSession();
+  const muted = useSoundMuted();
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const keyRef = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+  const signedIn = Boolean(isSignedIn && user);
+  const name = user?.fullName ?? user?.firstName ?? user?.email ?? "Account";
+
+  useEffect(() => setOpen(false), [pathname]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setOpen(false);
+      keyRef.current?.focus();
+    };
+    const onPointer = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("pointerdown", onPointer);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("pointerdown", onPointer);
+    };
+  }, [open]);
+
+  return (
+    <div
+      ref={rootRef}
+      className="relative"
+      onBlur={(event) => {
+        if (open && event.relatedTarget && !rootRef.current?.contains(event.relatedTarget as Node)) setOpen(false);
+      }}
+    >
+      <button
+        ref={keyRef}
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        aria-label={signedIn ? `${name}: account and settings` : "Theme and settings"}
+        title={signedIn ? name : "Theme and settings"}
+        className={`grid h-9 w-9 place-items-center transition-colors max-lg:h-10 max-lg:w-10 ${
+          signedIn ? "rounded-full" : `rounded-md text-muted hover:bg-hover hover:text-ink ${open ? "bg-hover text-ink" : ""}`
+        }`}
+      >
+        {signedIn ? (
+          user?.imageUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={user.imageUrl} alt="" className="h-8 w-8 rounded-full object-cover ring-1 ring-line-strong" />
+          ) : (
+            <span className="grid h-8 w-8 place-items-center rounded-full bg-active text-[12px] font-semibold">{user?.initials}</span>
+          )
+        ) : (
+          <Settings2 size={18} strokeWidth={1.9} aria-hidden />
+        )}
+      </button>
+
+      {open ? (
+        <div id={menuId} className="fb-unfold absolute right-0 top-[calc(100%+8px)] z-[60] w-[256px] rounded-xl bg-raised p-1.5 shadow-pop">
+          {signedIn ? (
+            <div className="mb-1 border-b border-line px-2.5 pb-2.5 pt-1.5">
+              <p className="truncate text-[14px] font-semibold">{name}</p>
+              {user?.email && user.email !== name ? <p className="truncate text-[12.5px] text-muted">{user.email}</p> : null}
+            </div>
+          ) : null}
+          <div className="flex h-10 items-center justify-between gap-3 px-2.5">
+            <span className="text-[13.5px] font-medium">Theme</span>
+            <ThemeSwitch className="w-[120px] max-lg:w-[136px]" />
+          </div>
+          <button type="button" role="switch" aria-checked={!muted} onClick={() => setSoundMuted(!muted)} data-sound="mute" className={`${ROW} justify-between`}>
+            Interface sounds
+            <span className="text-[13px] font-normal text-muted">{muted ? "Off" : "On"}</span>
+          </button>
+          {signedIn ? (
+            <div className="mt-1 border-t border-line pt-1">
+              <Link href="/account" className={ROW}>
+                <CreditCard size={16} strokeWidth={1.9} className="text-muted" aria-hidden />
+                Credits and account
+              </Link>
+              <button type="button" onClick={() => signOut()} className={ROW}>
+                <LogOut size={16} strokeWidth={1.9} className="text-muted" aria-hidden />
+                Sign out
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}

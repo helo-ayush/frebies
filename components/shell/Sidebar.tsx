@@ -3,15 +3,13 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronDown, CreditCard, LogOut } from "lucide-react";
+import { ChevronDown, ChevronRight, Coins, LayoutGrid, Sparkles, X } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthContext";
 import { LogoMark } from "@/components/brand/Wordmark";
-import { CloseGlyph, PanelGlyph, SearchGlyph, SparkGlyph, ToolGlyph, ToolsGlyph } from "@/components/icons/NavGlyph";
-import { SoundToggle } from "@/components/ui/sound";
+import { AppIcon } from "@/components/icons/AppIcon";
 import { seamLabel } from "@/components/ui/Seam";
 import { categories, toolsForCategory, type CategorySlug, type Tool } from "@/lib/registry/tools";
 import { FREE_OFFER } from "@/lib/site/offer";
-import { ThemeSwitch } from "./ThemeSwitch";
 import { useAuthSuffix } from "./Topbar";
 import { SIDE_MAX, SIDE_MIN } from "./sizes";
 
@@ -71,8 +69,6 @@ export function Sidebar({
   onResize,
   onResetWidth,
   onClose,
-  onToggle,
-  onSearch,
 }: {
   open: boolean;
   collapsed: boolean;
@@ -82,8 +78,6 @@ export function Sidebar({
   onResize: (width: number) => void;
   onResetWidth: () => void;
   onClose: () => void;
-  onToggle: () => void;
-  onSearch: () => void;
 }) {
   const pathname = usePathname();
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -92,9 +86,6 @@ export function Sidebar({
     categories.find((category) => pathname === `/${category.slug}` || pathname.startsWith(`/${category.slug}/`))?.slug ??
     null;
   const groups = useGroups(current);
-  const [mac, setMac] = useState(false);
-
-  useEffect(() => setMac(/mac|iphone|ipad/i.test(navigator.platform)), []);
 
   // Keep the current tool in view. Moves this list only, never the page.
   useEffect(() => {
@@ -115,8 +106,6 @@ export function Sidebar({
     return () => before?.focus?.();
   }, [open]);
 
-  const shortcut = mac ? "⌘K" : "Ctrl K";
-
   return (
     <>
       {/* ---------- Desktop ---------- */}
@@ -129,23 +118,18 @@ export function Sidebar({
       >
         {collapsed ? (
           <>
-            <div className="grid h-[var(--fb-bar)] shrink-0 place-items-center">
-              <RailKey label="Open the sidebar (Ctrl B)" onClick={onToggle} slot="sidebar-trigger">
-                <PanelGlyph collapsed size={19} />
-              </RailKey>
-            </div>
+            <Link href="/" aria-label="frebies home" title="frebies" className="grid h-[var(--fb-bar)] shrink-0 place-items-center text-ink">
+              <LogoMark size={21} />
+            </Link>
             <div ref={listRef} onKeyDown={onListKeys} className="flex min-h-0 flex-1 flex-col items-center gap-0.5 overflow-y-auto overscroll-contain pb-3">
-              <RailKey label={`Search (${shortcut})`} onClick={onSearch}>
-                <SearchGlyph size={18} />
-              </RailKey>
               <RailKey label="All tools" href="/dashboard" active={pathname === "/dashboard"}>
-                <ToolsGlyph size={18} />
+                <LayoutGrid size={18} strokeWidth={1.9} aria-hidden />
               </RailKey>
               {categories.map((category) => (
-                <nav key={category.slug} aria-label={category.name} className="mt-2 flex flex-col gap-0.5 border-t border-line pt-2">
+                <nav key={category.slug} aria-label={category.name} className="mt-1.5 flex flex-col gap-0.5 border-t border-line pt-2">
                   {toolsForCategory(category.slug).map((tool) => (
                     <RailKey key={tool.path} label={tool.name} href={tool.path} active={pathname === tool.path}>
-                      <ToolGlyph path={tool.path} size={18} />
+                      <AppIcon path={tool.path} size={18} />
                     </RailKey>
                   ))}
                 </nav>
@@ -154,25 +138,13 @@ export function Sidebar({
           </>
         ) : (
           <>
-            <div className="flex h-[var(--fb-bar)] shrink-0 items-center justify-between pl-4 pr-2.5">
+            <div className="flex h-[var(--fb-bar)] shrink-0 items-center px-5">
               <Brand />
-              <button
-                type="button"
-                onClick={onToggle}
-                aria-label="Fold the sidebar"
-                aria-expanded
-                aria-controls="workbench-sidebar"
-                title="Fold the sidebar (Ctrl B)"
-                data-slot="sidebar-trigger"
-                className="grid h-8 w-8 place-items-center rounded-md text-faint transition-colors hover:bg-hover hover:text-ink"
-              >
-                <PanelGlyph collapsed={false} size={18} />
-              </button>
             </div>
-            <Body listRef={listRef} pathname={pathname} groups={groups} shortcut={shortcut} onSearch={onSearch} />
+            <Body listRef={listRef} pathname={pathname} groups={groups} />
           </>
         )}
-        <Account collapsed={collapsed} />
+        <Foot collapsed={collapsed} />
         {collapsed ? null : (
           <ResizeHandle width={width} onDragging={onDragging} onResize={onResize} onReset={onResetWidth} />
         )}
@@ -198,7 +170,7 @@ export function Sidebar({
             open ? "" : "invisible -translate-x-full"
           }`}
         >
-          <div className="flex h-[var(--fb-bar)] shrink-0 items-center justify-between pl-4 pr-2">
+          <div className="flex h-[var(--fb-bar)] shrink-0 items-center justify-between pl-5 pr-2">
             <Brand />
             <button
               type="button"
@@ -206,11 +178,11 @@ export function Sidebar({
               aria-label="Close menu"
               className="grid h-10 w-10 place-items-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink"
             >
-              <CloseGlyph size={19} />
+              <X size={19} strokeWidth={1.9} aria-hidden />
             </button>
           </div>
-          <Body pathname={pathname} groups={groups} onSearch={onSearch} onNavigate={onClose} roomy />
-          <Account collapsed={false} />
+          <Body pathname={pathname} groups={groups} onNavigate={onClose} roomy />
+          <Foot collapsed={false} onNavigate={onClose} />
         </div>
       </div>
     </>
@@ -220,8 +192,8 @@ export function Sidebar({
 function Brand() {
   return (
     <Link href="/" aria-label="frebies home" className="flex items-center gap-2.5 rounded-md text-ink">
-      <LogoMark size={20} />
-      <span className="fb-brand text-[15px]">frebies</span>
+      <LogoMark size={21} />
+      <span className="fb-brand text-[18px]">frebies</span>
     </Link>
   );
 }
@@ -230,46 +202,30 @@ function Body({
   listRef,
   pathname,
   groups,
-  shortcut,
-  onSearch,
   onNavigate,
   roomy = false,
 }: {
   listRef?: React.RefObject<HTMLDivElement>;
   pathname: string;
   groups: ReturnType<typeof useGroups>;
-  shortcut?: string;
-  onSearch: () => void;
   onNavigate?: () => void;
   /** Taller rows for thumbs. */
   roomy?: boolean;
 }) {
   const baseId = useId();
-  const row = roomy ? "h-10 text-[15px]" : "h-[34px] text-[14px]";
+  const row = roomy ? "h-10 text-[14.5px]" : "h-9 text-[13.5px]";
   const home = pathname === "/dashboard";
   return (
-    <>
-      <div className="shrink-0 px-2.5 pb-2 pt-1">
-        <button
-          type="button"
-          onClick={onSearch}
-          className={`flex w-full items-center gap-2.5 rounded-md border border-line bg-raised px-2.5 text-left text-faint transition-colors hover:border-line-strong ${row}`}
-        >
-          <SearchGlyph size={16} className="shrink-0" />
-          <span className="flex-1">Search</span>
-          {shortcut ? <kbd className="font-sans text-[12px]">{shortcut}</kbd> : null}
-        </button>
-      </div>
-      <div ref={listRef} onKeyDown={onListKeys} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pb-4">
+      <div ref={listRef} onKeyDown={onListKeys} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-6 pt-1 [mask-image:linear-gradient(#000_calc(100%-24px),transparent)]">
         <Link
           href="/dashboard"
           onClick={onNavigate}
           aria-current={home ? "page" : undefined}
           className={`flex items-center gap-2.5 rounded-md px-2.5 transition-colors ${row} ${
-            home ? "bg-active font-medium" : "text-muted hover:bg-hover hover:text-ink"
+            home ? "bg-active font-semibold" : "font-medium text-muted hover:bg-hover hover:text-ink"
           }`}
         >
-          <ToolsGlyph size={17} className="shrink-0" />
+          <LayoutGrid size={17} strokeWidth={1.9} className="shrink-0" aria-hidden />
           All tools
         </Link>
 
@@ -277,13 +233,13 @@ function Body({
           const unfolded = groups.isOpen(category.slug);
           const panelId = `${baseId}-${category.slug}`;
           return (
-            <nav key={category.slug} aria-label={category.name} className="mt-4">
+            <nav key={category.slug} aria-label={category.name} className="mt-5">
               <button
                 type="button"
                 onClick={() => groups.toggle(category.slug)}
                 aria-expanded={unfolded}
                 aria-controls={panelId}
-                className="group flex h-7 w-full items-center gap-1 max-lg:h-9 rounded-md px-2.5 text-left text-[12.5px] font-medium text-faint transition-colors hover:text-ink"
+                className="group flex h-7 w-full items-center gap-1 max-lg:h-9 rounded-md px-2.5 text-left text-[12px] font-semibold text-faint transition-colors hover:text-ink"
               >
                 {category.name}
                 <ChevronDown
@@ -310,7 +266,7 @@ function Body({
           );
         })}
 
-        <nav aria-label="Pricing and policies" className="mt-6 flex flex-wrap gap-x-3 gap-y-1 px-2.5 text-[12.5px] text-faint">
+        <nav aria-label="Policies" className="mt-6 flex flex-wrap gap-x-3 gap-y-1 px-2.5 text-[12.5px] text-faint">
           {PAGE_LINKS.map((link) => (
             <Link key={link.href} href={link.href} onClick={onNavigate} className="transition-colors hover:text-ink">
               {link.label}
@@ -318,12 +274,10 @@ function Body({
           ))}
         </nav>
       </div>
-    </>
   );
 }
 
 const PAGE_LINKS = [
-  { href: "/pricing", label: "Pricing" },
   { href: "/terms", label: "Terms" },
   { href: "/privacy", label: "Privacy" },
   { href: "/refund-policy", label: "Refunds" },
@@ -339,13 +293,13 @@ function ToolRow({ tool, on, row, onNavigate }: { tool: Tool; on: boolean; row: 
         onClick={onNavigate}
         aria-current={on ? "page" : undefined}
         title={`${tool.name} (${tool.status === "soon" ? "Coming soon" : seamLabel(tool)})`}
-        className={`flex items-center gap-2.5 rounded-md px-2.5 transition-colors ${row} ${
-          on ? "bg-active font-medium text-ink" : "text-muted hover:bg-hover hover:text-ink"
+        className={`flex items-center gap-2.5 rounded-md pl-2.5 pr-2 transition-colors ${row} ${
+          on ? "bg-active font-semibold text-ink" : "font-medium text-muted hover:bg-hover hover:text-ink"
         }`}
       >
-        <ToolGlyph path={tool.path} size={17} className="shrink-0" />
+        <AppIcon path={tool.path} size={17} className="shrink-0" />
         <span className="min-w-0 flex-1 truncate">{tool.name}</span>
-        {tag ? <span className={`text-[11.5px] font-normal ${on ? "text-muted" : "text-faint"}`}>{tag}</span> : null}
+        {tag ? <span className={`rounded-[5px] px-[5px] py-px text-[11px] font-medium ${on ? "bg-key text-ink" : "bg-active text-muted"}`}>{tag}</span> : null}
       </Link>
     </li>
   );
@@ -380,113 +334,51 @@ function RailKey({
   );
 }
 
-/** Who is signed in, the theme and the sounds, in one small menu at the foot of the sidebar. */
-function Account({ collapsed }: { collapsed: boolean }) {
-  const { isSignedIn, user, signOut } = useAuthSession();
+/** The foot of the sidebar: what signing up gives (signed out), and the prices. */
+function Foot({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
+  const { isLoaded, isSignedIn } = useAuthSession();
   const authSuffix = useAuthSuffix();
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const keyRef = useRef<HTMLButtonElement>(null);
-  const menuId = useId();
   const pathname = usePathname();
-  const signedIn = Boolean(isSignedIn && user);
-  const name = user?.fullName ?? user?.firstName ?? user?.email ?? "Account";
+  const pricing = pathname === "/pricing";
 
-  useEffect(() => setOpen(false), [pathname]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.stopPropagation();
-      setOpen(false);
-      keyRef.current?.focus();
-    };
-    const onPointer = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    window.addEventListener("keydown", onKey, true);
-    window.addEventListener("pointerdown", onPointer);
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("pointerdown", onPointer);
-    };
-  }, [open]);
-
+  if (collapsed) {
+    return (
+      <div className="grid shrink-0 place-items-center pb-3 pt-1">
+        <RailKey label="Pricing" href="/pricing" active={pricing}>
+          <Coins size={18} strokeWidth={1.9} aria-hidden />
+        </RailKey>
+      </div>
+    );
+  }
   return (
-    <div ref={rootRef} className={`relative shrink-0 border-t border-line ${collapsed ? "grid place-items-center py-2.5" : "p-2.5"}`}>
-      {open ? (
-        <div
-          id={menuId}
-          className="fb-unfold absolute bottom-[calc(100%+6px)] left-2.5 z-50 w-[232px] rounded-xl bg-raised p-1.5 shadow-pop"
+    <div className="shrink-0 space-y-1.5 p-3 pt-2">
+      {isLoaded && !isSignedIn ? (
+        <Link
+          href={`/sign-up${authSuffix}`}
+          onClick={onNavigate}
+          className="group flex items-center gap-3 rounded-xl border border-line bg-panel p-2.5 transition-colors hover:border-line-strong"
         >
-          {signedIn && user?.email ? <p className="truncate px-2.5 pb-1.5 pt-1 text-[13px] text-muted">{user.email}</p> : null}
-          <div className="flex items-center justify-between gap-3 px-2.5 py-1.5">
-            <span className="text-[14px]">Theme</span>
-            <ThemeSwitch className="w-[112px] max-lg:w-[136px]" />
-          </div>
-          <div className="flex items-center justify-between gap-3 px-2.5 py-1">
-            <span className="text-[14px]">Sounds</span>
-            <SoundToggle
-              aria-label="Interface sounds"
-              className="grid h-8 w-8 place-items-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink max-lg:h-10 max-lg:w-10"
-            />
-          </div>
-          {signedIn ? (
-            <div className="mt-1 border-t border-line pt-1">
-              <Link href="/account" className="flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[14px] transition-colors hover:bg-hover">
-                <CreditCard size={16} strokeWidth={1.7} className="text-muted" aria-hidden />
-                Credits and account
-              </Link>
-              <button
-                type="button"
-                onClick={() => signOut()}
-                className="flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[14px] transition-colors hover:bg-hover"
-              >
-                <LogOut size={16} strokeWidth={1.7} className="text-muted" aria-hidden />
-                Sign out
-              </button>
-            </div>
-          ) : (
-            <div className="mt-1 border-t border-line pt-1">
-              <Link
-                href={`/sign-up${authSuffix}`}
-                className="flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[14px] transition-colors hover:bg-hover"
-              >
-                <SparkGlyph size={17} className="text-muted" />
-                {FREE_OFFER.lines.join(" ")}
-              </Link>
-            </div>
-          )}
-        </div>
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent-text">
+            <Sparkles size={17} strokeWidth={1.9} aria-hidden />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13px] font-semibold leading-[18px]">{FREE_OFFER.button}, free</span>
+            <span className="block truncate text-[12px] leading-[16px] text-muted">Create an account</span>
+          </span>
+          <ChevronRight size={16} strokeWidth={2} className="shrink-0 text-faint transition-transform group-hover:translate-x-0.5" aria-hidden />
+        </Link>
       ) : null}
-
-      <button
-        ref={keyRef}
-        type="button"
-        onClick={() => setOpen((value) => !value)}
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        aria-label={signedIn ? `${name}: account, theme and sounds` : "Theme and settings"}
-        className={`flex items-center gap-2.5 rounded-md text-left transition-colors hover:bg-hover ${open ? "bg-hover" : ""} ${
-          collapsed ? "h-9 w-10 justify-center" : "h-11 w-full px-2"
+      <Link
+        href="/pricing"
+        onClick={onNavigate}
+        aria-current={pricing ? "page" : undefined}
+        className={`flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[13.5px] font-medium transition-colors max-lg:h-10 ${
+          pricing ? "bg-active text-ink" : "text-muted hover:bg-hover hover:text-ink"
         }`}
       >
-        {user?.imageUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={user.imageUrl} alt="" className="h-7 w-7 shrink-0 rounded-full object-cover" />
-        ) : (
-          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-active text-[12px] font-semibold">
-            {signedIn ? user?.initials : <SparkGlyph size={16} />}
-          </span>
-        )}
-        {collapsed ? null : (
-          <>
-            <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{signedIn ? name : "Theme and settings"}</span>
-            <ChevronDown size={15} className={`shrink-0 text-faint transition-transform ${open ? "" : "rotate-180"}`} aria-hidden />
-          </>
-        )}
-      </button>
+        <Coins size={17} strokeWidth={1.9} className="shrink-0" aria-hidden />
+        Pricing
+      </Link>
     </div>
   );
 }

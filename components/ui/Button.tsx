@@ -4,20 +4,20 @@ export type ButtonVariant = "primary" | "secondary" | "ghost" | "accent" | "succ
 export type ButtonSize = "sm" | "md" | "lg" | "xl";
 
 const variants: Record<ButtonVariant, string> = {
-  primary: "bg-ink text-on-ink hover:bg-ink/85",
+  primary: "fb-btn",
   secondary: "border border-line-strong bg-raised text-ink hover:bg-hover",
   ghost: "text-muted hover:bg-hover hover:text-ink",
   /** Run something. */
-  accent: "bg-accent-deep text-white hover:bg-accent-deep/90 disabled:bg-active disabled:text-faint",
+  accent: "fb-btn",
   /** Take the finished thing away. */
-  success: "bg-ink text-on-ink hover:bg-ink/85",
+  success: "fb-btn",
 };
 
 const sizes: Record<ButtonSize, string> = {
-  sm: "h-8 px-3 text-[13px]",
-  md: "h-9 px-3.5 text-[13.5px]",
-  lg: "h-11 px-4 text-[14px]",
-  xl: "h-12 px-5 text-[14.5px]",
+  sm: "!h-8 !px-3 !text-[13px]",
+  md: "!h-9 !px-3.5 text-[13.5px]",
+  lg: "!h-11 !px-4 !text-[14px]",
+  xl: "!h-12 !px-5 !text-[14.5px]",
 };
 
 /** Plain rounded buttons. The one main run / download button is `.fb-run` in the tool kit. */
@@ -27,7 +27,7 @@ export function buttonClasses(
   extra = "",
 ): string {
   return [
-    "inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium leading-none transition-colors duration-150 disabled:pointer-events-none",
+    "inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-md font-semibold leading-none transition-colors duration-150 disabled:pointer-events-none",
     variant === "accent" ? "" : "disabled:opacity-45",
     variants[variant],
     sizes[size],

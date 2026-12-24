@@ -2,14 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
+import { rememberTool } from "@/components/dashboard/recent";
 import { sweepHeldFiles } from "@/lib/held-file";
 import { CommandMenu } from "./CommandMenu";
 import { Sidebar } from "./Sidebar";
 import { SIDE_MAX, SIDE_MIN } from "./sizes";
 import { Topbar } from "./Topbar";
 
-const RAIL = 60;
-const SIDE_DEFAULT = 248;
+const RAIL = 64;
+const SIDE_DEFAULT = 256;
 
 function remember(key: string, value: string) {
   try {
@@ -32,6 +33,7 @@ export function WorkbenchShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     setNavOpen(false);
     setSearchOpen(false);
+    rememberTool(pathname);
   }, [pathname]);
 
   useEffect(() => {
@@ -126,14 +128,11 @@ export function WorkbenchShell({ children }: { children: ReactNode }) {
         onResize={resize}
         onResetWidth={() => resize(SIDE_DEFAULT)}
         onClose={() => setNavOpen(false)}
-        onToggle={toggleSidebar}
-        onSearch={() => {
-          setNavOpen(false);
-          setSearchOpen(true);
-        }}
       />
       <Topbar
         navOpen={navOpen}
+        collapsed={collapsed}
+        onToggleSidebar={toggleSidebar}
         onOpenNav={() => setNavOpen(true)}
         onSearch={() => setSearchOpen(true)}
         still={dragging}

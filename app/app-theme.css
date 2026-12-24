@@ -1,8 +1,8 @@
 /*
  * The app's look: the dashboard, every tool, sign-in, account and pricing.
  *
- * Quiet greys, small rounded corners, normal-case words, one coral accent for the
- * main button and for what is running. <html data-app="light|dark"> switches it on
+ * Cool quiet greys, rounded corners, Inter, one filled button per screen. Coral marks
+ * what is running and what is being dropped; each tool family has a colour for its icon. <html data-app="light|dark"> switches it on
  * (components/shell/AppTheme.tsx); without the attribute the page keeps the landing
  * page's look from site.css, so nothing here can reach the landing page.
  *
@@ -11,23 +11,23 @@
  */
 
 :root[data-app] {
-  --c-canvas: 250 250 250;
-  --c-side: 247 247 247;
+  --c-canvas: 250 250 251;
+  --c-side: 247 247 248;
   --c-panel: 255 255 255;
   --c-raised: 255 255 255;
-  --c-tint: 245 245 245;
-  --c-ink: 23 23 23;
-  --c-ink-2: 38 38 38;
+  --c-tint: 246 246 247;
+  --c-ink: 20 20 23;
+  --c-ink-2: 39 39 42;
   --c-on-ink: 255 255 255;
-  --c-line: 232 232 232;
-  --c-line-soft: 240 240 240;
-  --c-line-strong: 212 212 212;
-  --c-hover: 243 243 243;
-  --c-active: 235 235 235;
+  --c-line: 233 233 236;
+  --c-line-soft: 240 240 242;
+  --c-line-strong: 215 215 220;
+  --c-hover: 243 243 245;
+  --c-active: 234 234 238;
   /* The picked key on an `active` track. */
   --c-key: 255 255 255;
-  --c-muted: 88 88 88;
-  --c-faint: 108 108 108;
+  --c-muted: 82 82 89;
+  --c-faint: 105 105 113;
   --c-accent: 242 85 44;
   --c-accent-deep: 208 62 22;
   --c-accent-text: 190 52 14;
@@ -37,12 +37,12 @@
   --c-danger: 190 30 24;
   --c-danger-soft: 254 240 239;
 
-  --r-sm: 6px;
-  --r-md: 8px;
-  --r-lg: 10px;
-  --r-xl: 12px;
-  --r-2xl: 16px;
-  --fb-shadow-pop: 0 16px 40px -8px rgb(0 0 0 / 0.16), 0 0 0 1px rgb(0 0 0 / 0.05);
+  --r-sm: 7px;
+  --r-md: 9px;
+  --r-lg: 11px;
+  --r-xl: 14px;
+  --r-2xl: 20px;
+  --fb-shadow-pop: 0 18px 44px -10px rgb(20 20 30 / 0.2), 0 4px 12px -4px rgb(20 20 30 / 0.08), 0 0 0 1px rgb(20 20 30 / 0.06);
 
   --fb-bg: rgb(var(--c-canvas));
   --fb-panel: rgb(var(--c-panel));
@@ -61,26 +61,40 @@
   /* The tool's name sits in the top bar, so the studio gets the height. */
   --fb-head: 0px;
 
+  /* The main button: a soft sheen on ink, so it reads as something to press. */
+  --btn: linear-gradient(180deg, #2b2b2f, #1b1b1e);
+  --btn-hover: linear-gradient(180deg, #3a3a3f, #29292d);
+  --btn-text: #ffffff;
+  --btn-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1), 0 1px 2px rgb(20 20 30 / 0.22);
+  --key-shadow: 0 1px 2px rgb(20 20 30 / 0.1), 0 0 0 1px rgb(20 20 30 / 0.05);
+  --soft-shadow: 0 1px 2px rgb(20 20 30 / 0.05);
+
+  /* Family colours, for icon tiles only. */
+  --tint-image: 37 99 235;
+  --tint-document: 214 66 26;
+  --tint-audio: 124 58 237;
+  --tint-video: 5 130 90;
+
   color-scheme: light;
 }
 
 :root[data-app="dark"] {
-  --c-canvas: 15 15 15;
-  --c-side: 19 19 19;
-  --c-panel: 23 23 23;
-  --c-raised: 31 31 31;
-  --c-tint: 18 18 18;
-  --c-ink: 240 240 240;
-  --c-ink-2: 219 219 219;
-  --c-on-ink: 20 20 20;
-  --c-line: 40 40 40;
-  --c-line-soft: 32 32 32;
-  --c-line-strong: 60 60 60;
-  --c-hover: 35 35 35;
-  --c-active: 46 46 46;
-  --c-key: 74 74 74;
-  --c-muted: 172 172 172;
-  --c-faint: 145 145 145;
+  --c-canvas: 12 12 13;
+  --c-side: 18 18 20;
+  --c-panel: 18 18 20;
+  --c-raised: 27 27 30;
+  --c-tint: 15 15 16;
+  --c-ink: 246 246 247;
+  --c-ink-2: 219 219 223;
+  --c-on-ink: 18 18 20;
+  --c-line: 36 36 40;
+  --c-line-soft: 29 29 32;
+  --c-line-strong: 56 56 61;
+  --c-hover: 31 31 34;
+  --c-active: 42 42 46;
+  --c-key: 70 70 76;
+  --c-muted: 174 174 181;
+  --c-faint: 143 143 151;
   --c-accent: 246 96 56;
   --c-accent-deep: 208 62 22;
   --c-accent-text: 255 142 110;
@@ -89,7 +103,17 @@
   --c-success-soft: 20 42 30;
   --c-danger: 250 122 112;
   --c-danger-soft: 54 25 23;
-  --fb-shadow-pop: 0 18px 48px -8px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.07);
+  --fb-shadow-pop: 0 22px 56px -10px rgb(0 0 0 / 0.75), 0 0 0 1px rgb(255 255 255 / 0.08);
+  --btn: linear-gradient(180deg, #ffffff, #efeff2);
+  --btn-hover: #dddde2;
+  --btn-text: #17171a;
+  --btn-shadow: inset 0 1px 0 #ffffff, 0 1px 2px rgb(0 0 0 / 0.5);
+  --key-shadow: 0 1px 2px rgb(0 0 0 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.06);
+  --soft-shadow: none;
+  --tint-image: 110 168 255;
+  --tint-document: 255 138 106;
+  --tint-audio: 183 148 255;
+  --tint-video: 74 212 158;
   color-scheme: dark;
 }
 
@@ -133,7 +157,10 @@
   background: rgb(var(--c-canvas));
   font-family: var(--font-app), var(--font-host), system-ui, sans-serif;
   font-size: 14px;
-  letter-spacing: -0.006em;
+  font-weight: 450;
+  letter-spacing: -0.011em;
+  font-optical-sizing: auto;
+  text-rendering: optimizeLegibility;
 }
 :root[data-app] .font-sans,
 :root[data-app] .font-display { font-family: var(--font-app), var(--font-host), system-ui, sans-serif; }
@@ -150,14 +177,8 @@
   letter-spacing: -0.018em;
   line-height: 1.25;
 }
-:root[data-app] .fb-brand {
-  font-family: var(--font-wide), var(--font-host), sans-serif;
-  font-stretch: 136%;
-  font-weight: 620;
-  text-transform: lowercase;
-  letter-spacing: -0.028em;
-  line-height: 1;
-}
+:root[data-app] .fb-brand { font-family: inherit; font-weight: 680; letter-spacing: -0.04em; line-height: 1; }
+:root[data-app] :is(h1, h2) { letter-spacing: -0.02em; }
 :root[data-app] .fb-label { text-transform: none; }
 :root[data-app] .fb-body { color: rgb(var(--c-muted)); font-size: 15px; }
 
@@ -187,7 +208,18 @@
 }
 
 /* ---------- Buttons ---------- */
-/* The one main button of a page. Coral to run, ink once there is a file to take. */
+/* The one main button of a page, and the smaller filled ones. */
+:root[data-app] .fb-run,
+:root[data-app] .fb-btn {
+  clip-path: none;
+  background: var(--btn);
+  color: var(--btn-text);
+  box-shadow: var(--btn-shadow);
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  text-transform: none;
+  transition: transform 0.12s, filter 0.15s, opacity 0.15s;
+}
 :root[data-app] .fb-run {
   min-height: 44px;
   align-items: center;
@@ -195,45 +227,38 @@
   gap: 9px;
   padding: 0 18px;
   border-radius: var(--r-lg);
-  clip-path: none;
-  background: rgb(var(--c-accent-deep));
-  color: #fff;
   font-size: 14.5px;
-  font-weight: 550;
-  text-transform: none;
   text-align: center;
-  transition: background-color 0.15s, opacity 0.15s;
 }
-:root[data-app] .fb-run::before { display: none; }
-:root[data-app] .fb-run:hover:not(:disabled) { background: color-mix(in srgb, rgb(var(--c-accent-deep)) 88%, #000); }
-:root[data-app] .fb-run > .fb-run-icon { width: auto; background: none; }
-:root[data-app] .fb-run > .fb-run-icon svg { width: 17px; height: 17px; }
+:root[data-app] .fb-btn { height: 36px; padding: 0 14px; border-radius: var(--r-md); font-size: 13.5px; }
+:root[data-app] .fb-run::before,
+:root[data-app] .fb-btn::before { display: none; }
+:root[data-app] :is(.fb-run, .fb-btn):hover:not(:disabled) { background: var(--btn-hover); }
+:root[data-app] :is(.fb-run, .fb-btn):active:not(:disabled) { transform: scale(0.985); }
+:root[data-app] .fb-run > .fb-run-icon,
+:root[data-app] .fb-run[data-tone] > .fb-run-icon { width: auto; background: none; }
+:root[data-app] .fb-run > .fb-run-icon svg { width: 17px; height: 17px; stroke-width: 2.1; }
 :root[data-app] .fb-run:hover:not(:disabled) > .fb-run-icon svg { transform: none; }
 :root[data-app] .fb-run > .fb-run-label { flex: 0 1 auto; padding: 8px 0; }
-:root[data-app] .fb-run[data-tone="done"],
-:root[data-app] .fb-run[data-tone="ink"] { background: rgb(var(--c-ink)); color: rgb(var(--c-on-ink)); }
-:root[data-app] .fb-run[data-tone="done"]:hover:not(:disabled),
-:root[data-app] .fb-run[data-tone="ink"]:hover:not(:disabled) { background: rgb(var(--c-ink) / 0.86); }
-:root[data-app] .fb-run[data-tone="done"] > .fb-run-icon { background: none; }
-:root[data-app] .fb-run:disabled:not([aria-busy="true"]) { background: rgb(var(--c-active)); color: rgb(var(--c-faint)); }
+:root[data-app] .fb-run:disabled:not([aria-busy="true"]),
+:root[data-app] .fb-btn:disabled { background: rgb(var(--c-active)); color: rgb(var(--c-faint)); box-shadow: none; }
 :root[data-app] .fb-run:disabled:not([aria-busy="true"]) > .fb-run-icon { background: none; }
-:root[data-app] .fb-run[aria-busy="true"] { background: rgb(var(--c-accent-deep) / 0.62); }
-:root[data-app="light"] .fb-run[aria-busy="true"] { background: #a8481f; }
+/* Running: a dark track that fills with coral. */
+:root[data-app] .fb-run[aria-busy="true"] { background: #2f2f34; color: #fff; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08); }
 :root[data-app] .fb-run-fill { background: rgb(var(--c-accent-deep)); animation: none; border-radius: inherit; }
 
-:root[data-app] .fb-btn {
-  height: 40px;
-  padding: 0 16px;
-  border-radius: var(--r-md);
-  background: rgb(var(--c-ink));
-  color: rgb(var(--c-on-ink));
-  font-weight: 550;
-  text-transform: none;
-  transition: background-color 0.15s;
-}
-:root[data-app] .fb-btn::before { display: none; }
-:root[data-app] .fb-btn:hover:not(:disabled) { background: rgb(var(--c-ink) / 0.86); }
-:root[data-app] .fb-btn:disabled { background: rgb(var(--c-active)); color: rgb(var(--c-faint)); }
+/* Small filled and outlined buttons made with Tailwind classes. */
+:root[data-app] :is(button, a).border.border-line-strong.bg-raised { box-shadow: var(--soft-shadow); }
+:root[data-app] .bg-key { box-shadow: var(--key-shadow); }
+
+/* The empty state: a sheet of light at the top, so a big drop area is not a flat hole. */
+:root[data-app] .app-drop { background: radial-gradient(70% 60% at 50% 34%, rgb(var(--c-raised)) 0%, rgb(var(--c-panel)) 58%, rgb(var(--c-canvas)) 100%); }
+
+/* An icon on its family's colour. */
+:root[data-app] .app-tint { --tint: var(--tint-image); background: rgb(var(--tint) / 0.11); color: rgb(var(--tint)); }
+:root[data-app] .app-tint[data-tint="document"] { --tint: var(--tint-document); }
+:root[data-app] .app-tint[data-tint="audio"] { --tint: var(--tint-audio); }
+:root[data-app] .app-tint[data-tint="video"] { --tint: var(--tint-video); }
 
 :root[data-app] .fb-link { padding-bottom: 0; background: none; font-weight: 550; text-transform: none; }
 :root[data-app] .fb-link:hover { color: rgb(var(--c-ink)); text-decoration: underline; text-underline-offset: 4px; }

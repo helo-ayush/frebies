@@ -3,7 +3,7 @@
 import { usePathname } from "next/navigation";
 import type { DragEvent, KeyboardEvent, ReactNode } from "react";
 import { Plus } from "lucide-react";
-import { ToolGlyph } from "@/components/icons/NavGlyph";
+import { AppIcon } from "@/components/icons/AppIcon";
 
 export type DropzoneProps = {
   title: string;
@@ -68,20 +68,18 @@ export function Dropzone({
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
-      className={`group m-3 flex ${minHeightClass} flex-1 sm:m-5 cursor-pointer flex-col rounded-2xl border-2 border-dashed text-center outline-none transition-colors focus-visible:border-ink ${
-        dragging ? "border-accent bg-accent-soft" : "border-line-strong bg-panel hover:border-faint/60"
+      className={`group m-3 flex ${minHeightClass} flex-1 sm:m-5 cursor-pointer flex-col rounded-2xl border border-dashed text-center outline-none transition-colors duration-200 focus-visible:border-ink ${
+        dragging ? "border-accent bg-accent-soft" : "app-drop border-line-strong hover:border-faint"
       } ${className}`}
     >
       <div className="flex flex-1 flex-col items-center justify-center px-6 py-8">
-        <span className="grid h-14 w-14 place-items-center rounded-2xl bg-hover text-ink">
-          <ToolGlyph path={pathname} size={26} />
-        </span>
+        <Sheets path={pathname} lifted={dragging} />
 
-        <p className="mt-5 max-w-[560px] text-[20px] font-semibold tracking-[-0.015em] [text-wrap:balance]">
+        <p className="mt-7 max-w-[560px] text-[22px] font-semibold leading-tight tracking-[-0.025em] [text-wrap:balance]">
           {dragging ? "Drop to add" : title}
         </p>
         {description ? (
-          <p className="mt-1.5 max-w-[440px] text-[14.5px] leading-[1.5] text-muted [text-wrap:balance]">{description}</p>
+          <p className="mt-2 max-w-[440px] text-[14.5px] leading-[1.5] text-muted [text-wrap:balance]">{description}</p>
         ) : null}
 
         <button
@@ -90,14 +88,14 @@ export function Dropzone({
             event.stopPropagation();
             onChoose();
           }}
-          className="fb-run mt-6 !w-auto min-w-[200px]"
+          className="fb-run mt-7 !w-auto min-w-[188px]"
         >
           <span className="fb-run-icon">
             <Plus aria-hidden />
           </span>
           <span className="fb-run-label">{buttonLabel}</span>
         </button>
-        <p className="mt-3 text-[13px] text-faint [@media(hover:none)]:hidden">or drop it here, or paste it</p>
+        <p className="mt-3 text-[13px] text-faint [@media(hover:none)]:hidden">or drop it here, or paste with Ctrl V</p>
 
         {children ? (
           <div className="mt-4" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
@@ -114,6 +112,23 @@ export function Dropzone({
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** Three sheets, the front one with the tool's icon. They fan out a little when a file comes near. */
+function Sheets({ path, lifted }: { path: string; lifted: boolean }) {
+  const sheet =
+    "absolute left-1/2 top-0 h-[76px] w-[62px] rounded-xl border border-line-strong bg-raised shadow-[0_8px_20px_-10px_rgb(0_0_0/0.35)] transition-transform duration-300 ease-out motion-reduce:transition-none";
+  return (
+    <span aria-hidden className="relative block h-[82px] w-[140px]">
+      <span className={`${sheet} ${lifted ? "-translate-x-[104%] -rotate-[16deg]" : "-translate-x-[84%] -rotate-[9deg] group-hover:-translate-x-[96%] group-hover:-rotate-[14deg]"}`} />
+      <span className={`${sheet} ${lifted ? "translate-x-[4%] rotate-[16deg]" : "-translate-x-[16%] rotate-[9deg] group-hover:-translate-x-[4%] group-hover:rotate-[14deg]"}`} />
+      <span className={`${sheet} grid -translate-x-1/2 place-items-center ${lifted ? "-translate-y-1.5" : "group-hover:-translate-y-1"}`}>
+        <span data-tint={path.split("/")[1]} className="app-tint grid h-9 w-9 place-items-center rounded-lg">
+          <AppIcon path={path} size={19} />
+        </span>
+      </span>
+    </span>
   );
 }
 

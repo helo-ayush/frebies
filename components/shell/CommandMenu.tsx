@@ -2,7 +2,8 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CloseGlyph, SearchGlyph, ToolGlyph, ToolsGlyph } from "@/components/icons/NavGlyph";
+import { LayoutGrid, Search, X } from "lucide-react";
+import { AppIconTile } from "@/components/icons/AppIcon";
 import { seamLabel } from "@/components/ui/Seam";
 import { categories, tools, type Tool } from "@/lib/registry/tools";
 import { searchTools } from "@/lib/search/tools";
@@ -71,7 +72,7 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
       className="command-overlay mx-auto mb-auto mt-[min(12vh,110px)] w-[min(600px,calc(100vw-24px))] overflow-hidden rounded-2xl border-0 bg-raised p-0 text-ink shadow-pop"
     >
       <div className="flex h-[54px] items-center border-b border-line pl-4 pr-2">
-        <SearchGlyph size={19} className="shrink-0 text-faint" />
+        <Search size={18} strokeWidth={2} className="shrink-0 text-faint" aria-hidden />
         <input
           ref={inputRef}
           value={query}
@@ -103,7 +104,7 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
           data-slot="dialog-close"
           className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-faint transition-colors hover:bg-hover hover:text-ink"
         >
-          <CloseGlyph size={17} />
+          <X size={17} strokeWidth={2} aria-hidden />
         </button>
       </div>
 
@@ -125,9 +126,9 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
             >
               {row.kind === "tool" ? (
                 <>
-                  <ToolGlyph path={row.tool.path} size={19} className="shrink-0 text-muted" />
+                  <AppIconTile path={row.tool.path} size={17} className="h-9 w-9 rounded-md" />
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[14px] font-medium">{row.tool.name}</span>
+                    <span className="block text-[14px] font-semibold">{row.tool.name}</span>
                     <span className="block truncate text-[13px] text-muted">{row.tool.tagline}</span>
                   </span>
                   <span className={`shrink-0 text-[12.5px] ${on ? "text-muted" : "text-faint"}`}>
@@ -136,7 +137,9 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
                 </>
               ) : (
                 <>
-                  <ToolsGlyph size={18} className="shrink-0 text-muted" />
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-hover text-muted">
+                    <LayoutGrid size={17} strokeWidth={1.9} aria-hidden />
+                  </span>
                   <span className="flex-1 text-[14px] font-medium">{row.label}</span>
                 </>
               )}
