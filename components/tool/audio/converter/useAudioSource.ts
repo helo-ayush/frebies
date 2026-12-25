@@ -7,7 +7,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
-import { useFileIntake } from "@/components/tool/studio/useFileIntake";
+import { ONE_FILE_NOTE, useFileIntake } from "@/components/tool/studio/useFileIntake";
 import type { AudioItem } from "@/components/tool/audio/useAudioFile";
 import {
   AudioCancelled,
@@ -83,7 +83,8 @@ export function useAudioSource() {
 
   const accept = useCallback(
     (fileList: FileList | null) => {
-      const file = Array.from(fileList ?? [])[0];
+      const files = Array.from(fileList ?? []);
+      const file = files.find(isAudioFile) ?? files[0];
       if (!file) return;
       if (!isAudioFile(file)) {
         setError("Choose an MP3, WAV, M4A or OGG audio file.");
@@ -114,7 +115,7 @@ export function useAudioSource() {
         problem: null,
       };
       itemRef.current = fresh;
-      setError(null);
+      setError(files.length > 1 ? ONE_FILE_NOTE : null);
       setItem(fresh);
 
       void (async () => {
@@ -132,7 +133,8 @@ export function useAudioSource() {
             decoding: false,
             progress: 1,
             duration: analysis.duration || seconds,
-            sampleRate: analysis.sampleRate,
+            // The browser's own decoder changes the rate and does not say what the file had.
+            sampleRate: analysis.codec ? analysis.sampleRate : 0,
             channels: analysis.channels,
             peaks: analysis.peaks,
             channelPeaks: [analysis.peaks],

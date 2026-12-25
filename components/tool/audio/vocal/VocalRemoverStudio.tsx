@@ -1,37 +1,9 @@
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ChangeEvent,
-  type DragEvent,
-  type ReactNode,
-} from "react";
-import {
-  AudioLines,
-  Check,
-  Download,
-  Headphones,
-  Loader2,
-  Lock,
-  Mic,
-  Music,
-  RefreshCw,
-  RotateCcw,
-  SlidersHorizontal,
-  Trash2,
-  Volume2,
-  VolumeX,
-  X,
-  Zap,
-} from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { AudioLines, Download, Lock, Plus, RefreshCw, RotateCcw, SlidersHorizontal, Trash2, X, Zap } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthContext";
 import { useCredits } from "@/components/billing/CreditsProvider";
-import { durationText } from "@/components/billing/format";
 import { minutesDetail } from "@/components/billing/rules";
 import {
   CreditShortNotice,
@@ -46,26 +18,25 @@ import {
   type PriceAsk,
 } from "@/components/billing/RunCredits";
 import { buttonClasses } from "@/components/ui/Button";
+import { AudioFileMeta } from "@/components/tool/audio/AudioFileMeta";
+import { FileChip } from "@/components/tool/viewer/StageHead";
 import { AudioPlayer } from "@/components/tool/audio/AudioPlayer";
-import { HISTORY_CARDS, SOUND_CARD, SOUND_COLUMN, SoundStage } from "@/components/tool/audio/SoundStage";
-import { Waveform } from "@/components/tool/audio/Waveform";
-import { computePeaks, useAudioFile, type AudioItem } from "@/components/tool/audio/useAudioFile";
+import { RoomNote, SoundStage } from "@/components/tool/audio/SoundStage";
+import { useAudioFile, type AudioItem } from "@/components/tool/audio/useAudioFile";
 import { GenerationExpiryBadge } from "@/components/tool/GenerationRetentionBadge";
 import {
   ActionRow,
   DownloadAction,
-  FileRow,
-  Note,
   PrimaryAction,
-  ResultButton,
   STUDIO_GRID,
   SecondaryAction,
   StudioFrame,
   StudioStage,
   ToolIcon,
-  ToolText,
 } from "@/components/tool/kit";
 import { Dropzone } from "@/components/tool/kit/Dropzone";
+import { Outcome } from "@/components/tool/kit/Outcome";
+import { Working } from "@/components/tool/kit/Working";
 import {
   HistoryButton,
   HistoryEmpty,
@@ -74,7 +45,6 @@ import {
   HistoryRow,
   HistorySection,
   HistorySkeleton,
-  JobBar,
 } from "@/components/tool/kit/History";
 import { EngineRow } from "@/components/tool/paid/EngineRow";
 import { CreditGate } from "@/components/tool/paid/CreditGate";
@@ -84,14 +54,14 @@ import { StudioRail } from "@/components/tool/studio/StudioRail";
 import { vocalJobRequest, vocalRetryRequest } from "@/lib/worker/paid-requests";
 import {
   DEFAULT_VOCAL_SETTINGS,
-  MIXER_PRESETS,
   formatBytes,
   formatElapsedClock,
   formatTime,
-  type MixerPreset,
   type VocalJobSnapshot,
   type VocalSettings,
 } from "./model";
+import { buildDemoSongItem } from "./demo";
+import { Mixer } from "./Mixer";
 import { VocalControls } from "./VocalControls";
 import { apiFetch, newIdempotencyKey } from "@/lib/worker/client";
 import { creditShortfall, errorText, isAuthRequired, readWorkerJson, type CreditShortfall } from "@/lib/worker/errors";
@@ -130,136 +100,8 @@ const ITEMS_PER_PAGE = 5;
 
 /** Both left-hand blocks (track, history) share the column beside the sticky rail. */
 const LEFT_COLUMN = "lg:col-start-1 lg:self-stretch";
-/** At least a screen tall. With the mixer open the track is one strip, so the list below moves up. */
-const STAGE_FILL = "lg:min-h-[max(540px,calc(100dvh-var(--fb-bar)-var(--fb-head)))]";
-
-function encodePcm16Wav(audioBuffer: AudioBuffer): Blob {
-  const numChannels = Math.min(2, Math.max(1, audioBuffer.numberOfChannels));
-  const sampleRate = audioBuffer.sampleRate;
-  const length = audioBuffer.length;
-  const dataSize = length * numChannels * 2;
-  const arrayBuffer = new ArrayBuffer(44 + dataSize);
-  const view = new DataView(arrayBuffer);
-
-  const writeString = (offset: number, str: string) => {
-    for (let i = 0; i < str.length; i++) {
-      view.setUint8(offset + i, str.charCodeAt(i));
-    }
-  };
-
-  writeString(0, "RIFF");
-  view.setUint32(4, 36 + dataSize, true);
-  writeString(8, "WAVE");
-  writeString(12, "fmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, numChannels, true);
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * numChannels * 2, true);
-  view.setUint16(32, numChannels * 2, true);
-  view.setUint16(34, 16, true);
-  writeString(36, "data");
-  view.setUint32(40, dataSize, true);
-
-  const channels: Float32Array[] = [];
-  for (let ch = 0; ch < numChannels; ch++) {
-    channels.push(audioBuffer.getChannelData(ch));
-  }
-
-  let offset = 44;
-  for (let i = 0; i < length; i++) {
-    for (let ch = 0; ch < numChannels; ch++) {
-      const sample = Math.max(-1, Math.min(1, channels[ch][i] ?? 0));
-      view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
-      offset += 2;
-    }
-  }
-
-  return new Blob([arrayBuffer], { type: "audio/wav" });
-}
-
-function buildDemoSongItem(): AudioItem {
-  const sampleRate = 44100;
-  const duration = 6;
-  const totalSamples = sampleRate * duration;
-  const left = new Float32Array(totalSamples);
-  const right = new Float32Array(totalSamples);
-
-  const bassNotes = [110, 130.81, 98, 123.47];
-  const vocalNotes = [440, 493.88, 523.25, 440, 392, 440, 587.33, 523.25];
-
-  for (let i = 0; i < totalSamples; i++) {
-    const t = i / sampleRate;
-    const barIdx = Math.min(bassNotes.length - 1, Math.floor((t / duration) * bassNotes.length));
-    const bassFreq = bassNotes[barIdx];
-    const kickEnv = Math.exp(-((t % 0.5) * 14));
-    const kick = Math.sin(2 * Math.PI * (55 + 70 * kickEnv) * (t % 0.5)) * kickEnv * 0.42;
-    const bass = Math.sin(2 * Math.PI * bassFreq * t) * 0.25;
-
-    const noteIdx = Math.min(vocalNotes.length - 1, Math.floor((t / duration) * vocalNotes.length));
-    const noteT = t - (noteIdx * duration) / vocalNotes.length;
-    const vocalEnv = Math.min(1, noteT * 18) * Math.exp(-noteT * 0.9);
-    const vFreq = vocalNotes[noteIdx] * (1 + 0.006 * Math.sin(2 * Math.PI * 5.2 * t));
-    const vocal =
-      (Math.sin(2 * Math.PI * vFreq * t) * 0.65 +
-        Math.sin(2 * Math.PI * vFreq * 2 * t) * 0.24 +
-        Math.sin(2 * Math.PI * vFreq * 3 * t) * 0.11) *
-      vocalEnv *
-      0.34;
-
-    const padL = Math.sin(2 * Math.PI * bassFreq * 2 * t) * 0.1;
-    const padR = Math.sin(2 * Math.PI * bassFreq * 2.5 * t) * 0.1;
-
-    left[i] = Math.max(-0.95, Math.min(0.95, vocal + kick + bass + padL));
-    right[i] = Math.max(-0.95, Math.min(0.95, vocal + kick + bass + padR));
-  }
-
-  const numChannels = 2;
-  const dataSize = totalSamples * numChannels * 2;
-  const wavBuffer = new ArrayBuffer(44 + dataSize);
-  const view = new DataView(wavBuffer);
-  const writeStr = (off: number, s: string) => {
-    for (let j = 0; j < s.length; j++) view.setUint8(off + j, s.charCodeAt(j));
-  };
-  writeStr(0, "RIFF");
-  view.setUint32(4, 36 + dataSize, true);
-  writeStr(8, "WAVE");
-  writeStr(12, "fmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, numChannels, true);
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * numChannels * 2, true);
-  view.setUint16(32, numChannels * 2, true);
-  view.setUint16(34, 16, true);
-  writeStr(36, "data");
-  view.setUint32(40, dataSize, true);
-
-  let off = 44;
-  for (let i = 0; i < totalSamples; i++) {
-    view.setInt16(off, Math.round(left[i] * 32767), true);
-    view.setInt16(off + 2, Math.round(right[i] * 32767), true);
-    off += 4;
-  }
-
-  const blob = new Blob([wavBuffer], { type: "audio/wav" });
-  const file = new File([blob], "demo-vocal-synth-mix.wav", { type: "audio/wav" });
-  const peaks = computePeaks(left);
-
-  return {
-    id: `demo_${Date.now()}`,
-    file,
-    url: URL.createObjectURL(blob),
-    name: file.name,
-    size: file.size,
-    duration,
-    sampleRate,
-    channels: 2,
-    peaks,
-    channelPeaks: [peaks, computePeaks(right)],
-    decoding: false,
-  };
-}
+/** The room is at least a screen tall. Earlier tracks are listed under it. */
+const STAGE_FILL = "lg:min-h-[max(528px,calc(100dvh-var(--fb-bar)-var(--fb-head)-12px))]";
 
 export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
   const { isSignedIn, isLoaded } = useAuthSession();
@@ -285,39 +127,17 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
   const [lastRun, setLastRun] = useState<{ id: string; key: string } | null>(null);
 
   const [mixerJobId, setMixerJobId] = useState<string | null>(null);
-  const [vocalsGain, setVocalsGain] = useState(1.0);
-  const [instGain, setInstGain] = useState(1.0);
-  const [vocalsMuted, setVocalsMuted] = useState(false);
-  const [instMuted, setInstMuted] = useState(false);
-  const [vocalsSolo, setVocalsSolo] = useState(false);
-  const [instSolo, setInstSolo] = useState(false);
-
-  const [mixerLoading, setMixerLoading] = useState(false);
-  const [mixerPlaying, setMixerPlaying] = useState(false);
-  const [mixerDuration, setMixerDuration] = useState(0);
-  const [mixerCurrentTime, setMixerCurrentTime] = useState(0);
-  const [exportingMix, setExportingMix] = useState(false);
+  /** A failed run whose message was closed. */
+  const [closedFailure, setClosedFailure] = useState<string | null>(null);
 
   const [page, setPage] = useState(1);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
-  // Synchronized Web Audio Mixer refs
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const vocalsBufRef = useRef<AudioBuffer | null>(null);
-  const instBufRef = useRef<AudioBuffer | null>(null);
-  const vocalsGainNodeRef = useRef<GainNode | null>(null);
-  const instGainNodeRef = useRef<GainNode | null>(null);
-  const activeSourcesRef = useRef<AudioBufferSourceNode[]>([]);
-  const playStartCtxTimeRef = useRef<number>(0);
-  const playOffsetRef = useRef<number>(0);
-  const rafRef = useRef<number | null>(null);
-  const loadedMixerUrlsRef = useRef<string>("");
-
   const stagedAudio = audioFile.item ?? demoItem;
 
-  useHeldFile(stagedAudio?.file ?? null, (file, held) => {
+  useHeldFile(stagedAudio?.file ?? null, (file, held, more) => {
     if (held && typeof held === "object") setSettings((current) => ({ ...current, ...(held as VocalSettings) }));
-    audioFile.accept(asFileList(file));
+    audioFile.accept(asFileList(file, more));
   });
 
   // Top of the stage: where the newest job and the mixer appear.
@@ -331,15 +151,6 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
   useEffect(() => {
     return () => {
       if (demoUrlRef.current) URL.revokeObjectURL(demoUrlRef.current);
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      activeSourcesRef.current.forEach((s) => {
-        try {
-          s.stop();
-        } catch {
-          // Ignore stop race
-        }
-      });
-      void audioCtxRef.current?.close();
     };
   }, []);
 
@@ -351,10 +162,14 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
     }
   }, [audioFile.item]);
 
+  // The clocks of running jobs and the hours finished ones have left.
+  const listed = jobs.length > 0;
   useEffect(() => {
+    if (!listed) return;
+    setNowMs(Date.now());
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [listed]);
 
   const hasActiveJobs = useMemo(
     () => jobs.some((job) => ACTIVE_STATUSES.has(job.status)),
@@ -427,240 +242,11 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
     return null;
   }, [jobs, mixerJobId]);
 
-  const effectiveVocalsGain = useMemo(() => {
-    if (vocalsMuted) return 0;
-    if (instSolo && !vocalsSolo) return 0;
-    return vocalsGain;
-  }, [instSolo, vocalsGain, vocalsMuted, vocalsSolo]);
-
-  const effectiveInstGain = useMemo(() => {
-    if (instMuted) return 0;
-    if (vocalsSolo && !instSolo) return 0;
-    return instGain;
-  }, [instGain, instMuted, instSolo, vocalsSolo]);
-
-  // Apply live gain slider/mute/solo changes immediately during playback
+  // A new track takes the stage from the mixer.
+  const stagedId = stagedAudio?.id;
   useEffect(() => {
-    const ctx = audioCtxRef.current;
-    if (!ctx) return;
-    if (vocalsGainNodeRef.current) {
-      vocalsGainNodeRef.current.gain.setTargetAtTime(effectiveVocalsGain, ctx.currentTime, 0.015);
-    }
-    if (instGainNodeRef.current) {
-      instGainNodeRef.current.gain.setTargetAtTime(effectiveInstGain, ctx.currentTime, 0.015);
-    }
-  }, [effectiveVocalsGain, effectiveInstGain]);
-
-  const stopMixerPlayback = useCallback((resetOffset = false) => {
-    if (rafRef.current) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-    activeSourcesRef.current.forEach((src) => {
-      try {
-        src.stop();
-      } catch {
-        // Already ended
-      }
-    });
-    activeSourcesRef.current = [];
-
-    if (resetOffset) {
-      playOffsetRef.current = 0;
-      setMixerCurrentTime(0);
-    } else if (audioCtxRef.current) {
-      const elapsed = audioCtxRef.current.currentTime - playStartCtxTimeRef.current;
-      playOffsetRef.current = Math.min(mixerDuration, Math.max(0, playOffsetRef.current + elapsed));
-      setMixerCurrentTime(playOffsetRef.current);
-    }
-    setMixerPlaying(false);
-  }, [mixerDuration]);
-
-  // Load selected job stems into Web Audio buffers
-  const ensureMixerBuffers = useCallback(async (job: VocalJobSnapshot): Promise<boolean> => {
-    const urlKey = `${job.vocalsUrl || ""}|${job.instrumentalUrl || ""}`;
-    if (loadedMixerUrlsRef.current === urlKey && (vocalsBufRef.current || instBufRef.current)) {
-      return true;
-    }
-
-    setMixerLoading(true);
-    try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const ctx = audioCtxRef.current ?? new AudioCtx();
-      audioCtxRef.current = ctx;
-
-      const decodeOptional = async (url: string | null) => {
-        if (!url) return null;
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`Failed loading stem (HTTP ${res.status})`);
-        const arr = await res.arrayBuffer();
-        return ctx.decodeAudioData(arr);
-      };
-
-      const [vBuf, iBuf] = await Promise.all([
-        decodeOptional(job.vocalsUrl),
-        decodeOptional(job.instrumentalUrl),
-      ]);
-
-      vocalsBufRef.current = vBuf;
-      instBufRef.current = iBuf;
-      loadedMixerUrlsRef.current = urlKey;
-      const dur = Math.max(vBuf?.duration ?? 0, iBuf?.duration ?? 0, job.durationSec || 0);
-      setMixerDuration(dur);
-      playOffsetRef.current = 0;
-      setMixerCurrentTime(0);
-      return true;
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Could not load stems into mixer.");
-      return false;
-    } finally {
-      setMixerLoading(false);
-    }
-  }, []);
-
-  const startMixerPlayback = useCallback(
-    async (job: VocalJobSnapshot, startAtSec?: number) => {
-      const ok = await ensureMixerBuffers(job);
-      if (!ok) return;
-      const ctx = audioCtxRef.current;
-      if (!ctx) return;
-      if (ctx.state === "suspended") {
-        await ctx.resume();
-      }
-
-      stopMixerPlayback(false);
-      const offset = Math.max(
-        0,
-        Math.min(
-          Math.max(vocalsBufRef.current?.duration ?? 0, instBufRef.current?.duration ?? 0) - 0.02,
-          startAtSec ?? playOffsetRef.current,
-        ),
-      );
-      playOffsetRef.current = Number.isFinite(offset) ? offset : 0;
-
-      const newSources: AudioBufferSourceNode[] = [];
-      if (vocalsBufRef.current) {
-        const src = ctx.createBufferSource();
-        src.buffer = vocalsBufRef.current;
-        const gainNode = ctx.createGain();
-        gainNode.gain.value = effectiveVocalsGain;
-        src.connect(gainNode).connect(ctx.destination);
-        vocalsGainNodeRef.current = gainNode;
-        src.start(0, playOffsetRef.current);
-        newSources.push(src);
-      }
-      if (instBufRef.current) {
-        const src = ctx.createBufferSource();
-        src.buffer = instBufRef.current;
-        const gainNode = ctx.createGain();
-        gainNode.gain.value = effectiveInstGain;
-        src.connect(gainNode).connect(ctx.destination);
-        instGainNodeRef.current = gainNode;
-        src.start(0, playOffsetRef.current);
-        newSources.push(src);
-      }
-
-      activeSourcesRef.current = newSources;
-      playStartCtxTimeRef.current = ctx.currentTime;
-      setMixerPlaying(true);
-
-      const dur = Math.max(
-        vocalsBufRef.current?.duration ?? 0,
-        instBufRef.current?.duration ?? 0,
-        0.1,
-      );
-
-      const tick = () => {
-        if (!audioCtxRef.current) return;
-        const pos = playOffsetRef.current + (audioCtxRef.current.currentTime - playStartCtxTimeRef.current);
-        if (pos >= dur) {
-          stopMixerPlayback(true);
-          return;
-        }
-        setMixerCurrentTime(pos);
-        rafRef.current = requestAnimationFrame(tick);
-      };
-      rafRef.current = requestAnimationFrame(tick);
-    },
-    [effectiveInstGain, effectiveVocalsGain, ensureMixerBuffers, stopMixerPlayback],
-  );
-
-  function openJobInMixer(job: VocalJobSnapshot) {
-    stopMixerPlayback(true);
-    loadedMixerUrlsRef.current = "";
-    vocalsBufRef.current = null;
-    instBufRef.current = null;
-    setVocalsGain(1.0);
-    setInstGain(1.0);
-    setVocalsMuted(false);
-    setInstMuted(false);
-    setVocalsSolo(false);
-    setInstSolo(false);
-    setMixerJobId(job.id);
-    setMixerDuration(job.durationSec || 0);
-    void ensureMixerBuffers(job);
-  }
-
-  function applyMixerPreset(preset: MixerPreset) {
-    setVocalsGain(preset.vocalsGain);
-    setInstGain(preset.instrumentalGain);
-    setVocalsMuted(preset.vocalsMuted);
-    setInstMuted(preset.instrumentalMuted);
-    setVocalsSolo(false);
-    setInstSolo(false);
-  }
-
-  async function handleExportCustomMix() {
-    if (!mixerJob) return;
-    setExportingMix(true);
-    setErrorMsg(null);
-    try {
-      const ok = await ensureMixerBuffers(mixerJob);
-      if (!ok) return;
-      const vBuf = vocalsBufRef.current;
-      const iBuf = instBufRef.current;
-      const refBuf = vBuf || iBuf;
-      if (!refBuf) throw new Error("No decoded audio stems loaded.");
-
-      const channels = Math.max(vBuf?.numberOfChannels ?? 1, iBuf?.numberOfChannels ?? 1);
-      const sampleRate = refBuf.sampleRate;
-      const totalFrames = Math.max(vBuf?.length ?? 0, iBuf?.length ?? 0);
-
-      const offline = new OfflineAudioContext(channels, totalFrames, sampleRate);
-      if (vBuf && effectiveVocalsGain > 0) {
-        const src = offline.createBufferSource();
-        src.buffer = vBuf;
-        const g = offline.createGain();
-        g.gain.value = effectiveVocalsGain;
-        src.connect(g).connect(offline.destination);
-        src.start(0);
-      }
-      if (iBuf && effectiveInstGain > 0) {
-        const src = offline.createBufferSource();
-        src.buffer = iBuf;
-        const g = offline.createGain();
-        g.gain.value = effectiveInstGain;
-        src.connect(g).connect(offline.destination);
-        src.start(0);
-      }
-
-      const rendered = await offline.startRendering();
-      const wavBlob = encodePcm16Wav(rendered);
-      const url = URL.createObjectURL(wavBlob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      const base = mixerJob.sourceFileName.replace(/\.[^/.]+$/, "");
-      anchor.download = `${base}_custom_mix.wav`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 5000);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Could not render custom WAV mix.");
-    } finally {
-      setExportingMix(false);
-    }
-  }
+    if (stagedId) setMixerJobId(null);
+  }, [stagedId]);
 
   function handlePatch(patch: Partial<VocalSettings>) {
     setSettings((cur) => ({ ...cur, ...patch }));
@@ -710,6 +296,11 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
     lastJob && lastJob.status === "completed" && (lastJob.vocalsDownloadUrl || lastJob.instrumentalDownloadUrl)
       ? lastJob
       : null;
+  // The track that was just split opens in the mixer.
+  const finishedId = finishedJob?.id;
+  useEffect(() => {
+    if (finishedId) setMixerJobId(finishedId);
+  }, [finishedId]);
 
   /**
    * Separates the track on the stage. `confirmed` is the price the person said yes to after the server asked
@@ -802,10 +393,7 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
       else setErrorMsg(errorText(err, "Cannot delete job right now."));
       return;
     }
-    if (mixerJobId === id) {
-      stopMixerPlayback(true);
-      setMixerJobId(null);
-    }
+    if (mixerJobId === id) setMixerJobId(null);
     setJobs((prev) => prev.filter((j) => j.id !== id));
   }
 
@@ -830,207 +418,57 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
   /** "2 min × 2": a track a little over a minute pays for two started minutes, so say so. */
   const costDetail = trackSec > 0 ? minutesDetail(trackSec, vocalCost({ durationSec: 60 })) : null;
   const latestJob = jobs[0] ?? null;
-  const mixerProgress = mixerDuration ? mixerCurrentTime / mixerDuration : 0;
-
-  const stagedMeta = stagedAudio
-    ? [
-        stagedAudio.duration > 0 ? durationText(stagedAudio.duration) : null,
-        stagedAudio.sampleRate > 0 ? `${Math.round(stagedAudio.sampleRate / 100) / 10} kHz` : null,
-        stagedAudio.channels > 0 ? (stagedAudio.channels > 1 ? "Stereo" : "Mono") : null,
-        formatBytes(stagedAudio.size),
-      ]
-        .filter(Boolean)
-        .join(" · ")
-    : "";
-
-  function seekMixer(fraction: number) {
-    const next = Math.min(1, Math.max(0, fraction)) * (mixerDuration || 0);
-    playOffsetRef.current = next;
-    setMixerCurrentTime(next);
-    if (mixerPlaying && mixerJob) void startMixerPlayback(mixerJob, next);
-  }
 
   /** Opening the mixer from the history list brings it into view at the top. */
   function showMixer(job: VocalJobSnapshot) {
-    openJobInMixer(job);
+    setMixerJobId(job.id);
     scrollToStageTop();
   }
 
-  /** The newest job while it runs, or why it failed. */
-  const jobPanel = latestJob ? (
-    ACTIVE_STATUSES.has(latestJob.status) ? (
-      <div className={`p-4 sm:px-5 ${SOUND_CARD}`}>
-        <div className="flex items-baseline justify-between gap-3">
-          <p className="min-w-0 truncate text-[14px] font-medium">{latestJob.sourceFileName}</p>
-          <span className="fb-num shrink-0 text-[13px] text-faint">
-            {formatElapsedClock(nowMs - latestJob.createdAt)}
-          </span>
-        </div>
-        <JobBar className="mt-2.5" value={latestJob.progress} label={latestJob.stageLabel || "Separation progress"} />
-        <div className="mt-2 flex items-baseline justify-between gap-3 text-[13px] text-muted">
-          <span className="min-w-0 truncate">{latestJob.stageLabel}</span>
-          <span className="fb-num shrink-0">{Math.round(latestJob.progress)}%</span>
-        </div>
-      </div>
-    ) : latestJob.status === "failed" ? (
-      <Note tone="error">
-        <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <span className="min-w-0 flex-1 basis-[200px] break-words">
-            {latestJob.sourceFileName}: {latestJob.error || "Vocal separation failed."}
-          </span>
-          {/* A new paid run, with its price on the key. */}
-          <PaidText
-            label="Try again"
-            cost={vocalJobCredits(latestJob)}
-            back={creditsBackFor(latestJob)}
-            onRun={() => void handleRetryJob(latestJob.id, ceilingFor(vocalJobCredits(latestJob)))}
-            icon={<RotateCcw size={14} aria-hidden />}
-          />
-        </span>
-      </Note>
-    ) : null
+  /** The job the stage shows at work: this track's own, or with nothing loaded the newest one. */
+  const jobOnStage = runningJob ?? (!stagedAudio && latestJob && ACTIVE_STATUSES.has(latestJob.status) ? latestJob : null);
+  /** Another track being split while this one is on the stage. */
+  const jobBeside = !jobOnStage && latestJob && ACTIVE_STATUSES.has(latestJob.status) ? latestJob : null;
+  const failedJob = latestJob?.status === "failed" && latestJob.id !== closedFailure ? latestJob : null;
+
+  const failure = failedJob ? (
+    <RoomNote
+      onClose={() => setClosedFailure(failedJob.id)}
+      action={
+        // A new paid run, with its price on the key.
+        <PaidText
+          label="Try again"
+          cost={vocalJobCredits(failedJob)}
+          back={creditsBackFor(failedJob)}
+          onRun={() => void handleRetryJob(failedJob.id, ceilingFor(vocalJobCredits(failedJob)))}
+          icon={<RotateCcw size={15} aria-hidden />}
+          className="snd-key !text-inherit"
+        />
+      }
+    >
+      {stagedAudio?.name === failedJob.sourceFileName ? null : `${failedJob.sourceFileName}: `}
+      {failedJob.error || "This track could not be split."}
+    </RoomNote>
   ) : null;
 
-  const mixerPanel = mixerJob ? (
-    <section aria-label="Stem mixer" className={`fb-unfold pb-4 ${SOUND_CARD}`}>
-      <div className="flex min-h-[64px] items-center gap-2 border-b border-line py-2.5 pl-4 pr-2 sm:pl-5 sm:pr-3">
-        <div className="min-w-0 flex-1">
-          <h2 className="text-[15px] font-semibold leading-5">Mixer</h2>
-          <p className="truncate text-[13px] text-muted">{mixerJob.sourceFileName}</p>
-        </div>
-        <ToolText
-          disabled={exportingMix || mixerLoading}
-          onClick={() => void handleExportCustomMix()}
-          icon={
-            exportingMix ? (
-              <Loader2 size={15} className="animate-spin" aria-hidden />
-            ) : (
-              <Download size={15} aria-hidden />
-            )
-          }
-          className="!h-9"
-        >
-          Export mix (WAV)
-        </ToolText>
-        <ToolIcon
-          label="Close mixer"
-          onClick={() => {
-            stopMixerPlayback(true);
-            setMixerJobId(null);
-          }}
-        >
-          <X size={17} aria-hidden />
-        </ToolIcon>
-      </div>
-
-      {/* One strip per stem */}
-      <div className="pt-3">
-      {mixerJob.vocalsUrl ? (
-        <MixerStrip
-          label="Vocals"
-          icon={<Mic size={16} aria-hidden />}
-          peaks={mixerJob.vocalsPeaks}
-          progress={mixerProgress}
-          onSeek={seekMixer}
-          muted={vocalsMuted}
-          solo={vocalsSolo}
-          onToggleMute={() => setVocalsMuted((m) => !m)}
-          onToggleSolo={() => setVocalsSolo((value) => !value)}
-          gain={vocalsGain}
-          effectiveGain={effectiveVocalsGain}
-          onGain={setVocalsGain}
-        />
-      ) : null}
-      {mixerJob.instrumentalUrl ? (
-        <MixerStrip
-          label="Instrumental"
-          icon={<Music size={16} aria-hidden />}
-          peaks={mixerJob.instrumentalPeaks}
-          progress={mixerProgress}
-          onSeek={seekMixer}
-          muted={instMuted}
-          solo={instSolo}
-          onToggleMute={() => setInstMuted((m) => !m)}
-          onToggleSolo={() => setInstSolo((value) => !value)}
-          gain={instGain}
-          effectiveGain={effectiveInstGain}
-          onGain={setInstGain}
-        />
-      ) : null}
-
-      </div>
-
-      {/* Transport */}
-      <div className="mt-2 flex items-center gap-4 px-4 sm:px-5">
-        <button
-          type="button"
-          data-sound="none"
-          disabled={mixerLoading}
-          data-playing={mixerPlaying || undefined}
-          onClick={() => {
-            if (mixerPlaying) {
-              stopMixerPlayback(false);
-            } else {
-              void startMixerPlayback(mixerJob);
-            }
-          }}
-          aria-label={mixerPlaying ? "Pause mixer" : "Play mixed stems"}
-          className="fb-play h-12 w-12 shrink-0"
-        >
-          {mixerLoading ? (
-            <Loader2 size={17} className="animate-spin" aria-hidden />
-          ) : mixerPlaying ? (
-            <svg aria-hidden width="16" height="16" viewBox="0 0 12 12" fill="currentColor">
-              <path d="M2 1h3v10H2zM7 1h3v10H7z" />
-            </svg>
-          ) : (
-            <svg aria-hidden width="16" height="16" viewBox="0 0 12 12" fill="currentColor">
-              <path d="M3 .8 11 6l-8 5.2z" />
-            </svg>
-          )}
-        </button>
-        <input
-          type="range"
-          aria-label="Mixer position"
-          min={0}
-          max={Math.max(0.1, mixerDuration || 1)}
-          step={0.05}
-          value={mixerCurrentTime}
-          onChange={(e) => seekMixer(Number(e.target.value) / Math.max(0.1, mixerDuration || 1))}
-          className="range fb-deck-range min-w-0 flex-1"
-          style={fillStyle(mixerProgress)}
-        />
-        <span className="fb-num shrink-0 text-[13px]">
-          <span className="font-medium">{formatTime(mixerCurrentTime)}</span>
-          <span className="text-faint"> / {formatTime(mixerDuration)}</span>
-        </span>
-      </div>
-      <div role="group" aria-label="Mix presets" className="mt-4 flex gap-1.5 overflow-x-auto px-4 [scrollbar-width:none] sm:flex-wrap sm:px-5">
-        {MIXER_PRESETS.map((preset) => {
-          const active =
-            !vocalsSolo &&
-            !instSolo &&
-            preset.vocalsGain === vocalsGain &&
-            preset.instrumentalGain === instGain &&
-            preset.vocalsMuted === vocalsMuted &&
-            preset.instrumentalMuted === instMuted;
-          return (
-            <button
-              key={preset.id}
-              type="button"
-              aria-pressed={active}
-              onClick={() => applyMixerPreset(preset)}
-              className={`h-8 shrink-0 whitespace-nowrap rounded-full border px-3 text-[13px] font-medium transition-colors max-lg:h-10 max-lg:px-3.5 ${
-                active ? "border-ink bg-active text-ink" : "border-line-strong bg-raised text-muted hover:text-ink"
-              }`}
-            >
-              {preset.label}
-            </button>
-          );
-        })}
-      </div>
-    </section>
+  const problem = errorMsg ?? audioFile.error;
+  const problemNote = problem ? (
+    <RoomNote
+      onClose={() => {
+        setErrorMsg(null);
+        audioFile.setError(null);
+      }}
+    >
+      {problem}
+    </RoomNote>
   ) : null;
+
+  const addTrack = (
+    <button type="button" onClick={audioFile.openPicker} className="snd-key is-pill">
+      <Plus size={17} aria-hidden />
+      Add another track
+    </button>
+  );
 
   return (
     <>
@@ -1043,7 +481,7 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
         {/* ============================================================ */}
         {/* 1 · Track in, newest result, mixer                            */}
         {/* ============================================================ */}
-        <StudioStage flush className={`lg:row-start-1 ${LEFT_COLUMN} ${mixerJob ? "" : STAGE_FILL}`}>
+        <StudioStage flush className={`lg:row-start-1 ${LEFT_COLUMN} ${STAGE_FILL}`}>
           <div ref={stageTopRef} aria-hidden className="h-0 scroll-mt-24" />
 
           <input
@@ -1057,67 +495,97 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
           />
 
           {/* Drives the finished / problem sounds */}
-          <span aria-hidden className="hidden" data-success={finishedJob?.id} data-error={errorMsg ?? audioFile.error ?? undefined} />
-          {audioFile.error ? <Note tone="error" className="m-3 shrink-0">{audioFile.error}</Note> : null}
-          {errorMsg ? <Note tone="error" className="m-3 shrink-0">{errorMsg}</Note> : null}
+          <span aria-hidden className="hidden" data-success={finishedJob?.id} data-error={problem ?? undefined} />
 
-          {!stagedAudio && (jobPanel || mixerPanel) ? (
-            <div className={`shrink-0 space-y-3 pt-3 sm:pt-6 ${SOUND_COLUMN}`}>
-              {jobPanel}
-              {mixerPanel}
-            </div>
-          ) : null}
-
-          {!stagedAudio ? (
-            <Dropzone
-              title="Drop a song to split it"
-              description="Get the vocals and the instrumental as two separate tracks you can play, rebalance and download."
-              buttonLabel="Choose audio"
-              limits={`MP3, WAV, M4A or OGG · up to ${maxSizeMB} MB · 30 minutes`}
-              note="Stems stay in your account for 24 hours."
-              onChoose={audioFile.openPicker}
-              dragging={audioFile.dragging}
-              onDragOver={audioFile.onDragOver}
-              onDragLeave={audioFile.onDragLeave}
-              onDrop={handleDropAudio}
+          {!stagedAudio && !mixerJob && !jobOnStage ? (
+            <div
+              data-room={failure ? "audio" : undefined}
+              className={`flex flex-1 flex-col ${failure ? "in-room rounded-[22px] bg-[var(--room)] max-lg:m-2" : ""}`}
             >
-              <ToolText onClick={handleLoadDemoSong}>Try a 6-second demo</ToolText>
-            </Dropzone>
+              {failure}
+              <Dropzone
+                className={failure ? "!m-0" : ""}
+                title={problem ? "Not that one." : "Drop a song to split it"}
+                description={problem ?? "You get the voice and the music as two tracks to play, mix and save."}
+                buttonLabel="Choose audio"
+                limits={`MP3, WAV, M4A or OGG · up to ${maxSizeMB} MB · 30 minutes`}
+                note="Your tracks stay in your account for 24 hours."
+                onChoose={audioFile.openPicker}
+                dragging={audioFile.dragging}
+                onDragOver={audioFile.onDragOver}
+                onDragLeave={audioFile.onDragLeave}
+                onDrop={handleDropAudio}
+              >
+                <button type="button" onClick={handleLoadDemoSong} className="snd-key !px-5">
+                  Try a 6-second demo
+                </button>
+              </Dropzone>
+              {problem ? (
+                <p role="alert" className="sr-only">
+                  {problem}
+                </p>
+              ) : null}
+            </div>
           ) : (
             <SoundStage
               dragging={audioFile.dragging}
               onDragOver={audioFile.onDragOver}
               onDragLeave={audioFile.onDragLeave}
               onDrop={handleDropAudio}
+              note={problemNote ?? failure}
+              head={
+                mixerJob ? (
+                  <div className="vw-head">
+                    <FileChip
+                      name={mixerJob.sourceFileName}
+                      meta={[mixerJob.durationSec > 0 ? formatTime(mixerJob.durationSec) : null, mixerJob.vocalsUrl && mixerJob.instrumentalUrl ? "two tracks" : "one track"].filter(Boolean).join(" · ")}
+                      onReplace={audioFile.openPicker}
+                      onRemove={() => setMixerJobId(null)}
+                      removeLabel="Close mixer"
+                      removeTitle="Close mixer"
+                      className="ppr-cream"
+                    />
+                  </div>
+                ) : stagedAudio ? (
+                  <AudioFileMeta
+                    item={stagedAudio}
+                    onReplace={audioFile.openPicker}
+                    onRemove={() => {
+                      audioFile.clear();
+                      setDemoItem(null);
+                    }}
+                  >
+                    {jobBeside ? <JobBeside job={jobBeside} /> : null}
+                  </AudioFileMeta>
+                ) : null
+              }
+              cover={
+                jobOnStage && !mixerJob ? (
+                  <Working
+                    label={jobOnStage.stageLabel || "Splitting your track"}
+                    detail={
+                      <span className="fb-num">
+                        {jobOnStage.sourceFileName} · {formatElapsedClock(nowMs - jobOnStage.createdAt)}
+                      </span>
+                    }
+                    progress={jobOnStage.progress / 100}
+                  >
+                    {addTrack}
+                  </Working>
+                ) : null
+              }
             >
-              {jobPanel}
-              {mixerPanel}
-              <div className={`${mixerJob ? "pb-1.5" : ""} ${SOUND_CARD}`}>
-                <FileRow
-                  flush
-                  className="rounded-t-2xl pt-1.5 sm:px-1"
-                  icon={<Music size={18} strokeWidth={1.9} aria-hidden />}
-                  name={stagedAudio.name}
-                  meta={stagedMeta}
-                  onReplace={audioFile.openPicker}
-                  onRemove={() => {
-                    audioFile.clear();
-                    setDemoItem(null);
-                  }}
-                />
+              {mixerJob ? (
+                <Mixer key={mixerJob.id} job={mixerJob} onError={setErrorMsg} />
+              ) : stagedAudio ? (
                 <AudioPlayer
-                  key={mixerJob ? "strip" : "full"}
                   src={stagedAudio.url}
                   duration={stagedAudio.duration}
                   peaks={stagedAudio.peaks}
                   fileName={stagedAudio.name}
-                  compact={Boolean(mixerJob)}
-                  flush
-                  quiet={Boolean(mixerJob)}
-                  className={mixerJob ? "sm:px-1.5" : ""}
+                  job={submitting ? { value: null, label: "Sending your track" } : null}
                 />
-                {mixerJob ? null : <StemsRow settings={settings} finished={Boolean(finishedJob)} />}
-              </div>
+              ) : null}
             </SoundStage>
           )}
         </StudioStage>
@@ -1202,13 +670,13 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
         {/* ============================================================ */}
         {/* 3 · Everything separated in the last 24 hours                 */}
         {/* ============================================================ */}
-        <div className={`min-w-0 border-t border-line lg:row-start-2 ${LEFT_COLUMN}`}>
+        <div className={`min-w-0 lg:row-start-2 ${LEFT_COLUMN}`}>
           <HistorySection
-            className={`${SOUND_COLUMN} ${HISTORY_CARDS}`}
+            className="px-2 pb-8 pt-4 sm:px-3"
             title="Your tracks"
             label="Your separated tracks"
             count={jobs.length}
-            note="Stems are kept for 24 hours. Older ones can be cleared sooner if space runs out."
+            note="Kept for 24 hours. Older ones can go sooner if space runs out."
             pager={
               jobs.length > ITEMS_PER_PAGE ? <HistoryPager page={safePage} pages={totalPages} onPage={setPage} /> : null
             }
@@ -1218,7 +686,7 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
             ) : !isSignedIn ? (
               <HistoryEmpty>
                 <span>
-                  Sign in to separate tracks and find your stems here.{" "}
+                  Sign in to split tracks and find them here.{" "}
                   <button
                     type="button"
                     onClick={() => setShowCreditGate(true)}
@@ -1232,7 +700,7 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
               <HistorySkeleton rows={3} />
             ) : jobs.length === 0 ? (
               <HistoryEmpty>
-                Nothing separated yet. Finished tracks appear here with a player and a download for each stem.
+                Nothing yet. Every song you split stays here for a day, ready to play and save.
               </HistoryEmpty>
             ) : (
               <HistoryList>
@@ -1262,7 +730,7 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
                         .join(" · ")}
                       progress={isRunning ? Math.round(job.progress) : undefined}
                       progressLabel={job.stageLabel}
-                      error={isFailed ? job.error || "Vocal separation failed." : undefined}
+                      error={isFailed ? job.error || "This track could not be split." : undefined}
                       actions={
                         <>
                           {job.status === "completed" && (job.vocalsUrl || job.instrumentalUrl) ? (
@@ -1298,11 +766,10 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
                       }
                     >
                       {!isRunning && !isFailed ? (
-                        <div className="grid gap-2.5 px-3 pb-3 sm:px-4 sm:pb-4 xl:grid-cols-2">
+                        <div className="px-4 pb-3">
                           {job.vocalsUrl ? (
-                            <StemBlock
+                            <StemRow
                               label="Vocals"
-                              icon={<Mic size={15} aria-hidden />}
                               url={job.vocalsUrl}
                               downloadUrl={job.vocalsDownloadUrl}
                               fileName={job.vocalsFileName}
@@ -1311,11 +778,9 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
                               duration={job.durationSec || 1}
                             />
                           ) : null}
-
                           {job.instrumentalUrl ? (
-                            <StemBlock
+                            <StemRow
                               label="Instrumental"
-                              icon={<Music size={15} aria-hidden />}
                               url={job.instrumentalUrl}
                               downloadUrl={job.instrumentalDownloadUrl}
                               fileName={job.instrumentalFileName}
@@ -1380,7 +845,14 @@ function StemDownloads({ job, onMixer }: { job: VocalJobSnapshot; onMixer: (() =
         label={vocals ? "Download vocals" : "Download instrumental"}
         href={first.href}
         filename={first.filename}
-        hint={[job.format.toUpperCase(), first.bytes ? formatBytes(first.bytes) : null].filter(Boolean).join(" · ")}
+        hint={
+          <Outcome
+            value={first.bytes ?? job.durationSec}
+            figure={first.bytes ? formatBytes(first.bytes) : formatTime(job.durationSec)}
+            word={vocals ? "voice" : "music"}
+            line={`${job.format === "mp3" ? `MP3 ${job.bitrate} kbps` : "WAV"} · ${Math.round(job.sampleRate / 100) / 10} kHz`}
+          />
+        }
       />
       <ActionRow>
         {vocals && instrumental ? (
@@ -1403,136 +875,20 @@ function StemDownloads({ job, onMixer }: { job: VocalJobSnapshot; onMixer: (() =
   );
 }
 
-/** Sets the filled part of a `.range` input. */
-function fillStyle(fraction: number): CSSProperties {
-  const percent = Math.round(Math.min(1, Math.max(0, fraction)) * 1000) / 10;
-  return { "--fill": `${percent}%` } as CSSProperties;
-}
-
-/** One stem in the mixer: mute / solo, its waveform and a volume fader. */
-function MixerStrip({
-  label,
-  icon,
-  peaks,
-  progress,
-  onSeek,
-  muted,
-  solo,
-  onToggleMute,
-  onToggleSolo,
-  gain,
-  effectiveGain,
-  onGain,
-}: {
-  label: string;
-  icon: ReactNode;
-  peaks: number[];
-  progress: number;
-  onSeek: (fraction: number) => void;
-  muted: boolean;
-  solo: boolean;
-  onToggleMute: () => void;
-  onToggleSolo: () => void;
-  gain: number;
-  effectiveGain: number;
-  onGain: (gain: number) => void;
-}) {
-  const name = label.toLowerCase();
-  const key =
-    "inline-flex h-9 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium transition-colors max-lg:h-10";
-  const look = (on: boolean) => (on ? "bg-active text-ink" : "text-muted hover:bg-hover hover:text-ink");
-  const silent = effectiveGain === 0;
-
+/** Another track at work, small beside the one on the stage. */
+function JobBeside({ job }: { job: VocalJobSnapshot }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 sm:px-5">
-      <div className={`flex w-[116px] items-center gap-2.5 max-sm:flex-1 ${silent ? "text-faint" : ""}`}>
-        <span className="text-muted">{icon}</span>
-        <span className="text-[14px] font-medium">{label}</span>
-      </div>
-      <div className="-ml-1 flex shrink-0 gap-0.5">
-        <button
-          type="button"
-          aria-pressed={muted}
-          aria-label={`Mute ${name}`}
-          onClick={onToggleMute}
-          className={`${key} ${look(muted)}`}
-        >
-          {muted ? <VolumeX size={15} aria-hidden /> : <Volume2 size={15} aria-hidden />}
-          Mute
-        </button>
-        <button
-          type="button"
-          aria-pressed={solo}
-          aria-label={`Solo ${name}`}
-          title={`Hear only the ${name}`}
-          onClick={onToggleSolo}
-          className={`${key} ${look(solo)}`}
-        >
-          <Headphones size={15} aria-hidden />
-          Solo
-        </button>
-      </div>
-      <Waveform
-        peaks={peaks}
-        progress={progress}
-        onSeek={onSeek}
-        className={`!w-auto h-12 min-w-[140px] flex-1 transition-opacity max-sm:basis-full ${silent ? "opacity-40" : ""}`}
-      />
-      <div className="flex w-[170px] shrink-0 items-center gap-2 max-sm:h-10 max-sm:w-full">
-        <input
-          type="range"
-          aria-label={`${label} volume`}
-          min={0}
-          max={150}
-          step={5}
-          value={Math.round(gain * 100)}
-          onChange={(e) => onGain(Number(e.target.value) / 100)}
-          className="range fb-deck-range min-w-0 flex-1"
-          style={fillStyle(gain / 1.5)}
-        />
-        <span className="fb-num w-11 shrink-0 text-right text-[13px] text-muted">{Math.round(effectiveGain * 100)}%</span>
-      </div>
-    </div>
+    <p role="status" title={job.stageLabel} className="mix-beside">
+      <span aria-hidden className="mix-beside-dot" style={{ ["--done" as string]: `${job.progress}%` }} />
+      <span className="truncate">{job.sourceFileName}</span>
+      <span className="fb-num shrink-0">{Math.round(job.progress)}%</span>
+    </p>
   );
 }
 
-/** What the track above turns into, as picked in the settings. */
-function StemsRow({ settings, finished }: { settings: VocalSettings; finished: boolean }) {
-  const kind = settings.format === "mp3" ? `MP3 · ${settings.bitrate} kbps` : "WAV · lossless";
-  const stems = [
-    { on: settings.stems !== "instrumental", name: "Vocals", Icon: Mic },
-    { on: settings.stems !== "vocals", name: "Instrumental", Icon: Music },
-  ];
-  return (
-    <ul aria-label="What you get" className="grid grid-cols-2 border-t border-line">
-      {stems.map(({ on, name, Icon }, index) => (
-        <li
-          key={name}
-          className={`flex min-w-0 items-center gap-3 px-4 py-3.5 transition-opacity duration-200 sm:px-6 ${
-            index > 0 ? "border-l border-line" : ""
-          } ${on ? "" : "opacity-45"}`}
-        >
-          {finished && on ? (
-            <span className="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full bg-success-soft text-success">
-              <Check size={12} strokeWidth={3} aria-hidden />
-            </span>
-          ) : (
-            <Icon size={18} strokeWidth={1.9} className="shrink-0 text-muted" aria-hidden />
-          )}
-          <span className="min-w-0">
-            <span className="block truncate text-[14px] font-medium">{name}</span>
-            <span className="fb-num block truncate text-[12.5px] text-muted">{on ? kind : "Not included"}</span>
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** One finished stem in the history list: its name, a download and the player. */
-function StemBlock({
+/** One finished track in the list: its name, the player and the download. */
+function StemRow({
   label,
-  icon,
   url,
   downloadUrl,
   fileName,
@@ -1541,7 +897,6 @@ function StemBlock({
   duration,
 }: {
   label: string;
-  icon: ReactNode;
   url: string;
   downloadUrl: string | null;
   fileName: string | null;
@@ -1550,32 +905,20 @@ function StemBlock({
   duration: number;
 }) {
   return (
-    <div className="min-w-0 rounded-xl border border-line bg-raised">
-      <div className="flex items-center justify-between gap-2 pl-3.5 pr-2 pt-2">
-        <span className="inline-flex min-w-0 items-center gap-2 text-[13.5px] font-medium [&>svg]:text-muted">
-          {icon}
-          {label}
-        </span>
-        {downloadUrl ? (
-          <HistoryButton
-            href={downloadUrl}
-            filename={fileName ?? undefined}
-            label={`Download ${label.toLowerCase()}`}
-            icon={<Download size={14} aria-hidden />}
-          >
-            {byteLength ? formatBytes(byteLength) : "Download"}
-          </HistoryButton>
-        ) : null}
-      </div>
-      <AudioPlayer
-        src={url}
-        duration={duration}
-        peaks={peaks}
-        fileName={fileName ?? label}
-        compact
-        flush
-        quiet
-      />
+    <div className="flex items-center gap-x-3 max-sm:flex-wrap">
+      <span className="w-[92px] shrink-0 text-[14px] font-medium max-sm:order-1 max-sm:flex-1">{label}</span>
+      <AudioPlayer src={url} duration={duration} peaks={peaks} fileName={fileName ?? label} compact flush quiet className="flex-1 max-sm:order-3 max-sm:basis-full max-sm:!px-0" />
+      {downloadUrl ? (
+        <a
+          href={downloadUrl}
+          download={fileName ?? undefined}
+          aria-label={`Download ${label.toLowerCase()}`}
+          className="inline-flex h-10 shrink-0 items-center justify-end gap-2 rounded-full px-3.5 text-[13.5px] font-medium transition-colors hover:bg-hover max-sm:order-2 sm:w-[112px]"
+        >
+          <Download size={15} aria-hidden />
+          <span className="fb-num">{byteLength ? formatBytes(byteLength) : "Save"}</span>
+        </a>
+      ) : null}
     </div>
   );
 }

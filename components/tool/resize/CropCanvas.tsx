@@ -1,13 +1,12 @@
 "use client";
 
 import {
-  useCallback,
-  useEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { ClayCorner, ClayGrip, type Corner } from "./ClayCorner";
 import { cropPixels, cropRatioValue, type CropRatioId, type CropRect } from "./model";
 
 type DragMode =
@@ -30,66 +29,19 @@ type DragState = {
   containerHeight: number;
 };
 
-const CORNER_HANDLES: { mode: DragMode; label: string; className: string; cursor: string; bracket: string }[] = [
-  {
-    mode: "nw",
-    label: "Resize top-left",
-    className: "left-0 top-0 -translate-x-1/2 -translate-y-1/2",
-    cursor: "cursor-nwse-resize",
-    bracket: "left-1/2 top-1/2 border-l-[4px] border-t-[4px] -translate-x-[3px] -translate-y-[3px]",
-  },
-  {
-    mode: "ne",
-    label: "Resize top-right",
-    className: "left-full top-0 -translate-x-1/2 -translate-y-1/2",
-    cursor: "cursor-nesw-resize",
-    bracket: "right-1/2 top-1/2 border-r-[4px] border-t-[4px] translate-x-[3px] -translate-y-[3px]",
-  },
-  {
-    mode: "sw",
-    label: "Resize bottom-left",
-    className: "left-0 top-full -translate-x-1/2 -translate-y-1/2",
-    cursor: "cursor-nesw-resize",
-    bracket: "bottom-1/2 left-1/2 border-b-[4px] border-l-[4px] -translate-x-[3px] translate-y-[3px]",
-  },
-  {
-    mode: "se",
-    label: "Resize bottom-right",
-    className: "left-full top-full -translate-x-1/2 -translate-y-1/2",
-    cursor: "cursor-nwse-resize",
-    bracket: "bottom-1/2 right-1/2 border-b-[4px] border-r-[4px] translate-x-[3px] translate-y-[3px]",
-  },
+const CORNERS: { mode: Corner; label: string; at: string; cursor: string }[] = [
+  { mode: "nw", label: "Resize top-left", at: "left-0 top-0", cursor: "cursor-nwse-resize" },
+  { mode: "ne", label: "Resize top-right", at: "left-full top-0", cursor: "cursor-nesw-resize" },
+  { mode: "sw", label: "Resize bottom-left", at: "left-0 top-full", cursor: "cursor-nesw-resize" },
+  { mode: "se", label: "Resize bottom-right", at: "left-full top-full", cursor: "cursor-nwse-resize" },
 ];
 
-const EDGE_HANDLES: { mode: DragMode; label: string; className: string; cursor: string; isVertical: boolean }[] = [
-  {
-    mode: "n",
-    label: "Resize top border",
-    className: "left-1/2 top-0 -translate-x-1/2 -translate-y-1/2",
-    cursor: "cursor-ns-resize",
-    isVertical: false,
-  },
-  {
-    mode: "s",
-    label: "Resize bottom border",
-    className: "left-1/2 top-full -translate-x-1/2 -translate-y-1/2",
-    cursor: "cursor-ns-resize",
-    isVertical: false,
-  },
-  {
-    mode: "w",
-    label: "Resize left border",
-    className: "left-0 top-1/2 -translate-x-1/2 -translate-y-1/2",
-    cursor: "cursor-ew-resize",
-    isVertical: true,
-  },
-  {
-    mode: "e",
-    label: "Resize right border",
-    className: "left-full top-1/2 -translate-x-1/2 -translate-y-1/2",
-    cursor: "cursor-ew-resize",
-    isVertical: true,
-  },
+/** The four sides: a strip along the whole edge to grab, and a bar of clay in its middle. */
+const SIDES: { mode: DragMode; label: string; strip: string; at: string; cursor: string }[] = [
+  { mode: "n", label: "Drag top border", strip: "inset-x-3 -top-2 h-4", at: "left-1/2 top-0", cursor: "cursor-ns-resize" },
+  { mode: "s", label: "Drag bottom border", strip: "inset-x-3 -bottom-2 h-4", at: "left-1/2 top-full", cursor: "cursor-ns-resize" },
+  { mode: "w", label: "Drag left border", strip: "inset-y-3 -left-2 w-4", at: "left-0 top-1/2", cursor: "cursor-ew-resize" },
+  { mode: "e", label: "Drag right border", strip: "inset-y-3 -right-2 w-4", at: "left-full top-1/2", cursor: "cursor-ew-resize" },
 ];
 
 export function CropCanvas({
@@ -115,6 +67,7 @@ export function CropCanvas({
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
+  const [held, setHeld] = useState<DragMode | null>(null);
 
   const imageAspect = naturalWidth && naturalHeight ? naturalWidth / naturalHeight : 1;
   const ratio = cropRatioValue(ratioId);
@@ -128,6 +81,8 @@ export function CropCanvas({
       : null;
   const containerW = cropScale ? Math.round(naturalWidth * cropScale) : undefined;
   const containerH = cropScale ? Math.round(naturalHeight * cropScale) : undefined;
+  const boxW = (containerW ?? 0) * crop.width;
+  const boxH = (containerH ?? 0) * crop.height;
 
   // Drag start handler for borders, corners and the move area
   function startDrag(event: ReactPointerEvent<HTMLElement>, mode: DragMode) {
@@ -139,6 +94,7 @@ export function CropCanvas({
     event.preventDefault();
     event.stopPropagation();
     container.setPointerCapture(event.pointerId);
+    setHeld(mode);
 
     dragRef.current = {
       mode,
@@ -165,6 +121,7 @@ export function CropCanvas({
   function endDrag(event: ReactPointerEvent<HTMLDivElement>) {
     if (!dragRef.current) return;
     dragRef.current = null;
+    setHeld(null);
     if (containerRef.current?.hasPointerCapture(event.pointerId)) {
       containerRef.current.releasePointerCapture(event.pointerId);
     }
@@ -208,25 +165,29 @@ export function CropCanvas({
           maxWidth: "100%",
           maxHeight: "100%",
         }}
-        className="fb-checker relative shrink-0 touch-none select-none app-lift"
+        className="relative shrink-0 touch-none select-none"
         onPointerMove={onPointerMove}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
         onLostPointerCapture={endDrag}
       >
-        <img
-          src={src}
-          alt="Crop stage"
-          draggable={false}
-          className="pointer-events-none block h-full w-full select-none object-fill"
-        />
+        <div className="vw-print">
+          <span aria-hidden className="vw-mount" style={{ inset: -7 }} />
+          <span aria-hidden className="fb-checker absolute inset-0 rounded-[2px]" />
+          <img
+            src={src}
+            alt="Picture to crop"
+            draggable={false}
+            className="pointer-events-none absolute inset-0 block h-full w-full select-none rounded-[2px] object-fill"
+          />
+        </div>
 
         {/* Everything outside the crop, dimmed */}
         <div aria-hidden className="pointer-events-none absolute inset-0 z-10">
-          <div className="absolute inset-x-0 top-0 bg-black/55" style={{ height: topPct }} />
-          <div className="absolute inset-x-0 bottom-0 bg-black/55" style={{ height: bottomPct }} />
-          <div className="absolute left-0 bg-black/55" style={{ top: topPct, height: heightPct, width: leftPct }} />
-          <div className="absolute right-0 bg-black/55" style={{ top: topPct, height: heightPct, width: rightPct }} />
+          <div className="ti-crop-shade inset-x-0 top-0" style={{ height: topPct }} />
+          <div className="ti-crop-shade inset-x-0 bottom-0" style={{ height: bottomPct }} />
+          <div className="ti-crop-shade left-0" style={{ top: topPct, height: heightPct, width: leftPct }} />
+          <div className="ti-crop-shade right-0" style={{ top: topPct, height: heightPct, width: rightPct }} />
         </div>
 
         {/* The crop */}
@@ -235,79 +196,51 @@ export function CropCanvas({
           aria-label={`Crop box: ${pixels.width} by ${pixels.height} pixels. Arrow keys move it.`}
           tabIndex={0}
           onKeyDown={onKeyDown}
-          className="group absolute z-20 select-none outline-none"
+          data-held={held ?? undefined}
+          className="ti-crop absolute z-20 select-none outline-none"
           style={{ left: leftPct, top: topPct, width: widthPct, height: heightPct }}
         >
-          <div className="pointer-events-none absolute inset-0 border border-white shadow-[0_0_0_1px_rgb(0_0_0/0.35)] group-focus-visible:shadow-[0_0_0_2px_#fff,0_0_0_4px_rgb(0_0_0/0.7)]" />
+          <span aria-hidden className="ti-crop-line pointer-events-none" />
+          <span aria-hidden className="ti-thirds pointer-events-none" />
 
-          {/* Thirds */}
-          <div aria-hidden className="pointer-events-none absolute inset-0">
-            <span className="absolute inset-y-0 left-1/3 w-px bg-white/45" />
-            <span className="absolute inset-y-0 right-1/3 w-px bg-white/45" />
-            <span className="absolute inset-x-0 top-1/3 h-px bg-white/45" />
-            <span className="absolute inset-x-0 bottom-1/3 h-px bg-white/45" />
-          </div>
-
-          {/* Move */}
           <div
-            className="absolute inset-0 z-10 cursor-move"
-            onPointerDown={(e) => startDrag(e, "move")}
+            className={`absolute inset-0 z-10 ${held === "move" ? "cursor-grabbing" : "cursor-grab"}`}
+            onPointerDown={(event) => startDrag(event, "move")}
             title="Drag to move the crop"
           />
 
-          {/* Size tag */}
-          <div className="fb-num pointer-events-none absolute left-2.5 top-2.5 z-30 flex h-7 select-none items-center gap-2 whitespace-nowrap rounded-full bg-black/65 px-3 text-[12.5px] font-medium leading-none text-white">
-            <span>
-              {pixels.width} × {pixels.height}
-            </span>
-            {ratioId !== "free" ? <span className="font-normal text-white/80">{ratioId}</span> : null}
-          </div>
-
-          {/* Sides */}
-          <div
-            className="absolute inset-x-3 -top-2 z-20 h-4 cursor-ns-resize"
-            title="Drag top border"
-            onPointerDown={(e) => startDrag(e, "n")}
-          />
-          <div
-            className="absolute inset-x-3 -bottom-2 z-20 h-4 cursor-ns-resize"
-            title="Drag bottom border"
-            onPointerDown={(e) => startDrag(e, "s")}
-          />
-          <div
-            className="absolute inset-y-3 -left-2 z-20 w-4 cursor-ew-resize"
-            title="Drag left border"
-            onPointerDown={(e) => startDrag(e, "w")}
-          />
-          <div
-            className="absolute inset-y-3 -right-2 z-20 w-4 cursor-ew-resize"
-            title="Drag right border"
-            onPointerDown={(e) => startDrag(e, "e")}
-          />
-
-          {/* Corners */}
-          {CORNER_HANDLES.map((corner) => (
+          {SIDES.map((side) => (
+            <div
+              key={side.mode}
+              className={`absolute z-20 touch-none ${side.strip} ${side.cursor}`}
+              title={side.label}
+              onPointerDown={(event) => startDrag(event, side.mode)}
+            />
+          ))}
+          {SIDES.map((side) => {
+            const along = side.mode === "n" || side.mode === "s" ? boxW : boxH;
+            // On a small crop the corners need the room.
+            return along < 150 ? null : (
+              <div
+                key={side.mode}
+                className={`ti-clay is-side ${side.at} ${side.cursor}`}
+                data-held={held === side.mode || undefined}
+                title={side.label}
+                onPointerDown={(event) => startDrag(event, side.mode)}
+              >
+                <ClayGrip side={side.mode as "n" | "s" | "e" | "w"} />
+              </div>
+            );
+          })}
+          {CORNERS.map((corner) => (
             <div
               key={corner.mode}
-              className={`absolute z-30 h-11 w-11 touch-none ${corner.className} ${corner.cursor}`}
-              onPointerDown={(e) => startDrag(e, corner.mode)}
+              className={`ti-clay ${corner.at} ${corner.cursor}`}
+              data-held={held === corner.mode || undefined}
               title={corner.label}
+              onPointerDown={(event) => startDrag(event, corner.mode)}
             >
-              <span className={`absolute h-[22px] w-[22px] border-white drop-shadow-[0_0_1.5px_rgb(0_0_0/0.7)] ${corner.bracket}`} />
-            </div>
-          ))}
-
-          {/* Side grips */}
-          {EDGE_HANDLES.map((edge) => (
-            <div
-              key={edge.mode}
-              className={`absolute z-30 grid touch-none place-items-center ${
-                edge.isVertical ? "h-11 w-8" : "h-8 w-11"
-              } ${edge.className} ${edge.cursor}`}
-              onPointerDown={(e) => startDrag(e, edge.mode)}
-              title={edge.label}
-            >
-              <div className={`rounded-full bg-white shadow-[0_0_3px_rgb(0_0_0/0.6)] ${edge.isVertical ? "h-7 w-[4px]" : "h-[4px] w-7"}`} />
+              <ClayCorner corner={corner.mode} />
             </div>
           ))}
         </div>

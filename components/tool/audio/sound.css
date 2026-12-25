@@ -1,0 +1,155 @@
+/*
+ * The green room of the sound tools: chunky bars on a coloured wall, coral handles, big thin times and round keys.
+ * Used by components/tool/audio (AudioPlayer, SoundStage, the vocal mixer). Prefix: snd-.
+ * A player outside a room takes the page's own colours.
+ */
+:root[data-app] {
+  --snd-bar: rgb(var(--c-ink));
+  --snd-low: color-mix(in srgb, rgb(var(--c-ink)) 24%, rgb(var(--c-panel)));
+  --snd-head: rgb(var(--c-accent));
+  --snd-shade: rgb(var(--c-ink) / 0.4);
+  --snd-text: rgb(var(--c-ink));
+  --snd-soft: rgb(var(--c-faint));
+  --snd-fill: rgb(var(--c-hover));
+  --snd-fill-2: rgb(var(--c-active));
+  --snd-wall: rgb(var(--c-panel));
+}
+:root[data-app] :is(.snd-room, .in-room) {
+  --snd-bar: #fff1dc;
+  --snd-low: color-mix(in srgb, var(--room) 84%, #bfe6cf);
+  --snd-head: #f8b62d;
+  --snd-shade: var(--clay-shade);
+  --snd-text: var(--on-room);
+  --snd-soft: var(--on-room-2);
+  --snd-fill: color-mix(in srgb, var(--on-room) 10%, transparent);
+  --snd-fill-2: color-mix(in srgb, var(--on-room) 19%, transparent);
+  --snd-wall: var(--room);
+  --focus-outline: var(--on-room);
+}
+
+/* ---------- The room ---------- */
+:root[data-app] .snd-room { container: snd / inline-size; position: relative; isolation: isolate; display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; border-radius: var(--r-room); background: radial-gradient(100% 90% at 50% 40%, color-mix(in srgb, var(--room) 91%, #d8f3e2), var(--room) 72%) var(--room); color: var(--on-room); }
+:root[data-app] .snd-cover { position: absolute; inset: 0; z-index: 25; display: flex; animation: snd-in 0.3s ease-out; }
+@keyframes snd-in { from { opacity: 0; } }
+/* "Drop to replace" in the middle of the room. */
+:root[data-app] .snd-room .drop-room > .drop-title { margin-inline: auto; }
+
+:root[data-app] .snd-name { font-size: 17px; font-weight: 500; letter-spacing: -0.014em; line-height: 1.3; }
+
+/* Round keys and pills on the wall. */
+:root[data-app] .snd-key { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 44px; height: 44px; padding: 0 6px; border-radius: 999px; font-size: 14.5px; font-weight: 500; white-space: nowrap; color: var(--snd-text); transition: background-color 0.18s, color 0.18s, opacity 0.18s, transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
+:root[data-app] .snd-key:hover:not(:disabled) { background: var(--snd-fill-2); }
+:root[data-app] .snd-key:active:not(:disabled) { transform: scale(0.93); }
+:root[data-app] .snd-key:disabled { opacity: 0.5; }
+:root[data-app] .snd-key.is-pill { padding: 0 17px; background: var(--snd-fill); }
+:root[data-app] .snd-key.is-pill:hover:not(:disabled) { background: var(--snd-fill-2); }
+:root[data-app] :is(.snd-key.is-on, .snd-key.is-on:hover:not(:disabled)) { background: var(--snd-text); color: var(--snd-wall); }
+
+/* Two versions of one sound to pick from, once there are two. */
+:root[data-app] .snd-switch { animation: snd-pop 0.5s cubic-bezier(0.3, 1.36, 0.5, 1) both; }
+@keyframes snd-pop { from { opacity: 0; transform: scale(0.86); } }
+
+/* One sentence when something went wrong. */
+:root[data-app] .snd-note { --focus-outline: var(--room); display: flex; align-items: center; gap: 12px; margin: 16px 22px 0; padding: 7px 8px 7px 20px; border-radius: 24px; background: var(--on-room); color: var(--room); font-size: 14.5px; font-weight: 500; line-height: 1.4; animation: snd-pop 0.4s cubic-bezier(0.3, 1.2, 0.5, 1); }
+:root[data-app] .snd-note .snd-key { height: 40px; min-width: 40px; padding: 0 13px; border: 0; background: transparent; box-shadow: none; color: inherit; }
+:root[data-app] .snd-note .snd-key[aria-label] { padding: 0; }
+:root[data-app] .snd-note .snd-key:hover:not(:disabled) { background: color-mix(in srgb, var(--room) 14%, transparent); }
+
+/* ---------- The bars ---------- */
+/* The canvas (bars.ts) reads its four colours from here. */
+:root[data-app] .snd-bars { position: absolute; max-width: none; pointer-events: none; color: var(--snd-bar); caret-color: var(--snd-low); column-rule-color: var(--snd-head); text-decoration-color: var(--snd-shade); }
+:root[data-app] .snd-track { position: relative; min-width: 0; cursor: pointer; user-select: none; -webkit-user-select: none; border-radius: 14px; --focus-outline-offset: 10px; }
+:root[data-app] .snd-track.is-small { flex: 1; height: 36px; border-radius: 6px; --focus-outline-offset: 4px; }
+
+/* The time under the cursor. */
+:root[data-app] .snd-tip { position: absolute; z-index: 5; bottom: 100%; left: 0; width: 0; opacity: 0; pointer-events: none; transition: opacity 0.15s; }
+:root[data-app] .snd-tip::after { content: attr(data-time); position: absolute; bottom: 6px; left: 0; transform: translateX(-50%); padding: 5px 10px 6px; border-radius: 999px; background: var(--snd-text); color: var(--snd-wall); font-size: 13px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; }
+:root[data-app] .is-small > .snd-tip::after { bottom: 2px; }
+@media (hover: hover) { :root[data-app] .snd-track:hover > .snd-tip:not([data-time=""]) { opacity: 1; } }
+/* A handle shows its own time. */
+:root[data-app] .snd-track:is([data-drag], :has(.snd-handle:hover)) > .snd-tip { opacity: 0; }
+
+/* ---------- The player that fills the room ---------- */
+:root[data-app] .snd-player { min-width: 0; color: var(--snd-text); }
+:root[data-app] .snd-soft { color: var(--snd-soft); }
+:root[data-app] .snd-big { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: 44px 40px 26px; }
+:root[data-app] .snd-big.is-cutting { padding-top: 74px; }
+:root[data-app] .snd-big > .snd-track { flex: 1 1 260px; min-height: 150px; max-height: 420px; margin-block: auto 0; }
+:root[data-app] .snd-times { position: relative; flex: none; height: 18px; margin-top: 26px; margin-bottom: auto; font-size: 13px; line-height: 18px; color: var(--snd-soft); }
+:root[data-app] .is-cutting > .snd-times { margin-top: 32px; }
+:root[data-app] .snd-times > span { position: absolute; top: 0; }
+:root[data-app] .snd-deck { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; padding-top: 20px; }
+:root[data-app] .snd-clock { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; }
+:root[data-app] .snd-clock .app-big { font-size: clamp(38px, 7.4cqi, 66px); }
+/* An hour or more has two figures more to show. */
+:root[data-app] .snd-clock.is-long .app-big { font-size: clamp(30px, 5.2cqi, 54px); }
+:root[data-app] .snd-of { font-size: 15px; color: var(--snd-soft); }
+:root[data-app] .snd-keys { display: flex; align-items: center; gap: 8px; }
+:root[data-app] .snd-loud { display: flex; align-items: center; justify-content: flex-end; }
+
+:root[data-app] .snd-play { display: grid; place-items: center; flex: none; width: 72px; height: 72px; border-radius: 999px; background: var(--snd-text); color: var(--snd-wall); transition: transform 0.35s cubic-bezier(0.3, 1.5, 0.5, 1), background-color 0.15s, color 0.15s; }
+:root[data-app] .snd-play svg { width: 34%; height: 34%; }
+:root[data-app] .snd-play:hover:not(:disabled) { transform: scale(1.06); }
+:root[data-app] .snd-play:active:not(:disabled) { transform: scale(0.92); transition-duration: 0.12s; }
+:root[data-app] .snd-play:disabled { opacity: 0.6; }
+:root[data-app] .snd-play.is-quiet:not([data-playing], :hover) { background: var(--snd-fill-2); color: var(--snd-text); }
+
+/* ---------- The coral handles ---------- */
+:root[data-app] .snd-handle { position: absolute; z-index: 10; top: -22px; bottom: -22px; width: 52px; margin-left: -26px; cursor: ew-resize; touch-action: none; border-radius: 16px; --focus-outline: transparent; }
+/* The post stands just outside the part it keeps, so it never covers a bar that stays. */
+:root[data-app] .snd-post { position: absolute; inset-block: 0; width: 18px; border-radius: 99px; background: linear-gradient(90deg, #ff7d55, #f2552c 34%, #ea4c23 66%, #c93a13); box-shadow: inset 0 3px 3px -1px rgb(255 205 180 / 0.7), inset 0 -4px 5px -2px rgb(120 24 0 / 0.55), 3px 9px 16px -3px var(--clay-shade), 0 2px 4px rgb(0 0 0 / 0.18); transition: transform 0.3s cubic-bezier(0.3, 1.5, 0.5, 1); }
+:root[data-app] [data-side="start"] > .snd-post { right: 50%; }
+:root[data-app] [data-side="end"] > .snd-post { left: 50%; }
+:root[data-app] .snd-knob { position: absolute; top: 50%; width: 42px; height: 42px; margin-top: -21px; border-radius: 99px; background: radial-gradient(circle at 34% 28%, #ff9a76, #f4602f 42%, #e2461e 72%, #bd3510); box-shadow: 3px 9px 14px -3px var(--clay-shade), 0 2px 5px rgb(0 0 0 / 0.2); transition: transform 0.35s cubic-bezier(0.3, 1.6, 0.5, 1); }
+:root[data-app] [data-side="start"] > .snd-knob { right: calc(50% - 12px); }
+:root[data-app] [data-side="end"] > .snd-knob { left: calc(50% - 12px); }
+/* Two dents for the finger. */
+:root[data-app] .snd-knob::after { content: ""; position: absolute; inset: 13px 15px; border-inline: 3px solid rgb(140 32 4 / 0.5); border-radius: 3px; }
+:root[data-app] .snd-handle:hover > .snd-knob { transform: scale(1.12); }
+:root[data-app] .snd-handle:focus-visible > .snd-knob { box-shadow: 0 0 0 3px var(--room, transparent), 0 0 0 6px var(--snd-text); }
+:root[data-app] [data-drag="start"] > [data-side="start"] > .snd-post, :root[data-app] [data-drag="end"] > [data-side="end"] > .snd-post { transform: rotate(var(--lean, 0deg)); }
+:root[data-app] [data-drag="start"] > [data-side="start"] > .snd-knob, :root[data-app] [data-drag="end"] > [data-side="end"] > .snd-knob { transform: scale(0.94); }
+:root[data-app] .snd-when { position: absolute; z-index: 11; left: 0; bottom: calc(100% + 27px); pointer-events: none; font-family: var(--font-host), system-ui, sans-serif; font-weight: 350; font-size: 24px; line-height: 1; letter-spacing: -0.03em; white-space: nowrap; }
+
+/* ---------- One strip, for lists ---------- */
+:root[data-app] .snd-strip { display: flex; align-items: center; gap: 14px; min-height: 58px; padding: 8px 14px 8px 10px; }
+:root[data-app] .snd-strip.is-framed { border-radius: 99px; background: var(--snd-fill); }
+:root[data-app] .snd-strip .snd-key { min-width: 38px; height: 38px; font-size: 13.5px; }
+
+/* ---------- Volume ---------- */
+:root[data-app] .snd-range { appearance: none; width: 96px; height: 40px; margin: 0 4px 0 6px; background: none; cursor: pointer; }
+:root[data-app] .snd-range::-webkit-slider-runnable-track { height: 6px; border-radius: 9px; background: linear-gradient(90deg, var(--snd-text) 0 var(--fill), var(--snd-fill-2) var(--fill) 100%); }
+:root[data-app] .snd-range::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; margin-top: -6px; border-radius: 50%; background: var(--snd-text); transition: transform 0.2s cubic-bezier(0.3, 1.5, 0.5, 1); }
+:root[data-app] .snd-range:active::-webkit-slider-thumb { transform: scale(1.2); }
+:root[data-app] .snd-range::-moz-range-track { height: 6px; border-radius: 9px; background: var(--snd-fill-2); }
+:root[data-app] .snd-range::-moz-range-progress { height: 6px; border-radius: 9px; background: var(--snd-text); }
+:root[data-app] .snd-range::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: var(--snd-text); }
+
+/* The side panels leave the room narrow long before the screen is. */
+@container snd (max-width: 760px) {
+  :root[data-app] .snd-range { display: none; }
+}
+@media (max-width: 1023px) {
+  :root[data-app] .snd-room { flex: none; margin: 8px; min-height: min(560px, calc(100svh - var(--fb-bar) - var(--fb-dock, 92px) - 24px)); }
+}
+@media (max-width: 640px) {
+  /* A message with a key keeps its own line; the key goes below it. */
+  :root[data-app] .snd-note { flex-wrap: wrap; gap: 0 4px; margin: 12px 12px 0; }
+  :root[data-app] .snd-note > span:first-child { flex: 1 1 calc(100% - 56px); }
+  :root[data-app] .snd-note > .snd-key:not([aria-label="Close this message"]) { order: 2; margin-left: -13px; }
+  :root[data-app] .snd-big { padding: 40px 20px 18px; }
+  :root[data-app] .snd-big.is-cutting { padding: 66px 30px 18px; }
+  :root[data-app] .snd-big > .snd-track { flex-basis: 140px; min-height: 140px; }
+  :root[data-app] .snd-deck { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding-top: 14px; }
+  :root[data-app] .is-cutting > .snd-deck { margin-inline: -10px; }
+  :root[data-app] .snd-keys { grid-column: 1 / -1; grid-row: 2; justify-content: center; gap: 14px; }
+  :root[data-app] .snd-clock { gap: 0 10px; }
+  :root[data-app] .snd-clock .app-big { font-size: 44px; }
+  :root[data-app] .snd-clock.is-long .app-big { font-size: 36px; }
+  :root[data-app] .snd-knob { width: 46px; height: 46px; margin-top: -23px; }
+  :root[data-app] .snd-when { font-size: 21px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-app] :is(.snd-switch, .snd-note, .snd-cover) { animation: none; }
+  :root[data-app] :is(.snd-play, .snd-key, .snd-post, .snd-knob) { transition: none; }
+}

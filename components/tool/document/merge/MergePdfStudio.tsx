@@ -1,32 +1,30 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Reorder, motion } from "motion/react";
-import { ArrowDownUp, Combine, FilePlus2, Plus, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeftRight, Combine, Plus, Trash2, X } from "lucide-react";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import {
   ActionRow,
   DownloadAction,
-  Note,
   PrimaryAction,
   SecondaryAction,
-  StageBar,
   StartOverAction,
   StudioFrame,
   StudioStage,
   ToolTabs,
-  ToolText,
 } from "@/components/tool/kit";
-import { DropOver } from "@/components/tool/viewer/DropOver";
+import { Outcome } from "@/components/tool/kit/Outcome";
 import { PdfReader } from "@/components/tool/viewer/PdfReader";
 import { PdfJobCancelled, runMerge, type PdfJobRun } from "../jobs/pdf-jobs";
-import { COLUMN, DoneLine, StageProblem, StageWait } from "../DocumentKit";
+import { StageProblem, StageWait } from "../DocumentKit";
+import { DeskNote, DeskPill, DeskScroll, FilePill, JobPill, PaperDesk, WORD_LINK } from "../PaperDesk";
 import { PdfDropzone } from "../PdfDropzone";
 import { usePdfDocument } from "../PdfPages";
 import { everyFew, fileStem, formatBytes } from "../model";
 import type { MergeOutcome } from "./merge-engine";
-import { MergeDocRow } from "./MergeDocRow";
+import { MergeBoard } from "./MergeBoard";
 import { MergeSettings } from "./MergeSettings";
+import { MergeTray } from "./MergeTray";
 import {
   DEFAULT_MERGE_SETTINGS,
   mergeSignature,
@@ -51,11 +49,23 @@ const VIEWS = [
   { value: "merged", label: "Merged PDF" },
 ] as const;
 
-/** From this many files on, the "Add PDFs" card at the end is out of view, so the bar offers it too. */
-const LONG_LIST = 6;
+/** The last pile gets this long to slide onto the others before the new document is opened. */
+const SLIDE_MS = 640;
 
 function plural(count: number, noun: string) {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+function Lines({ of }: { of: string[] }) {
+  return (
+    <>
+      {of.map((line, index) => (
+        <span key={`${line}-${index}`} className="block">
+          {line}
+        </span>
+      ))}
+    </>
+  );
 }
 
 export function MergePdfStudio() {
@@ -67,6 +77,10 @@ export function MergePdfStudio() {
   const [result, setResult] = useState<MergeResult | null>(null);
   const [ranSignature, setRanSignature] = useState<string | null>(null);
   const [view, setView] = useState<"files" | "merged">("files");
+  const [chosen, setChosen] = useState<string | null>(null);
+  /** The piles are on their way onto one pile. */
+  const [sliding, setSliding] = useState(false);
+  const slideTimer = useRef(0);
 
   const resultRef = useRef<MergeResult | null>(null);
   const runIdRef = useRef(0);
@@ -91,6 +105,7 @@ export function MergePdfStudio() {
   useEffect(
     () => () => {
       jobRef.current?.cancel();
+      window.clearTimeout(slideTimer.current);
       if (resultRef.current) URL.revokeObjectURL(resultRef.current.url);
     },
     [],
@@ -106,6 +121,8 @@ export function MergePdfStudio() {
     setRanSignature(null);
     setPhase("idle");
     setRunError(null);
+    setChosen(null);
+    setSliding(false);
   }, [queue.items.length]);
 
   function revokeResult() {
@@ -128,6 +145,7 @@ export function MergePdfStudio() {
 
   function clearAll() {
     jobRef.current?.cancel();
+    window.clearTimeout(slideTimer.current);
     queue.clear();
     revokeResult();
     setView("files");
@@ -141,6 +159,9 @@ export function MergePdfStudio() {
     if (!canRun) return;
     setPhase("running");
     setRunError(null);
+    setChosen(null);
+    setSliding(true);
+    window.clearTimeout(slideTimer.current);
     setProgress({ value: 0, label: "Preparing…" });
     const runId = ++runIdRef.current;
     const startedSignature = signature;
@@ -176,10 +197,18 @@ export function MergePdfStudio() {
       resultRef.current = next;
       setResult(next);
       setRanSignature(startedSignature);
-      setView("merged");
       setPhase("done");
       setProgress({ value: 1, label: "Done" });
+      const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      slideTimer.current = window.setTimeout(
+        () => {
+          setView("merged");
+          setSliding(false);
+        },
+        calm ? 0 : SLIDE_MS + Math.min(queue.items.length, 8) * 50,
+      );
     } catch (error) {
+      if (runIdRef.current === runId) setSliding(false);
       if (error instanceof PdfJobCancelled || runIdRef.current !== runId) {
         if (runIdRef.current === runId) {
           setPhase("idle");
@@ -198,13 +227,18 @@ export function MergePdfStudio() {
 
   function cancelRun() {
     jobRef.current?.cancel();
+    setSliding(false);
     setPhase("idle");
     setProgress({ value: 0, label: "Preparing…" });
   }
 
+  const closeTray = useCallback(() => setChosen(null), []);
   const fileCount = queue.items.length;
   const fresh = result && !stale ? result : null;
-  const showMerged = Boolean(fresh) && view === "merged";
+  const showMerged = Boolean(fresh) && view === "merged" && !sliding;
+  /** Each file is read in turn over this part of the job (merge-engine.ts), and slides over when it is. */
+  const taken = !sliding ? null : progress.value < 0.04 ? 0 : Math.min(fileCount, 1 + Math.floor(((progress.value - 0.04) / 0.42) * fileCount + 1e-6));
+  const open = queue.items.find((item) => item.id === chosen && item.status === "ready") ?? null;
   const merged = usePdfDocument(showMerged && fresh ? fresh.blob : null);
   const mergeLabel = queue.reading
     ? "Reading PDFs…"
@@ -219,9 +253,7 @@ export function MergePdfStudio() {
     "Add PDFs to get started"
   ) : queue.reading ? (
     "This takes a moment for large files"
-  ) : (
-    <span className="max-w-full truncate">Saves as {outputName}</span>
-  );
+  ) : undefined;
 
   return (
     <>
@@ -235,141 +267,125 @@ export function MergePdfStudio() {
           />
 
           {fileCount === 0 ? (
-            <PdfDropzone
-              title="Drop PDFs to merge"
-              description="Put them in order, choose the pages to keep and save one document."
-              buttonLabel="Choose PDFs"
-              limits="No limit on file size or number of files"
-              onChoose={() => queue.openPicker()}
-              dragging={queue.dragging}
-              onDragOver={queue.onDragOver}
-              onDragLeave={queue.onDragLeave}
-              onDrop={queue.onDrop}
-            />
+            <>
+              <PdfDropzone
+                title="Drop PDFs to merge"
+                description="Put them in order, choose the pages to keep and save one document."
+                buttonLabel="Choose PDFs"
+                limits="No limit on file size or number of files"
+                onChoose={() => queue.openPicker()}
+                dragging={queue.dragging}
+                onDragOver={queue.onDragOver}
+                onDragLeave={queue.onDragLeave}
+                onDrop={queue.onDrop}
+              />
+              {queue.errors.length ? (
+                <DeskNote over tone="error" onClose={queue.dismissErrors}>
+                  <Lines of={queue.errors} />
+                </DeskNote>
+              ) : null}
+            </>
           ) : (
-            <div
-              className="relative flex min-h-0 flex-1 flex-col"
+            <PaperDesk
               onDragOver={queue.onDragOver}
               onDragLeave={queue.onDragLeave}
               onDrop={queue.onDrop}
-            >
-              <StageBar
-                end={
-                  showMerged ? null : (
-                    <span className="flex gap-0.5">
-                      {fileCount >= LONG_LIST ? (
-                        <ToolText
-                          onClick={() => queue.openPicker()}
-                          disabled={busy}
-                          icon={<FilePlus2 size={16} aria-hidden />}
-                          quiet
-                        >
-                          Add PDFs
-                        </ToolText>
-                      ) : null}
-                      <ToolText
-                        onClick={() => queue.reverse()}
-                        disabled={busy || fileCount < 2}
-                        icon={<ArrowDownUp size={16} aria-hidden />}
-                        title="Reverse the order"
-                        quiet
-                      >
-                        Reverse
-                      </ToolText>
-                      {fresh ? null : (
-                        <ToolText onClick={clearAll} disabled={busy} quiet>
-                          Clear
-                        </ToolText>
-                      )}
-                    </span>
-                  )
-                }
-              >
-                {fresh ? <ToolTabs label="Stage view" options={VIEWS} value={view} onChange={setView} /> : null}
-                {showMerged && fresh ? (
-                  <span className="min-w-0 pl-1.5 max-sm:hidden">
-                    <DoneLine title={fresh.name} />
-                  </span>
+              dropLabel={queue.dragging ? "Drop to add to the end" : null}
+              left={
+                showMerged && fresh ? (
+                  <FilePill name={fresh.name} meta={plural(merged.pageCount || projectedPages, "page")} />
                 ) : (
-                  <span className="flex items-baseline gap-2 pl-1">
-                    <span className={`fb-num text-[14px] font-semibold ${fresh ? "max-sm:hidden" : ""}`}>{plural(fileCount, "file")}</span>
-                    <span className="fb-num text-[13px] text-muted">
-                      {plural(queue.totalPages, "page")}
-                      <span className="max-sm:hidden"> · {formatBytes(queue.totalSize)}</span>
-                    </span>
-                  </span>
-                )}
-              </StageBar>
-
+                  <div className="vw-pill vw-file ppr-cream">
+                    <p>
+                      <span>{plural(fileCount, "file")}</span>
+                      <span className="max-sm:!hidden">
+                        {plural(queue.totalPages, "page")} · {formatBytes(queue.totalSize)}
+                      </span>
+                    </p>
+                    {sliding ? null : (
+                      <>
+                        <button type="button" onClick={() => queue.openPicker()} title="Add PDFs" aria-label="Add PDFs" className="vw-key">
+                          <Plus size={18} strokeWidth={1.8} aria-hidden />
+                        </button>
+                        <button type="button" onClick={queue.reverse} disabled={fileCount < 2} title="Reverse the order" aria-label="Reverse the order" className="vw-key">
+                          <ArrowLeftRight size={16} strokeWidth={1.9} aria-hidden />
+                        </button>
+                        <button type="button" onClick={clearAll} title="Clear all" aria-label="Clear all" className="vw-key">
+                          <Trash2 size={16} strokeWidth={1.9} aria-hidden />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )
+              }
+              right={
+                sliding || !fresh ? null : (
+                  <DeskPill>
+                    <ToolTabs label="Stage view" options={VIEWS} value={view} onChange={setView} />
+                  </DeskPill>
+                )
+              }
+              foot={
+                sliding ? (
+                  <JobPill share={progress.value}>{progress.value >= 1 ? plural(projectedPages, "page") : progress.label.replace(/…$/, "")}</JobPill>
+                ) : showMerged ? null : queue.errors.length ? (
+                  <DeskNote tone="error" onClose={queue.dismissErrors}>
+                    <Lines of={queue.errors} />
+                  </DeskNote>
+                ) : runError ? (
+                  <DeskNote tone="error" onClose={() => setRunError(null)}>
+                    {runError}
+                  </DeskNote>
+                ) : open ? (
+                  <MergeTray
+                    key={open.id}
+                    item={open}
+                    index={queue.items.indexOf(open)}
+                    total={fileCount}
+                    onRange={(value) => queue.setRange(open.id, value)}
+                    onRotate={(rotation) => queue.setRotation(open.id, rotation)}
+                    onMove={(delta) => queue.move(open.id, delta)}
+                    onClose={closeTray}
+                  />
+                ) : result && !fresh ? (
+                  <DeskNote>
+                    Something changed since the last merge. Merge again, or{" "}
+                    <a href={result.url} download={result.name} className={WORD_LINK}>
+                      keep the earlier one
+                    </a>
+                    .
+                  </DeskNote>
+                ) : null
+              }
+            >
               {showMerged && fresh ? (
-                <div className="flex min-h-[60svh] flex-1 flex-col lg:min-h-0">
+                <div className="flex min-h-[72svh] flex-1 flex-col lg:min-h-0">
                   {merged.pdf ? (
-                    <PdfReader
-                      pdf={merged.pdf}
-                      pageCount={merged.pageCount}
-                      firstPage={merged.firstPage}
-                      title={fresh.name}
-                    />
+                    <PdfReader pdf={merged.pdf} pageCount={merged.pageCount} firstPage={merged.firstPage} title={fresh.name} initialFit="page" />
                   ) : merged.error ? (
-                    <StageProblem>This PDF could not be shown here. Download it to open in your PDF reader.</StageProblem>
+                    <StageProblem>This PDF is made, but it could not be shown here.</StageProblem>
                   ) : (
                     <StageWait>Opening the PDF…</StageWait>
                   )}
                 </div>
               ) : (
-                <motion.div
-                  layoutScroll
-                  className="studio-main app-desk-edge min-h-0 flex-1 px-3 py-3 sm:px-6 sm:py-6 lg:overflow-y-auto lg:overflow-x-hidden"
-                >
-                  {result && !fresh ? (
-                    <div className={`${COLUMN} mb-3`}>
-                      <Note tone="warn">
-                        Something changed after the last merge. Merge again, or{" "}
-                        <a href={result.url} download={result.name} className="font-medium underline underline-offset-2">
-                          download the earlier version
-                        </a>
-                        .
-                      </Note>
-                    </div>
-                  ) : null}
-
-                  <Reorder.Group
-                    axis="y"
-                    values={queue.items}
-                    onReorder={queue.reorder}
-                    className={`${COLUMN} flex flex-col gap-2.5`}
-                  >
-                    {queue.items.map((item, index) => (
-                      <MergeDocRow
-                        key={item.id}
-                        item={item}
-                        index={index}
-                        total={fileCount}
-                        locked={busy}
-                        blankAfter={settings.blankPages && index < fileCount - 1}
-                        onRangeChange={queue.setRange}
-                        onRotationChange={queue.setRotation}
-                        onMove={queue.move}
-                        onRemove={queue.remove}
-                      />
-                    ))}
-                  </Reorder.Group>
-
-                  <button
-                    type="button"
-                    onClick={() => queue.openPicker()}
-                    disabled={busy}
-                    data-light
-                    className={`${COLUMN} app-light mt-2.5 flex min-h-[64px] items-center justify-center gap-2.5 rounded-xl border border-dashed border-line-strong text-[14px] font-medium text-muted transition-colors hover:border-faint hover:bg-panel hover:text-ink disabled:pointer-events-none disabled:opacity-45`}
-                  >
-                    <Plus size={17} strokeWidth={2} aria-hidden />
-                    Add PDFs
-                  </button>
-                </motion.div>
+                <>
+                  <DeskScroll>
+                    <MergeBoard
+                      items={queue.items}
+                      locked={busy || sliding}
+                      taken={taken}
+                      chosen={chosen}
+                      settings={settings}
+                      onChoose={setChosen}
+                      onMove={queue.move}
+                      onRemove={queue.remove}
+                      onAdd={queue.openPicker}
+                    />
+                  </DeskScroll>
+                </>
               )}
-
-              {queue.dragging ? <DropOver label="Drop to add to the end" /> : null}
-            </div>
+            </PaperDesk>
           )}
 
           <input
@@ -383,24 +399,6 @@ export function MergePdfStudio() {
             onChange={queue.onPick}
           />
 
-          {queue.errors.length > 0 && (
-            <Note tone="error" className="m-3 shrink-0">
-              {queue.errors.map((message, index) => (
-                <span key={`${message}-${index}`} className="block">
-                  {message}
-                </span>
-              ))}
-              <button
-                type="button"
-                onClick={queue.dismissErrors}
-                className="mt-1 font-medium underline underline-offset-2"
-              >
-                Dismiss
-              </button>
-            </Note>
-          )}
-
-          {runError && <Note tone="error" className="m-3 shrink-0">{runError}</Note>}
         </StudioStage>
 
         <StudioRail
@@ -412,7 +410,7 @@ export function MergePdfStudio() {
                   label="Download merged PDF"
                   href={fresh.url}
                   filename={fresh.name}
-                  hint={`${plural(fresh.pageCount, "page")} · ${formatBytes(fresh.size)}`}
+                  hint={<Outcome value={fresh.pageCount} figure={fresh.pageCount.toLocaleString("en-IN")} word={fresh.pageCount === 1 ? "page" : "pages in one file"} line={`${fresh.name} · ${formatBytes(fresh.size)}`} />}
                 />
                 <ActionRow>
                   <StartOverAction onClick={clearAll} />

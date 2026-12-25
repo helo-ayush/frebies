@@ -7,7 +7,8 @@ import {
   type ChangeEvent,
   type DragEvent,
 } from "react";
-import { useFileIntake } from "@/components/tool/studio/useFileIntake";
+import { useHeldFile } from "@/components/tool/paid/useHeldFile";
+import { ONE_FILE_NOTE, useFileIntake } from "@/components/tool/studio/useFileIntake";
 import { pdfPageCount } from "./model";
 
 export type PdfItem = {
@@ -68,7 +69,7 @@ export function usePdfQueue({
     inputRef.current?.click();
   }
 
-  function acceptFiles(fileList: FileList | null) {
+  function acceptFiles(fileList: ArrayLike<File> | null) {
     const incoming = Array.from(fileList ?? []);
     if (incoming.length === 0) return;
 
@@ -141,7 +142,7 @@ export function usePdfQueue({
         skippedSize > 0 ? `${skippedSize} file${skippedSize === 1 ? " was" : "s were"} over ${maxSizeMB} MB.` : null,
         skippedOverflow > 0
           ? maxFiles === 1
-            ? "Only one PDF can be open at a time."
+            ? ONE_FILE_NOTE
             : `Only ${maxFiles} PDFs fit in one batch.`
           : null,
       ]
@@ -167,6 +168,12 @@ export function usePdfQueue({
         .finally(() => setReading(false));
     });
   }
+
+  // A file dropped on the home page or the dashboard, on its way here.
+  useHeldFile(activeItem?.file ?? null, (file, _settings, more) => {
+    replaceIdRef.current = null;
+    acceptFiles([file, ...more]);
+  });
 
   useFileIntake((files) => {
     replaceIdRef.current = null;

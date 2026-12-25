@@ -1,24 +1,32 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Check, Image as ImageIcon, ImageOff, Plus, X } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { Image as ImageIcon, ImageOff, Plus, X } from "lucide-react";
+import "./viewer.css";
 
 export type FilmItem = {
   id: string;
   name: string;
   src?: string | null;
-  /** Corner note: a format or a saving. */
+  /** Under the print: a format or a saving. */
   badge?: ReactNode;
   /** This one has a finished result. */
   done?: boolean;
   /** Drawn while there is no picture yet. */
   placeholder?: ReactNode;
   title?: string;
+  /** Turned or mirrored, where `src` is the untouched picture. */
+  turn?: { rotation?: number; flipX?: boolean; flipY?: boolean };
   /** Show the whole picture, for pages: cropping one to a strip leaves only a few lines. */
   whole?: boolean;
 };
 
-/** A tray of frames under the viewer: pick, remove and add files in a batch. */
+/** How a hand would lay them down: each one a little off straight, the same way every time. */
+export function leanOf(index: number) {
+  return ((((index * 47) % 11) - 5) / 5) * 1.9;
+}
+
+/** The files of a batch as small prints lying under the viewer: pick, remove and add. */
 export function Filmstrip({
   items,
   activeId,
@@ -66,91 +74,65 @@ export function Filmstrip({
   }
 
   return (
-    <div className={`app-desk-edge flex shrink-0 justify-center px-3 pb-3 sm:px-4 sm:pb-4 ${className}`}>
-      <div className="flex min-w-0 max-w-full items-stretch overflow-hidden rounded-xl border border-line bg-panel">
-        <ul
-          ref={listRef}
-          aria-label={label}
-          onKeyDown={onKeyDown}
-          className="relative flex min-w-0 gap-2.5 overflow-x-auto p-2.5 pb-2 [scrollbar-width:thin]"
-        >
-          {items.map((item) => {
-            const active = item.id === activeId;
-            return (
-              <li key={item.id} data-frame={item.id} data-active={active} className="group relative w-[80px] shrink-0">
-                <button
-                  type="button"
-                  onClick={() => onSelect(item.id)}
-                  data-slot="queue-item"
-                  aria-current={active ? "true" : undefined}
-                  aria-label={`Show ${item.name}`}
-                  title={item.title ?? item.name}
-                  className="block w-full focus-visible:outline-none"
-                >
-                  <span
-                    className={`${item.whole ? "bg-active" : "fb-checker"} relative block h-[52px] w-full overflow-hidden rounded-md ring-offset-panel transition-shadow group-has-[:focus-visible]:ring-2 group-has-[:focus-visible]:ring-ink group-has-[:focus-visible]:ring-offset-2 ${
-                      active
-                        ? "shadow-[0_0_0_2px_rgb(var(--c-panel)),0_0_0_4px_rgb(var(--c-ink))]"
-                        : "shadow-[0_0_0_1px_rgb(var(--c-line-strong))] group-hover:shadow-[0_0_0_1px_rgb(var(--c-faint))]"
-                    }`}
-                  >
-                    <FrameImage key={item.src} src={item.src} placeholder={item.placeholder} whole={item.whole} />
-                  </span>
-                  <span
-                    className={`fb-num mt-1.5 flex h-4 items-center gap-1 px-0.5 text-[12px] leading-none ${
-                      active ? "font-medium text-ink" : "text-faint"
-                    }`}
-                  >
-                    <span className="truncate">{item.badge}</span>
-                    {item.done ? <Check size={12} strokeWidth={2.6} className="ml-auto shrink-0 text-success" aria-label="Done" /> : null}
-                  </span>
-                </button>
-                {onRemove ? (
-                  <button
-                    type="button"
-                    onClick={() => onRemove(item.id)}
-                    aria-label={`Remove ${item.name}`}
-                    data-slot="queue-remove"
-                    className="absolute right-1 top-1 grid h-[22px] w-[22px] place-items-center rounded-full bg-black/65 text-white opacity-0 transition after:absolute after:-inset-[9px] after:content-[''] hover:bg-black/85 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
-                  >
-                    <X size={12} aria-hidden />
-                  </button>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-        {onAdd ? (
-          <div className="flex shrink-0 border-l border-line p-1.5">
-            <button
-              type="button"
-              onClick={onAdd}
-              aria-label={addLabel}
-              title={addLabel}
-              className="grid w-[52px] place-items-center rounded-lg text-muted transition-colors hover:bg-hover hover:text-ink active:bg-active"
+    <div className={`vw-strip ${className}`}>
+      <ul ref={listRef} aria-label={label} onKeyDown={onKeyDown} className="relative">
+        {items.map((item, index) => {
+          const active = item.id === activeId;
+          return (
+            <li
+              key={item.id}
+              data-frame={item.id}
+              data-active={active}
+              data-done={item.done || undefined}
+              className="vw-frame"
+              style={{ "--lean": `${leanOf(index)}deg` } as CSSProperties}
             >
-              <Plus size={18} strokeWidth={1.9} aria-hidden />
-            </button>
-          </div>
-        ) : null}
-      </div>
+              <button
+                type="button"
+                onClick={() => onSelect(item.id)}
+                data-slot="queue-item"
+                aria-current={active ? "true" : undefined}
+                aria-label={`Show ${item.name}${item.done ? ", done" : ""}`}
+                title={item.title ?? item.name}
+              >
+                <span className={`vw-photo ${item.whole ? "is-page" : "fb-checker"}`}>
+                  <FrameImage key={item.src} src={item.src} placeholder={item.placeholder} whole={item.whole} turn={item.turn} />
+                </span>
+                <span className="vw-badge">
+                  <span className="truncate">{item.badge}</span>
+                </span>
+              </button>
+              {onRemove ? (
+                <button type="button" onClick={() => onRemove(item.id)} aria-label={`Remove ${item.name}`} data-slot="queue-remove" className="vw-off">
+                  <X size={13} strokeWidth={2.2} aria-hidden />
+                </button>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      {onAdd ? (
+        <button type="button" onClick={onAdd} aria-label={addLabel} title={addLabel} className="vw-plus">
+          <Plus size={22} strokeWidth={1.8} aria-hidden />
+        </button>
+      ) : null}
     </div>
   );
 }
 
-/** The loaded picture as a small tile, for the start of a file row. */
+/** The loaded picture as a small round tile, for the pill that names the file. */
 export function FileThumb({ src }: { src?: string | null }) {
   const [failed, setFailed] = useState<string | null>(null);
-  if (!src || failed === src) return <ImageIcon size={17} strokeWidth={1.9} aria-hidden />;
+  if (!src || failed === src) return <ImageIcon size={18} strokeWidth={1.8} aria-hidden />;
   return (
-    <span className="fb-checker relative block h-9 w-9 overflow-hidden rounded-md !bg-[length:9px_9px]">
+    <span className="fb-checker relative block h-9 w-9 overflow-hidden rounded-full !bg-[length:9px_9px]">
       <img src={src} alt="" draggable={false} onError={() => setFailed(src)} className="h-full w-full object-cover" />
-      <span aria-hidden className="absolute inset-0 rounded-[inherit] shadow-[inset_0_0_0_1px_rgb(var(--c-ink)/0.12)]" />
+      <span aria-hidden className="absolute inset-0 rounded-[inherit] shadow-[inset_0_0_0_1px_rgb(var(--c-ink)/0.1)]" />
     </span>
   );
 }
 
-function FrameImage({ src, placeholder, whole }: { src?: string | null; placeholder?: ReactNode; whole?: boolean }) {
+function FrameImage({ src, placeholder, whole, turn }: { src?: string | null; placeholder?: ReactNode; whole?: boolean; turn?: FilmItem["turn"] }) {
   const [failed, setFailed] = useState(false);
   if (src && !failed) {
     return (
@@ -159,7 +141,15 @@ function FrameImage({ src, placeholder, whole }: { src?: string | null; placehol
         alt=""
         draggable={false}
         onError={() => setFailed(true)}
-        className={`h-full w-full ${whole ? "object-contain py-1" : "object-cover"}`}
+        className={`h-full w-full ${whole ? "object-contain" : "object-cover"}`}
+        style={
+          turn?.rotation || turn?.flipX || turn?.flipY
+            ? {
+                // On its side it is enlarged a little, to still fill the frame.
+                transform: `rotate(${turn.rotation ?? 0}deg) scale(${turn.flipX ? -1 : 1}, ${turn.flipY ? -1 : 1})${(turn.rotation ?? 0) % 180 ? " scale(1.4)" : ""}`,
+              }
+            : undefined
+        }
       />
     );
   }

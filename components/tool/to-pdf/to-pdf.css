@@ -1,0 +1,139 @@
+/* Image to PDF: the pages lie on a table in the colour of the image room (components/clay/clay.css). */
+:root[data-app] .tp-table {
+  container-type: inline-size;
+  --tp-soft: color-mix(in srgb, var(--on-room) 10%, transparent);
+  position: relative; isolation: isolate; display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; color: var(--on-room);
+  background: radial-gradient(110% 100% at 26% 0%, color-mix(in srgb, var(--room) 86%, #ffd9b0), var(--room) 52%, var(--room-2));
+  user-select: none; -webkit-user-select: none;
+}
+:root[data-app] .tp-quiet { font-size: 15px; line-height: 1.4; color: var(--on-room-2); }
+
+/* ---------- Paper ---------- */
+/* A page throws its shadow in the colour of the room, and has a hair of thickness at its lower edge. */
+:root[data-app] .tp-sheet, :root[data-app] .tp-leaf {
+  --tp-far: 0px;
+  position: relative; display: block; overflow: hidden; border-radius: 4px;
+  box-shadow: 0 1px 0 rgb(255 255 255 / 0.5) inset, 0 1.5px 0 color-mix(in srgb, var(--clay-shade) 32%, #fff), 0 3px 5px -1px color-mix(in srgb, var(--clay-shade) 48%, transparent), 0 14px 22px -10px color-mix(in srgb, var(--clay-shade) 78%, transparent);
+}
+:root[data-app] .tp-paper { position: absolute; inset: 0; container-type: size; }
+:root[data-app] .tp-area { position: absolute; overflow: hidden; container-type: size; }
+:root[data-app] .tp-area > img { position: absolute; left: 50%; top: 50%; max-width: none; pointer-events: none; }
+:root[data-app] .tp-broken { position: absolute; inset: 0; display: grid; place-items: center; padding: 6px; text-align: center; font-size: 13px; line-height: 1.3; color: #6d675c; }
+:root[data-app] .tp-number { position: absolute; left: 4%; right: 4%; bottom: max(2px, 1.6cqh); font-size: max(9.5px, 1.7cqh); font-weight: 500; line-height: 1.2; font-variant-numeric: tabular-nums; }
+:root[data-app] .tp-guide { position: absolute; inset: 0; box-shadow: inset 0 0 0 2px var(--room); opacity: 0; animation: tp-guide 1.3s ease-out; }
+@keyframes tp-guide { 0%, 45% { opacity: 0.9; } 100% { opacity: 0; } }
+
+/* ---------- The pages on the table ---------- */
+:root[data-app] .tp-scroll { flex: 1; min-height: 0; }
+:root[data-app] .tp-lay { display: flex; flex-direction: column; min-height: 100%; }
+/* Below the pills over the table (.vw-head). */
+:root[data-app] .tp-head { min-height: 92px; padding: 70px 28px 0; text-align: center; }
+:root[data-app] .tp-pages { position: relative; display: grid; flex: 1; grid-template-columns: repeat(var(--tp-columns), var(--tp-size)); justify-content: center; align-content: center; gap: 20px 32px; padding: 18px 28px 26px; }
+:root[data-app] .tp-page { position: relative; min-width: 0; touch-action: pan-y; -webkit-touch-callout: none; }
+:root[data-app] .tp-spot { display: grid; place-items: end center; width: 100%; aspect-ratio: 1; cursor: grab; outline: none; perspective: 900px; }
+:root[data-app] .tp-spot > .tp-sheet { transform: rotate(var(--lean, 0deg)); transition: transform 0.38s cubic-bezier(0.3, 1.36, 0.5, 1), box-shadow 0.3s, aspect-ratio 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
+:root[data-app] .tp-spot:focus-visible > .tp-sheet { outline: 2.5px solid var(--on-room); outline-offset: 5px; }
+@media (hover: hover) {
+  /* It comes up to the cursor and leans towards it (--px and --py come from components/shell/PointerLight.tsx). */
+  :root[data-app] .tp-page:hover:not([data-held]) .tp-spot > .tp-sheet { transform: translateY(-7px) rotateX(calc(var(--py, 0) * -9deg)) rotateY(calc(var(--px, 0) * 11deg)); }
+  :root[data-app] .tp-page:hover .tp-spot > .tp-sheet { box-shadow: 0 1px 0 rgb(255 255 255 / 0.5) inset, 0 1.5px 0 color-mix(in srgb, var(--clay-shade) 32%, #fff), 0 10px 14px -6px color-mix(in srgb, var(--clay-shade) 45%, transparent), 0 28px 34px -14px color-mix(in srgb, var(--clay-shade) 82%, transparent); }
+}
+:root[data-app] .tp-page:is([data-held], [data-landing]) { z-index: 20; }
+:root[data-app] .tp-page[data-held] .tp-spot { cursor: grabbing; }
+:root[data-app] .tp-page[data-held] .tp-spot > .tp-sheet { transform: none; box-shadow: 0 1px 0 rgb(255 255 255 / 0.5) inset, 0 1.5px 0 color-mix(in srgb, var(--clay-shade) 32%, #fff), 0 22px 24px -10px color-mix(in srgb, var(--clay-shade) 42%, transparent), 0 54px 56px -22px color-mix(in srgb, var(--clay-shade) 88%, transparent); }
+:root[data-app] .tp-page[data-held] .tp-foot { opacity: 0; }
+
+/* Its number and name; the keys take their place under the cursor. */
+:root[data-app] .tp-foot { position: relative; height: 44px; margin-top: 8px; transition: opacity 0.15s; }
+:root[data-app] .tp-name { display: flex; align-items: center; justify-content: center; gap: 7px; height: 36px; font-size: 13.5px; color: var(--on-room-2); transition: opacity 0.15s; }
+:root[data-app] .tp-name > :first-child { font-size: 17px; font-weight: 500; color: var(--on-room); }
+:root[data-app] .tp-keys, :root[data-app] .tp-pill { display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 99px; background: rgb(var(--c-raised)); color: rgb(var(--c-ink)); box-shadow: 0 10px 20px -10px color-mix(in srgb, var(--clay-shade) 90%, transparent); }
+:root[data-app] :is(.tp-keys, .tp-pill) > button { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 99px; transition: background-color 0.15s, transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); outline-offset: -2px; outline-color: rgb(var(--c-ink)); }
+:root[data-app] :is(.tp-keys, .tp-pill) > button:hover { background: rgb(var(--c-active)); }
+:root[data-app] :is(.tp-keys, .tp-pill) > button:active { transform: scale(0.9); }
+:root[data-app] :is(.tp-keys, .tp-pill) > button:disabled { opacity: 0.32; pointer-events: none; }
+@media (hover: hover) {
+  :root[data-app] .tp-keys { position: absolute; top: 0; left: 50%; opacity: 0; transform: translate(-50%, 6px) scale(0.94); transition: opacity 0.15s, transform 0.28s cubic-bezier(0.3, 1.36, 0.5, 1); }
+  :root[data-app] .tp-page:is(:hover, :focus-within) .tp-keys { opacity: 1; transform: translate(-50%, 0); }
+  :root[data-app] .tp-page:is(:hover, :focus-within) .tp-name { opacity: 0; }
+}
+
+/* An empty place at the end of the row, pressed a little into the table. */
+:root[data-app] .tp-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; width: 74%; margin: 13% auto 0; aspect-ratio: 0.85; border-radius: 16px; font-size: 14.5px; font-weight: 500; background: var(--tp-soft); box-shadow: inset 0 3px 8px color-mix(in srgb, var(--clay-shade) 26%, transparent); transition: background-color 0.2s, transform 0.3s cubic-bezier(0.3, 1.36, 0.5, 1); }
+:root[data-app] .tp-add > svg { transition: transform 0.45s cubic-bezier(0.3, 1.5, 0.5, 1); }
+:root[data-app] .tp-add:hover { background: color-mix(in srgb, var(--on-room) 16%, transparent); }
+:root[data-app] .tp-add:hover > svg { transform: rotate(90deg); }
+:root[data-app] .tp-add:active { transform: scale(0.97); }
+
+/* ---------- One page, large ---------- */
+:root[data-app] .tp-reader { position: absolute; inset: 0; display: flex; flex-direction: column; }
+:root[data-app] .tp-large { container-type: size; flex: 1; min-height: 0; margin: 80px 40px 16px; display: grid; place-items: center; }
+:root[data-app] .tp-large > .tp-sheet { box-shadow: 0 1px 0 rgb(255 255 255 / 0.5) inset, 0 2px 0 color-mix(in srgb, var(--clay-shade) 32%, #fff), 0 8px 14px -5px color-mix(in srgb, var(--clay-shade) 45%, transparent), 0 34px 44px -20px color-mix(in srgb, var(--clay-shade) 85%, transparent); }
+:root[data-app] .tp-tray { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+:root[data-app] .tp-count { min-width: 62px; text-align: center; font-size: 14px; font-weight: 500; }
+:root[data-app] .tp-row { position: relative; display: flex; align-items: flex-end; gap: 18px; max-width: 100%; overflow-x: auto; padding: 16px 28px 20px; scrollbar-width: none; }
+:root[data-app] .tp-row::-webkit-scrollbar { display: none; }
+:root[data-app] .tp-row > li > button { display: grid; place-items: end center; width: 58px; height: 58px; outline: none; transition: transform 0.4s cubic-bezier(0.3, 1.36, 0.5, 1); }
+:root[data-app] .tp-row .tp-sheet { border-radius: 2.5px; box-shadow: 0 5px 9px -4px color-mix(in srgb, var(--clay-shade) 80%, transparent); }
+:root[data-app] .tp-row > li > button:hover { transform: translateY(-4px); }
+:root[data-app] .tp-row > li[data-on="true"] > button { transform: translateY(-6px) scale(1.16); }
+:root[data-app] .tp-row > li[data-on="true"] .tp-sheet { box-shadow: 0 0 0 2px var(--on-room), 0 10px 14px -6px color-mix(in srgb, var(--clay-shade) 90%, transparent); }
+:root[data-app] .tp-row > li > button:focus-visible > .tp-sheet, :root[data-app] .tp-row > li > .tp-more:focus-visible { outline: 2px solid var(--on-room); outline-offset: 3px; }
+:root[data-app] .tp-row > li > .tp-more { place-items: center; width: 44px; height: 44px; border-radius: 99px; background: var(--tp-soft); }
+
+/* ---------- The pile and its clip ---------- */
+:root[data-app] .tp-scene { container-type: size; position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 30px; overflow: hidden; }
+:root[data-app] .tp-pile { --tp-u: min(52cqw, 58cqh); position: relative; margin-top: 34px; cursor: default; outline: none; }
+:root[data-app] button.tp-pile { cursor: pointer; }
+:root[data-app] .tp-leaf { position: absolute; left: 0; top: 0; transform-origin: 16% 0; transform: translate(74cqw, -7cqh) rotate(20deg); transition: transform 0.6s cubic-bezier(0.25, 1.12, 0.45, 1); }
+:root[data-app] .tp-leaf[data-in] { transform: translate(calc(var(--i) * 2px), calc(var(--i) * 3px)) rotate(var(--r)); }
+:root[data-app] .tp-scene[data-done] .tp-leaf { transition: transform 0.5s cubic-bezier(0.3, 1.36, 0.5, 1); transform: translate(calc(var(--i) * 2px), calc(var(--i) * 3px)) rotate(calc(var(--r) * 0.2)); }
+:root[data-app] .tp-scene[data-done] .tp-pile:is(:hover, :focus-visible) .tp-leaf { transform: rotate(calc(var(--i) * -3.4deg + 1.5deg)); }
+:root[data-app] .tp-pile:focus-visible .tp-leaf:first-child { outline: 2.5px solid var(--on-room); outline-offset: 4px; }
+:root[data-app] .tp-clip { position: absolute; z-index: 12; left: calc(16% - 38px); top: -58px; width: 76px; opacity: 0; transform: translateY(-130px) rotate(-24deg); filter: drop-shadow(0 9px 8px color-mix(in srgb, var(--clay-shade) 60%, transparent)); }
+:root[data-app] .tp-scene[data-done] .tp-clip { opacity: 1; transform: none; transition: transform 0.55s cubic-bezier(0.3, 1.5, 0.5, 1) 0.16s, opacity 0.12s 0.16s; }
+:root[data-app] .tp-caption { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; width: 100%; min-height: 96px; text-align: center; }
+
+/* A sentence from the tool, floating over the table. */
+:root[data-app] .tp-says { position: absolute; z-index: 14; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; width: max-content; max-width: calc(100% - 36px); padding: 9px 9px 9px 20px; border-radius: 24px; font-size: 14.5px; line-height: 1.4; background: rgb(var(--c-raised)); color: rgb(var(--c-ink)); box-shadow: 0 18px 34px -16px rgb(0 0 0 / 0.5); animation: tp-says 0.42s cubic-bezier(0.3, 1.36, 0.5, 1); }
+/* On the empty page the bottom holds what the tool takes: say it above. */
+:root[data-app] .tp-says[data-empty] { top: 10px; bottom: auto; }
+:root[data-app] .tp-says > button { display: grid; flex: none; place-items: center; width: 38px; height: 38px; border-radius: 99px; color: rgb(var(--c-muted)); }
+:root[data-app] .tp-says > button:hover { background: rgb(var(--c-hover)); color: rgb(var(--c-ink)); }
+@keyframes tp-says { from { opacity: 0; transform: translate(-50%, 18px); } }
+
+/* ---------- The controls ---------- */
+/* Five papers, drawn to the same scale. */
+:root[data-app] .tp-sizes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+:root[data-app] .tp-sizes > button { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 9px; height: 92px; padding-bottom: 6px; border-radius: 14px; font-size: 13.5px; font-weight: 500; white-space: nowrap; color: rgb(var(--c-muted)); transition: color 0.15s; }
+:root[data-app] .tp-sizes > button > span:first-child { display: block; border-radius: 3px; background: rgb(var(--c-active)); transform-origin: 50% 100%; transition: transform 0.42s cubic-bezier(0.3, 1.5, 0.5, 1), background-color 0.2s, box-shadow 0.2s; }
+:root[data-app="dark"] .tp-sizes > button > span:first-child { background: rgb(var(--c-line-strong)); }
+:root[data-app] .tp-sizes > button:hover { color: rgb(var(--c-ink)); }
+:root[data-app] .tp-sizes > button:hover > span:first-child { transform: translateY(-3px); }
+:root[data-app] .tp-sizes > button[aria-pressed="true"] { color: rgb(var(--c-ink)); }
+:root[data-app] .tp-sizes > button[aria-pressed="true"] > span:first-child { transform: translateY(-5px) rotate(-3deg) scale(1.1); background: var(--room); box-shadow: 0 12px 14px -8px color-mix(in srgb, var(--clay-shade) 70%, transparent); }
+
+/* ---------- Phones and fingers ---------- */
+@media (max-width: 1023px) {
+  :root[data-app] .tp-table { margin: 8px; border-radius: var(--r-room); min-height: max(430px, calc(100svh - var(--fb-bar) - var(--fb-dock, 92px) - 24px)); }
+  :root[data-app] .tp-head { padding: 72px 20px 0; }
+  :root[data-app] .tp-large { margin: 72px 18px 14px; }
+  :root[data-app] .tp-says { top: 66px; bottom: auto; }
+}
+@media (max-width: 640px) {
+  :root[data-app] .tp-pages { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 16px; padding: 16px 16px 24px; }
+}
+@media (hover: none) {
+  :root[data-app] .tp-foot { height: auto; }
+  :root[data-app] .tp-name { height: 28px; }
+  :root[data-app] .tp-keys { gap: 0; margin-top: 4px; }
+  :root[data-app] .tp-keys > button { flex: 1; width: auto; height: 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-app] :is(.tp-sheet, .tp-leaf, .tp-clip, .tp-add, .tp-add > svg, .tp-keys, .tp-sizes span, .tp-row button) { transition: none !important; }
+  :root[data-app] .tp-says { animation: none; }
+}
+:root[data-app] .tp-scroll::-webkit-scrollbar-thumb, :root[data-app] .tp-scroll:hover::-webkit-scrollbar-thumb { background-color: color-mix(in srgb, var(--on-room) 28%, transparent); }
+
+/* The words under the object while a file is held over the table. */
+:root[data-app] .tp-table .drop-title { margin-inline: auto; }

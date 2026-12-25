@@ -1,8 +1,10 @@
 "use client";
 
 import Slider from "@/components/arc/slider/slider";
+import "@/components/tool/viewer/viewer.css";
+import "@/components/tool/compress/tools.css";
 
-/** Arc slider without its built-in header, for cards that already show the label and value. */
+/** The clay knob on a rail, a size smaller than in `KnobRail`, for settings whose label and value stand above it. */
 export function RailSlider({
   label,
   value,
@@ -11,7 +13,7 @@ export function RailSlider({
   step = 1,
   disabled = false,
   onValueChange,
-  className = "mt-2",
+  className = "mt-1",
 }: {
   label: string;
   value: number;
@@ -32,7 +34,7 @@ export function RailSlider({
       step={step}
       disabled={disabled}
       onValueChange={onValueChange}
-      className={className}
+      className={`ti-rail is-small ${className}`}
     />
   );
 }

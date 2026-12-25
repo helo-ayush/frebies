@@ -154,7 +154,8 @@ export class SampleStats {
 
 /** Waveform heights from measured bins: the same curve the paid tools draw. */
 export function displayPeaks(bins: readonly number[]): number[] {
-  let loudest = 0.0001;
+  // Hiss in a silent file is not stretched into tall bars.
+  let loudest = SILENCE_LEVEL;
   for (const value of bins) if (Number.isFinite(value) && value > loudest) loudest = value;
   return bins.map((value) =>
     Number.isFinite(value) ? Math.max(0.06, Math.min(1, Math.pow(value / loudest, 0.72))) : 0.06,

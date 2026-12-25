@@ -48,7 +48,7 @@ export function backToText(store: EditorStore) {
 }
 
 export const Hint = ({ children }: { children: ReactNode }) => (
-  <span className="shrink-0 whitespace-nowrap px-2 text-[13px] text-muted">{children}</span>
+  <span className="shrink-0 whitespace-nowrap px-3 text-[13.5px] text-muted">{children}</span>
 );
 
 /** A word or an icon that opens a panel. */
@@ -89,9 +89,7 @@ export function Drop({
           disabled={disabled}
           onMouseDown={(event) => event.preventDefault()}
           onClick={toggle}
-          className={`flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-[13px] font-medium transition-colors [@media(pointer:coarse)]:h-10 disabled:pointer-events-none disabled:opacity-30 ${
-            active ? "fb-ed-on" : open ? "bg-hover" : "hover:bg-hover"
-          }`}
+          className={`ped-text !gap-1.5 !px-2.5 ${active ? "ped-picked" : open ? "bg-hover" : ""}`}
         >
           {icon ? <span className={active ? "" : "text-muted"}>{icon}</span> : null}
           {text ? <span>{text}</span> : null}
@@ -162,7 +160,7 @@ function Opacity({ store, objects }: { store: EditorStore; objects: EditObject[]
           aria-expanded={open}
           onMouseDown={(event) => event.preventDefault()}
           onClick={toggle}
-          className="fb-num flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2 text-[13px] hover:bg-hover [@media(pointer:coarse)]:h-10"
+          className={`ped-text fb-num !gap-1.5 !px-2.5 ${open ? "bg-hover" : ""}`}
         >
           <Layers2 size={16} strokeWidth={1.9} className="text-muted" aria-hidden />
           {Math.round(value * 100)}%
@@ -212,11 +210,11 @@ function Arrange({ store, objects }: { store: EditorStore; objects: EditObject[]
     { edge: "bottom", label: one ? "To the bottom" : "Line up bottoms", icon: <AlignEndHorizontal {...ICON} /> },
   ];
   return (
-    <Drop label="Position" text="Position" width={246} align="right">
+    <Drop label="Position" text="Position" width={268} align="right">
       {(close) => (
         <>
           <PopHead>{one ? "On the page" : "Line up"}</PopHead>
-          <div className="grid grid-cols-6 border-b border-line px-1.5 pb-2 [&>button]:min-w-0">
+          <div className="grid grid-cols-6 px-3 pb-2 [&>button]:min-w-0">
             {edges.map(({ edge, label, icon }) => (
               <BarButton key={edge} label={label} onClick={() => lineUp(store, edge)}>
                 {icon}
@@ -307,7 +305,7 @@ export function Ends({
         </>
       )}
       {/* Always in reach, however long the bar gets. */}
-      <span className="sticky right-0 z-[1] ml-auto flex shrink-0 items-center self-stretch bg-panel pr-2.5 before:pointer-events-none before:absolute before:inset-y-0 before:right-full before:w-8 before:bg-gradient-to-l before:from-panel before:to-transparent">
+      <span className="ped-ends">
         <Rule />
         <BarButton label="Duplicate" hint="Ctrl D" onClick={() => store.duplicate(ids)}>
           <CopyPlus {...ICON} />

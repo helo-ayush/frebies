@@ -1,0 +1,142 @@
+/*
+ * Text to Speech: a green room to write in, with the book that reads it out loud, and voices as people.
+ * The room, its keys and the player come from components/tool/audio/sound.css. Prefix: say-.
+ */
+
+/* ---------- The room ---------- */
+:root[data-app] .say-room { --say-side: clamp(20px, 3.4vw, 48px); }
+:root[data-app] .say-room > .clay { z-index: -1; }
+/* Its still picture stands in the middle, so it stays away while the book is small. */
+:root[data-app] .say-tiny > img { visibility: hidden; }
+:root[data-app] .say-head { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; min-height: 60px; padding: 14px 14px 0 var(--say-side); }
+:root[data-app] .say-head > :last-child { grid-column: 2; grid-row: 1; }
+/* The two views stand on the right, as on every stage. */
+:root[data-app] .say-head > .snd-switch { grid-column: 3; grid-row: 1; }
+:root[data-app] .say-who { display: flex; align-items: center; gap: 13px; min-width: 0; animation: say-in 0.4s cubic-bezier(0.22, 1, 0.36, 1); }
+:root[data-app] .say-ai { height: 28px; padding: 0 12px; font-size: 13px; background: var(--snd-fill); color: var(--snd-text); }
+@keyframes say-in { from { opacity: 0; transform: translateY(10px); } }
+
+/* ---------- The page ---------- */
+:root[data-app] .say-page { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; animation: say-in 0.35s cubic-bezier(0.22, 1, 0.36, 1); }
+:root[data-app] .say-sheet { position: relative; flex: 1; min-height: 0; }
+/* The words are set large while there are few of them, and settle down as the script grows. */
+:root[data-app] .say-text { position: absolute; inset: 0; display: block; width: 100%; height: 100%; margin: 0; padding: 14px var(--say-side) 40px; overflow: hidden scroll; resize: none; border: 0; background: transparent; color: var(--on-room); caret-color: #ff8a63; font-family: var(--font-host), system-ui, sans-serif; font-weight: 350; font-size: 21px; line-height: 1.62; letter-spacing: -0.008em; white-space: pre-wrap; overflow-wrap: break-word; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--on-room) 26%, transparent) transparent; mask-image: linear-gradient(transparent, #000 22px calc(100% - 44px), transparent); -webkit-mask-image: linear-gradient(transparent, #000 22px calc(100% - 44px), transparent); }
+:root[data-app] .say-text:focus-visible { outline: none; }
+:root[data-app] .say-text::placeholder { color: color-mix(in srgb, var(--on-room) 72%, var(--room)); opacity: 1; }
+:root[data-app] .say-text::selection { background: #f2552c; color: #fff6e6; }
+:root[data-app] [data-type="xl"] .say-text { font-size: clamp(30px, 3.5vw, 50px); line-height: 1.16; letter-spacing: -0.034em; }
+:root[data-app] [data-type="l"] .say-text { font-size: clamp(26px, 2.5vw, 35px); line-height: 1.32; letter-spacing: -0.026em; }
+:root[data-app] [data-type="m"] .say-text { font-size: clamp(21px, 1.8vw, 26px); line-height: 1.48; letter-spacing: -0.016em; }
+/* Lies under the words and marks the cues in them. */
+:root[data-app] .say-marks { z-index: -1; color: transparent; pointer-events: none; user-select: none; scrollbar-color: transparent transparent; }
+:root[data-app] .say-marks mark { color: transparent; border-radius: 0.34em; background: var(--snd-fill-2); box-shadow: 0 0 0 0.1em var(--snd-fill-2); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+:root[data-app] .say-start { position: absolute; left: var(--say-side); top: calc(14px + clamp(30px, 3.5vw, 50px) * 1.16 + 22px); display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; max-width: calc(100% - 2 * var(--say-side)); font-size: 15px; color: var(--on-room-2); }
+
+/* The cues, then the two numbers that matter. The book sits beside them. */
+:root[data-app] .say-foot { position: relative; flex: none; display: flex; flex-direction: column; gap: 14px; padding: 0 calc(var(--say-side) + var(--say-book, 0px)) 24px var(--say-side); }
+:root[data-app] .say-cues { display: flex; flex-wrap: wrap; gap: 5px 4px; margin-inline: -4px; }
+:root[data-app] .say-cue { height: 38px; padding: 0 11.5px; border-radius: 999px; background: var(--snd-fill); color: var(--on-room); font-size: 14px; font-weight: 450; white-space: nowrap; transition: background-color 0.16s, color 0.16s, transform 0.35s cubic-bezier(0.3, 1.5, 0.5, 1); }
+:root[data-app] .say-cue:hover { background: var(--on-room); color: var(--room); }
+:root[data-app] .say-cue:active { transform: scale(0.9); transition-duration: 0.1s; }
+:root[data-app] .say-figures { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 34px; min-height: 58px; animation: say-in 0.4s cubic-bezier(0.22, 1, 0.36, 1); }
+:root[data-app] .say-figure { display: inline-flex; align-items: flex-end; gap: 9px; }
+:root[data-app] .say-figure .app-big { font-size: clamp(42px, 4.4vw, 62px); }
+:root[data-app] .say-figure > span:last-child { padding-bottom: 5px; font-size: 15px; line-height: 1.2; color: var(--on-room-2); }
+:root[data-app] .say-count { padding-bottom: 5px; font-size: 14px; line-height: 1.2; color: var(--on-room-2); }
+:root[data-app] .say-count.is-over { color: #ffb59b; font-weight: 500; }
+:root[data-app] .say-hot { display: none; }
+@media (hover: hover) and (min-width: 1280px) { :root[data-app] .say-page:focus-within .say-hot { display: inline; } }
+
+/* ---------- The voiceover ---------- */
+:root[data-app] .say-take { position: relative; display: flex; flex: 1; flex-direction: column; justify-content: flex-end; min-height: 0; animation: say-in 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
+:root[data-app] .say-take > .snd-big { flex: 0 0 max(366px, 54%); padding-top: 26px; }
+:root[data-app] .say-words { display: flex; flex-direction: column; align-items: center; padding: 0 24px 40px; text-align: center; }
+:root[data-app] .say-words .app-big { font-size: clamp(56px, 7vw, 96px); }
+:root[data-app] .say-title { font-family: var(--font-host), system-ui, sans-serif; font-weight: 350; font-size: clamp(24px, 2.5vw, 34px); line-height: 1.12; letter-spacing: -0.03em; text-wrap: balance; }
+:root[data-app] .say-line { max-width: 44ch; margin-top: 8px; font-size: 15.5px; line-height: 1.45; color: var(--on-room-2); text-wrap: balance; }
+:root[data-app] .say-ways { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 20px; }
+/* A key that starts a paid run again, on the green wall. */
+:root[data-app] .say-again { height: 46px !important; padding: 0 20px !important; border: 0 !important; background: var(--on-room) !important; color: var(--room) !important; font-size: 15px !important; transition: transform 0.35s cubic-bezier(0.3, 1.5, 0.5, 1); }
+:root[data-app] .say-again:active { transform: scale(0.95); }
+
+/* Phones: whose voice it is, one touch from the list further down. */
+:root[data-app] .say-voice-key { display: none; align-items: center; gap: 12px; margin: 0 12px 12px; padding: 8px 18px 8px 8px; min-height: 60px; border-radius: 999px; background: var(--snd-fill); color: var(--on-room); text-align: left; }
+:root[data-app] .say-voice-key:active { background: var(--snd-fill-2); }
+
+/* ---------- Voices: people in a list ---------- */
+:root[data-app] .say-find { height: 46px; padding-left: 16px; box-shadow: none; background: rgb(var(--c-hover)); }
+:root[data-app] .say-find input { font-size: 15px; }
+:root[data-app] .say-find:focus-within { box-shadow: 0 0 0 1.5px rgb(var(--c-ink)); }
+:root[data-app] .say-people { position: relative; isolation: isolate; margin-inline: -8px; }
+:root[data-app] .say-list { max-height: clamp(248px, calc(100dvh - 548px), 620px); overflow-y: auto; padding: 4px 0 26px; mask-image: linear-gradient(transparent, #000 8px calc(100% - 34px), transparent); -webkit-mask-image: linear-gradient(transparent, #000 8px calc(100% - 34px), transparent); scrollbar-width: none; }
+/* The soft seat under the picked voice slides to the next one. */
+:root[data-app] .say-seat { position: absolute; z-index: -1; left: 0; right: 0; top: 0; height: 64px; border-radius: 20px; background: rgb(var(--c-active)); transition: transform 0.45s cubic-bezier(0.3, 1.2, 0.5, 1), opacity 0.2s; }
+:root[data-app] .say-person { position: relative; display: flex; align-items: center; height: 64px; padding-left: 8px; border-radius: 20px; }
+:root[data-app] .say-person.is-alone { background: rgb(var(--c-active)); }
+:root[data-app] .say-pick { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; height: 100%; padding: 0 14px 0 13px; border-radius: 0 20px 20px 0; text-align: left; }
+:root[data-app] .say-pick:focus-visible { outline-offset: -3px; }
+:root[data-app] .say-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 500; line-height: 1.3; letter-spacing: -0.014em; transition: transform 0.3s cubic-bezier(0.3, 1.36, 0.5, 1); }
+:root[data-app] .say-how { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 1.35; color: rgb(var(--c-muted)); }
+@media (hover: hover) { :root[data-app] .say-pick:hover .say-name { transform: translateX(3px); } }
+/* A face is a key: press it and it speaks. */
+:root[data-app] .say-face { position: relative; display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: 999px; transition: transform 0.4s cubic-bezier(0.3, 1.6, 0.5, 1); }
+:root[data-app] .say-face:hover { transform: scale(1.08) rotate(-4deg); }
+:root[data-app] .say-face:active { transform: scale(0.9); transition-duration: 0.1s; }
+:root[data-app] .say-face[data-playing] { animation: say-talk 0.52s ease-in-out infinite alternate; }
+@keyframes say-talk { from { transform: rotate(-3deg) scale(1.02); } to { transform: rotate(3deg) scale(1.07); } }
+:root[data-app] .say-tick { display: grid; place-items: center; flex: none; width: 24px; height: 24px; margin-left: auto; border-radius: 99px; background: rgb(var(--c-ink)); color: rgb(var(--c-on-ink)); animation: snd-pop 0.4s cubic-bezier(0.3, 1.6, 0.5, 1); }
+:root[data-app] .say-new { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: 99px; background: rgb(var(--c-hover)); transition: background-color 0.16s, transform 0.4s cubic-bezier(0.3, 1.6, 0.5, 1); }
+:root[data-app] .say-add { width: 100%; padding-right: 14px; gap: 13px; text-align: left; }
+:root[data-app] .say-add:hover .say-new { background: rgb(var(--c-active)); transform: rotate(90deg); }
+
+/* The filters. */
+:root[data-app] .say-kinds { display: flex; justify-content: space-between; margin-inline: -4px; overflow-x: auto; scrollbar-width: none; }
+:root[data-app] .say-kinds > button { flex: none; height: 36px; padding: 0 10px; border-radius: 99px; font-size: 13.5px; font-weight: 500; color: rgb(var(--c-muted)); transition: background-color 0.16s, color 0.16s; }
+:root[data-app] .say-kinds > button:hover { color: rgb(var(--c-ink)); }
+:root[data-app] .say-kinds > button[aria-pressed="true"] { background: rgb(var(--c-active)); color: rgb(var(--c-ink)); }
+
+/* ---------- Copying a voice: a small green room of its own ---------- */
+:root[data-app] .say-clone { position: relative; isolation: isolate; padding: 18px 16px 16px; border-radius: 22px; background: var(--room); color: var(--on-room); animation: say-in 0.4s cubic-bezier(0.22, 1, 0.36, 1); }
+:root[data-app] .say-clone[data-over]::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--room-2); }
+:root[data-app] .say-clone :focus-visible { outline-color: var(--on-room); }
+:root[data-app] .say-mic { position: relative; display: grid; place-items: center; width: 92px; height: 92px; margin: 14px auto 10px; border-radius: 99px; background: radial-gradient(circle at 34% 28%, #ff9a76, #f4602f 42%, #e2461e 72%, #bd3510); color: #fff6e6; box-shadow: 3px 12px 20px -4px var(--clay-shade); transition: transform 0.4s cubic-bezier(0.3, 1.6, 0.5, 1); }
+:root[data-app] .say-mic:hover:not(:disabled) { transform: scale(1.06); }
+:root[data-app] .say-mic:active:not(:disabled) { transform: scale(0.92); transition-duration: 0.1s; }
+:root[data-app] .say-mic:disabled { opacity: 0.6; }
+:root[data-app] .say-mic > svg:first-child { position: absolute; inset: -9px; width: calc(100% + 18px); height: calc(100% + 18px); transform: rotate(-90deg); }
+:root[data-app] .say-field { width: 100%; height: 46px; padding: 0 16px; border: 0 !important; border-radius: 15px; background: var(--snd-fill) !important; color: var(--on-room); font-size: 15px; }
+:root[data-app] .say-field::placeholder { color: var(--on-room-2); }
+
+/* ---------- Everything made so far ---------- */
+:root[data-app] .say-shelf { padding: 34px 12px 40px; }
+:root[data-app] .say-row { padding: 14px 14px 12px; border-radius: 22px; background: rgb(var(--c-hover)); transition: background-color 0.2s; }
+:root[data-app="dark"] .say-row { background: rgb(var(--c-tint)); }
+:root[data-app] .say-row .snd-player { --snd-bar: var(--room); --snd-low: color-mix(in srgb, var(--room) 24%, rgb(var(--c-hover))); --snd-head: #f2552c; }
+:root[data-app="dark"] .say-row .snd-player { --snd-bar: #6fbf9f; --snd-low: rgb(var(--c-line-strong)); }
+
+@media (max-width: 1023px) {
+  :root[data-app] .say-shelf { padding: 26px 12px 32px; }
+  :root[data-app] .say-list { max-height: 460px; }
+  :root[data-app] .say-voice-key { display: flex; }
+  :root[data-app] .say-kinds { justify-content: flex-start; gap: 6px; }
+  :root[data-app] .say-kinds > button { height: 40px; padding: 0 14px; }
+}
+@media (max-width: 640px) {
+  :root[data-app] .say-head { grid-template-columns: minmax(0, 1fr) auto; min-height: 60px; padding: 12px 12px 0 18px; }
+  :root[data-app] .say-head > .snd-switch { grid-column: 1; grid-row: 1; justify-self: start; }
+  :root[data-app] .say-head > .say-who { grid-column: 1 / -1; grid-row: 2; }
+  :root[data-app] .say-foot { gap: 12px; padding: 0 20px 16px; }
+  :root[data-app] .say-cues { flex-wrap: nowrap; margin-inline: -20px; padding-inline: 20px; overflow-x: auto; scrollbar-width: none; }
+  :root[data-app] .say-cue { flex: none; height: 42px; padding: 0 15px; font-size: 14.5px; }
+  :root[data-app] .say-figures { gap: 4px 20px; padding-right: 104px; min-height: 46px; }
+  :root[data-app] .say-figure .app-big { font-size: 40px; }
+  :root[data-app] .say-sheet { min-height: 230px; }
+  :root[data-app] .say-take { min-height: 470px; }
+  :root[data-app] .say-start { top: calc(14px + 30px * 2.32 + 16px); }
+  :root[data-app] .say-room:has(.say-take) > .say-voice-key { display: none; }
+  :root[data-app] .say-take > .snd-big { flex-basis: 372px; padding: 20px 20px 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-app] :is(.say-page, .say-take, .say-who, .say-figures, .say-tick, .say-clone, .say-face[data-playing]) { animation: none; }
+  :root[data-app] :is(.say-seat, .say-face, .say-name, .say-cue, .say-new, .say-mic) { transition: none; }
+}

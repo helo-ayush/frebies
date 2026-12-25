@@ -22,7 +22,7 @@ export function RailSwitch({
   const id = useId();
   return (
     <div className="flex items-start justify-between gap-4">
-      <label htmlFor={id} className={`min-w-0 flex-1 ${disabled ? "opacity-50" : "cursor-pointer"}`}>
+      <label htmlFor={id} className={`min-w-0 flex-1 [@media(pointer:coarse)]:-my-2.5 [@media(pointer:coarse)]:py-2.5 ${disabled ? "opacity-50" : "cursor-pointer"}`}>
         <span className="flex items-center gap-2 text-[14px] font-medium">
           {icon}
           {label}
@@ -35,7 +35,8 @@ export function RailSwitch({
         disabled={disabled}
         onCheckedChange={onChange}
         aria-label={label}
-        className="shrink-0 !min-h-0"
+        // The key is 28px high; a finger may land a little above or below it.
+        className="relative shrink-0 !min-h-0 before:absolute before:-inset-x-1 before:-inset-y-1.5 before:content-['']"
       />
     </div>
   );

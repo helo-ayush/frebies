@@ -3,21 +3,18 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, Pipette } from "lucide-react";
+import "./edit.css";
 
 /** Small controls of the editor's bars. None of them take the caret out of the text being edited. */
 
 /** Shapes the bars, panels and dialogs share. */
-export const QUIET =
-  "inline-flex h-9 items-center justify-center gap-2 whitespace-nowrap rounded-md border border-line-strong bg-raised px-3.5 text-[13.5px] font-medium transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-40 [@media(pointer:coarse)]:h-10";
+export const QUIET = "ped-soft";
 /** Choices on one soft track, the picked one raised. */
-export const TRACK = "flex rounded-lg bg-active p-0.5";
+export const TRACK = "flex rounded-full bg-active p-[3px]";
 export const segment = (on: boolean) =>
-  `inline-flex h-8 items-center justify-center whitespace-nowrap rounded-md px-3 text-[13px] font-medium transition-colors [@media(pointer:coarse)]:h-9 ${
-    on ? "bg-key text-ink" : "text-muted hover:text-ink"
+  `inline-flex h-8 items-center justify-center whitespace-nowrap rounded-full px-3.5 text-[13.5px] font-medium transition-colors [@media(pointer:coarse)]:h-10 ${
+    on ? "bg-key text-ink shadow-[var(--key-shadow)]" : "text-muted hover:text-ink"
   }`;
-/** Fingers get bigger keys. */
-const FINGER = "[@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10";
-
 const keepCaret = (event: { preventDefault: () => void; pointerType?: string }) => event.preventDefault();
 
 export function BarButton({
@@ -53,9 +50,7 @@ export function BarButton({
       data-sound={sound}
       onMouseDown={keepCaret}
       onClick={onClick}
-      className={`grid h-9 min-w-9 shrink-0 place-items-center rounded-md px-1.5 transition-colors focus-visible:-outline-offset-2 disabled:pointer-events-none disabled:opacity-30 ${FINGER} ${
-        active ? "fb-ed-on text-ink" : "text-muted hover:bg-hover hover:text-ink"
-      } ${className}`}
+      className={`ped-round ${className}`}
     >
       {children}
     </button>
@@ -91,9 +86,7 @@ export function BarText({
       data-sound={sound}
       onMouseDown={keepCaret}
       onClick={onClick}
-      className={`inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-md px-2.5 text-[13px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-30 ${FINGER} ${
-        active ? "fb-ed-on" : danger ? "hover:bg-danger-soft hover:text-danger" : "hover:bg-hover"
-      }`}
+      className={`ped-text ${danger ? "hover:!bg-danger-soft hover:text-danger" : ""}`}
     >
       {icon ? <span className={`grid shrink-0 place-items-center ${active ? "" : "text-muted"}`}>{icon}</span> : null}
       {label}
@@ -110,19 +103,19 @@ export const Caret = ({ open, size = 12 }: { open?: boolean; size?: number }) =>
   />
 );
 
-export const Rule = () => <span aria-hidden className="mx-1.5 h-4 w-px shrink-0 bg-line-strong/70" />;
+export const Rule = () => <span aria-hidden className="mx-1.5 h-[18px] w-px shrink-0 bg-line-strong/60" />;
 
 /** The title of a panel, the same in every one of them. */
 export const PopHead = ({ children, aside }: { children: ReactNode; aside?: ReactNode }) => (
-  <div className="flex items-center justify-between gap-3 px-4 pb-2 pt-3.5">
-    <p className="text-[13.5px] font-semibold leading-5">{children}</p>
-    {aside ? <span className="fb-num text-[12.5px] leading-5 text-muted">{aside}</span> : null}
+  <div className="flex items-baseline justify-between gap-3 px-5 pb-3 pt-[18px]">
+    <p className="app-h3 !leading-6">{children}</p>
+    {aside ? <span className="fb-num text-[13px] leading-5 text-muted">{aside}</span> : null}
   </div>
 );
 
 /** Names a few rows inside a panel. */
 export const Head = ({ children }: { children: ReactNode }) => (
-  <p className="mt-1.5 border-t border-line px-4 pb-1 pt-3 text-[12px] font-medium text-faint first:mt-0 first:border-t-0">
+  <p className="px-5 pb-1.5 pt-4 text-[13px] text-faint">
     {children}
   </p>
 );
@@ -144,7 +137,7 @@ export function Pop({
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState<{ left: number; top: number; max: number; up: boolean } | null>(null);
+  const [place, setPlace] = useState<{ left: number; top: number; max: number; up: boolean; from: number } | null>(null);
   const close = useCallback(() => setOpen(false), []);
   // Inside a dialog the panel has to be part of it: everything else is out of reach then.
   const host = open && typeof document !== "undefined" ? (anchor.current?.closest("dialog") ?? document.body) : null;
@@ -155,16 +148,19 @@ export function Pop({
       const rect = anchor.current?.getBoundingClientRect();
       if (!rect) return;
       const room = window.innerWidth - width - 8;
-      const below = window.innerHeight - rect.bottom - 12;
-      const above = rect.top - 12;
+      const below = window.innerHeight - rect.bottom - 16;
+      const above = rect.top - 16;
       const height = panel.current?.scrollHeight ?? 200;
       const up = below < Math.min(height, 220) && above > below;
       const max = Math.max(140, up ? above : below);
+      const left = Math.max(8, Math.min(room, align === "right" ? rect.right - width : rect.left));
       setPlace({
-        left: Math.max(8, Math.min(room, align === "right" ? rect.right - width : rect.left)),
-        top: up ? Math.max(8, rect.top - 6 - Math.min(height + 2, max)) : rect.bottom + 6,
+        left,
+        top: up ? Math.max(8, rect.top - 8 - Math.min(height + 2, max)) : rect.bottom + 8,
         max,
         up,
+        // It grows out of the middle of its key.
+        from: rect.left + rect.width / 2 - left,
       });
     };
     put();
@@ -211,8 +207,15 @@ export function Pop({
               aria-label={label}
               data-editor-panel
               data-up={place?.up || undefined}
-              className={`fixed z-[120] overflow-y-auto overscroll-contain rounded-xl bg-raised text-ink shadow-pop ${place ? "fb-ed-pop" : ""}`}
-              style={{ left: place?.left ?? -9999, top: place?.top ?? 0, width, maxHeight: place?.max }}
+              data-placed={place ? "" : undefined}
+              className="ped-pop"
+              style={{
+                left: place?.left ?? -9999,
+                top: place?.top ?? 0,
+                width,
+                maxHeight: place?.max,
+                ["--ped-from" as string]: `${place?.from ?? 0}px`,
+              }}
             >
               {children(close)}
             </div>,
@@ -248,23 +251,16 @@ export function MenuRow({
       data-sound={sound}
       onMouseDown={keepCaret}
       onClick={onClick}
-      className={`mx-1.5 flex min-h-[36px] w-[calc(100%-0.75rem)] items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[13.5px] transition-colors first:mt-1.5 last:mb-1.5 [@media(pointer:coarse)]:min-h-[42px] ${
-        active ? "fb-ed-row-on font-medium" : "hover:bg-hover"
-      }`}
+      className={`ped-row ${active ? "is-on" : ""}`}
     >
       {icon ? (
         <span className={`grid min-w-5 shrink-0 place-items-center ${active ? "" : "text-muted"}`}>{icon}</span>
       ) : null}
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {hint ? <span className="fb-num shrink-0 text-[12px] text-faint">{hint}</span> : null}
+      {hint ? <span className="fb-num shrink-0 text-[12.5px] text-faint">{hint}</span> : null}
       {on === undefined ? null : (
-        <span
-          aria-hidden
-          className={`flex h-[18px] w-[30px] shrink-0 rounded-full p-[2px] transition-colors duration-150 ${on ? "bg-ink" : "bg-line-strong"}`}
-        >
-          <span
-            className={`h-[14px] w-[14px] rounded-full transition-transform duration-150 motion-reduce:transition-none ${on ? "translate-x-3 bg-on-ink" : "bg-white"}`}
-          />
+        <span aria-hidden data-on={on || undefined} className="ped-switch">
+          <span />
         </span>
       )}
     </button>
@@ -326,11 +322,11 @@ export function ColorPick({
           disabled={disabled}
           onMouseDown={keepCaret}
           onClick={toggle}
-          className={`flex h-9 shrink-0 items-center gap-1.5 rounded-md px-1.5 transition-colors [@media(pointer:coarse)]:h-10 disabled:pointer-events-none disabled:opacity-30 ${open ? "bg-hover" : "hover:bg-hover"}`}
+          className={`ped-text !gap-1.5 !px-2.5 ${open ? "bg-hover" : ""}`}
         >
           {icon ? <span className="grid place-items-center">{icon}</span> : null}
           <span
-            className={`block h-[18px] w-[22px] rounded-[5px] border border-ink/20 ${value ? "" : "bg-white bg-[linear-gradient(to_top_right,transparent_calc(50%-1px),#d8431b_calc(50%-1px),#d8431b_calc(50%+1px),transparent_calc(50%+1px))]"}`}
+            className={`block h-5 w-5 rounded-full border border-ink/20 ${value ? "" : "bg-white bg-[linear-gradient(to_top_right,transparent_calc(50%-1px),#d8431b_calc(50%-1px),#d8431b_calc(50%+1px),transparent_calc(50%+1px))]"}`}
             style={value ? { background: value } : undefined}
           />
           <Caret open={open} />
@@ -340,8 +336,8 @@ export function ColorPick({
       {(close) => (
         <>
         <PopHead>{label}</PopHead>
-        <div className="px-4 pb-4">
-          <div className="grid grid-cols-8 gap-2">
+        <div className="px-5 pb-5">
+          <div className="grid grid-cols-8 gap-[9px]">
             {SWATCHES.map((color) => (
               <button
                 key={color}
@@ -353,13 +349,13 @@ export function ColorPick({
                   onChange(color);
                   close();
                 }}
-                className={`aspect-square rounded-[6px] border border-ink/15 transition-transform duration-150 hover:scale-110 motion-reduce:transition-none ${value?.toLowerCase() === color ? "ring-2 ring-ink ring-offset-2 ring-offset-raised" : ""}`}
+                className={`aspect-square rounded-full border border-ink/15 transition-transform duration-300 [transition-timing-function:var(--ped-spring)] hover:scale-125 active:scale-95 motion-reduce:transition-none ${value?.toLowerCase() === color ? "ring-2 ring-ink ring-offset-2 ring-offset-raised" : ""}`}
                 style={{ background: color }}
               />
             ))}
           </div>
           <div className="mt-4 flex items-center gap-2">
-            <label className="flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md border border-line-strong bg-raised px-2 text-[13px] hover:bg-hover">
+            <label className="ped-tile flex h-10 min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 text-[13.5px]">
               <input
                 type="color"
                 value={value ?? "#000000"}
@@ -382,7 +378,7 @@ export function ColorPick({
                     .then((result) => onChange(result.sRGBHex))
                     .catch(() => undefined);
                 }}
-                className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-line-strong bg-raised hover:bg-hover"
+                className="ped-tile grid h-10 w-10 shrink-0 place-items-center"
               >
                 <Pipette size={15} aria-hidden />
               </button>
@@ -396,7 +392,7 @@ export function ColorPick({
                 onNone();
                 close();
               }}
-              className="-mb-2 mt-2 flex h-9 w-full items-center justify-between rounded-md px-2.5 text-[13.5px] transition-colors hover:bg-hover"
+              className="-mx-3 -mb-2 mt-2 flex h-10 w-[calc(100%+24px)] items-center justify-between rounded-[14px] px-3 text-[14px] transition-colors hover:bg-hover"
             >
               None
               {value === null ? <Check size={15} strokeWidth={2} aria-hidden /> : null}
@@ -448,7 +444,7 @@ export function NumberBox({
     setTyped(null);
   };
   return (
-    <span className="flex h-9 shrink-0 items-center overflow-hidden rounded-md border border-line-strong bg-raised transition-colors focus-within:border-ink hover:border-faint/70 focus-within:hover:border-ink [@media(pointer:coarse)]:h-10">
+    <span className="ped-num">
       <input
         aria-label={label}
         title={label}
@@ -472,10 +468,10 @@ export function NumberBox({
             onDone?.();
           }
         }}
-        className="fb-num h-full bg-transparent px-2 text-[13.5px] text-ink outline-none focus-visible:outline-none disabled:opacity-40"
+        className="fb-num h-full bg-transparent px-2.5 text-[14px] text-ink outline-none focus-visible:outline-none disabled:opacity-40"
         style={{ width }}
       />
-      {suffix ? <span className="pr-2 text-[12px] text-faint">{suffix}</span> : null}
+      {suffix ? <span className="pr-3 text-[13px] text-faint">{suffix}</span> : null}
       {presets ? (
         <Pop
           label={label}
@@ -489,7 +485,7 @@ export function NumberBox({
               disabled={disabled}
               onMouseDown={keepCaret}
               onClick={toggle}
-              className="grid h-full w-6 place-items-center hover:bg-hover disabled:opacity-40"
+              className="grid h-full w-7 place-items-center pr-1 disabled:opacity-40"
             >
               <Caret open={open} />
             </button>
@@ -506,7 +502,7 @@ export function NumberBox({
                   set(preset);
                   close();
                 }}
-                className={`fb-num mx-1 block h-8 w-[calc(100%-0.5rem)] rounded-md px-2.5 text-left text-[13.5px] first:mt-1 last:mb-1 ${value === preset ? "fb-ed-row-on font-medium" : "hover:bg-hover"}`}
+                className={`ped-row fb-num !min-h-[34px] ${value === preset ? "is-on" : ""}`}
               >
                 {preset}
               </button>
@@ -536,8 +532,8 @@ export function Slider({
   format: (value: number) => string;
 }) {
   return (
-    <label className="block px-4 py-2.5 text-[13px] last:pb-4">
-      <span className="flex justify-between">
+    <label className="block px-5 py-3 text-[14px] last:pb-5 [&:first-child]:pt-[18px]">
+      <span className="flex justify-between gap-3">
         {label}
         <span className="fb-num text-muted">{format(value)}</span>
       </span>
@@ -548,7 +544,7 @@ export function Slider({
         step={step}
         value={value}
         onChange={(event) => onChange(Number(event.target.value))}
-        className="range mt-2.5 w-full"
+        className="range mt-3 w-full"
         style={{ ["--fill" as string]: `${((value - min) / (max - min)) * 100}%` }}
       />
     </label>

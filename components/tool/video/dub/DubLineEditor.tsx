@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Loader2, Mic, RotateCcw, X } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Loader2, Mic, RotateCcw } from "lucide-react";
 import {
   CreditShortNotice,
   RunCost,
@@ -14,13 +14,13 @@ import {
 import { CREDITS_LIVE } from "@/lib/site/business";
 import { VoiceFace } from "@/components/tool/audio/SoundStage";
 import { formatTime } from "@/components/tool/audio/format";
-import { Note, ToolIcon } from "@/components/tool/kit";
-import { buttonClasses } from "@/components/ui/Button";
+import { Note } from "@/components/tool/kit";
 import { DUB_REVOICE_FREE_CHARS, dubRevoiceCost } from "@/lib/billing/prices";
 import { getDubLanguageLabel, type DubJobSnapshot } from "@/lib/video/dub-types";
 import { apiFetch, newIdempotencyKey } from "@/lib/worker/client";
 import { creditShortfall, errorText, isAuthRequired, readWorkerJson, type CreditShortfall } from "@/lib/worker/errors";
 import { dubRevoiceRequest } from "@/lib/worker/paid-requests";
+import { DubSheet } from "./DubSheet";
 
 const MAX_EDITS = 60;
 
@@ -55,14 +55,6 @@ export function DubLineEditor({
    * Nothing is voiced until "Voice … · N credits" is pressed; any change to the lines drops it.
    */
   const [priceAsk, setPriceAsk] = useState<{ required: number; shown: number; reason?: string; key: string } | null>(null);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !sending) onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, sending]);
 
   const changed = lines.filter((seg) => {
     const draft = drafts[seg.id];
@@ -126,95 +118,17 @@ export function DubLineEditor({
   const language = getDubLanguageLabel(job.targetLanguage);
 
   return (
-    <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 p-3 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="line-editor-title"
-    >
-      <div className="relative flex max-h-[92dvh] w-full max-w-[880px] flex-col overflow-hidden rounded-2xl bg-panel text-ink shadow-pop">
-        <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
-          <div className="min-w-0">
-            <h3 id="line-editor-title" className="text-[17px] font-semibold tracking-[-0.01em]">
-              Edit the {language} lines
-            </h3>
-            <p className="fb-num mt-1 truncate text-[13px] text-muted">
-              {job.sourceVideoName} · {lines.length} lines
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={sending}
-            aria-label="Close line editor"
-            data-slot="dialog-close"
-            className="-mr-2 grid h-10 w-10 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink"
-          >
-            <X size={19} aria-hidden />
-          </button>
-        </div>
-
-        <div className="studio-main overflow-y-auto">
-          <p className="px-5 pb-2 pt-4 text-[13px] leading-normal text-muted sm:px-6">
-            Only the lines you change are voiced again. Words in [brackets] set how a line is said.
-          </p>
-          <ol aria-label="Lines" className="pb-3">
-            {lines.map((seg) => {
-              const value = drafts[seg.id] ?? seg.translatedText;
-              const isChanged = changed.some((c) => c.id === seg.id);
-              return (
-                <li key={seg.id} className={`grid gap-x-3 gap-y-1 px-5 py-3 sm:grid-cols-[104px_1fr] sm:px-6 ${isChanged ? "bg-hover" : ""}`}>
-                  <div className="fb-num flex items-start gap-2 text-[13px] text-muted sm:flex-col sm:gap-0.5">
-                    <span>{formatTime(seg.alignedStartSec, false)}</span>
-                    {seg.speakerLabel ? (
-                      <span className="flex min-w-0 max-w-full items-center gap-1.5 text-[12.5px]">
-                        <VoiceFace name={seg.speakerLabel} className="h-[18px] w-[18px] text-[10px]">
-                          {/\d+/.exec(seg.speakerLabel)?.[0]}
-                        </VoiceFace>
-                        <span className="truncate">{seg.speakerLabel}</span>
-                      </span>
-                    ) : null}
-                  </div>
-                  <div className="min-w-0 space-y-1.5">
-                    <p className="text-[13px] text-muted" lang="und">
-                      {seg.sourceText}
-                    </p>
-                    <div className="flex items-start gap-1.5">
-                      <textarea
-                        value={value}
-                        onChange={(e) => setDrafts((cur) => ({ ...cur, [seg.id]: e.target.value }))}
-                        rows={Math.min(5, Math.max(2, Math.ceil(value.length / 80)))}
-                        maxLength={600}
-                        disabled={sending}
-                        aria-label={`${language} line at ${formatTime(seg.alignedStartSec, false)}`}
-                        className={`w-full resize-y rounded-md border bg-raised px-3 py-2 text-[14px] leading-normal outline-none transition-colors focus:border-ink focus-visible:!outline-none max-sm:text-[16px] ${
-                          isChanged ? "border-ink" : "border-line-strong"
-                        }`}
-                      />
-                      {drafts[seg.id] !== undefined && drafts[seg.id] !== seg.translatedText ? (
-                        <ToolIcon
-                          label="Undo the change to this line"
-                          onClick={() =>
-                            setDrafts((cur) => {
-                              const next = { ...cur };
-                              delete next[seg.id];
-                              return next;
-                            })
-                          }
-                        >
-                          <RotateCcw size={15} aria-hidden />
-                        </ToolIcon>
-                      ) : null}
-                    </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-4 sm:px-6">
-          <div className="min-w-0 flex-1">
+    <DubSheet
+      titleId="line-editor-title"
+      title={`Change the ${language} lines`}
+      facts={`${job.sourceVideoName}, ${lines.length} ${lines.length === 1 ? "line" : "lines"}`}
+      closeLabel="Close line editor"
+      busy={sending}
+      onClose={onClose}
+      width={880}
+      end={
+        <div className="dub-sheet-end">
+          <div className="min-w-0 flex-1 basis-[260px]">
             {error ? (
               <Note tone="error">{error}</Note>
             ) : ask && !tooMany ? (
@@ -226,44 +140,85 @@ export function DubLineEditor({
             ) : voiceCredits.notice ? (
               <CreditShortNotice cost={voiceCost} />
             ) : (
-              <p className="text-[13px] text-muted">
-                {changed.length === 0
-                  ? "Change the words of any line, then voice it."
-                  : `${changed.length} line${changed.length > 1 ? "s" : ""} changed. The rest of the dub stays as it is.`}
-                <span className="mt-0.5 block text-faint">
-                  {!CREDITS_LIVE ? (
-                    "Voicing changes is free for now."
-                  ) : voiceCost === 0 ? (
-                    `Voicing changes is free for this dub (${freeLeft} free ${freeLeft === 1 ? "time" : "times"} left, up to ${DUB_REVOICE_FREE_CHARS.toLocaleString("en-IN")} characters each).`
-                  ) : (
-                    <>
-                      Voicing these changes costs <RunCost cost={voiceCost} />
-                    </>
-                  )}
-                </span>
+              <p className="text-[14.5px] leading-[1.45] text-muted">
+                {changed.length === 0 ? "Only the lines you change are voiced again. " : null}
+                {!CREDITS_LIVE ? (
+                  "Voicing changes is free for now."
+                ) : voiceCost === 0 ? (
+                  `Free for this dub, ${freeLeft} more ${freeLeft === 1 ? "time" : "times"}, up to ${DUB_REVOICE_FREE_CHARS.toLocaleString("en-IN")} characters each.`
+                ) : (
+                  <>
+                    Voicing these changes costs <RunCost cost={voiceCost} />
+                  </>
+                )}
               </p>
             )}
           </div>
-          <div className="flex items-center gap-2 max-sm:w-full max-sm:[&>*]:flex-1">
-            <button type="button" onClick={onClose} disabled={sending} className={buttonClasses("secondary", "lg")}>
-              Close
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleVoice(ask ? ask.required : undefined)}
-              disabled={changed.length === 0 || tooMany || sending || voiceCredits.blocked}
-              aria-busy={sending || undefined}
-              className={buttonClasses("accent", "lg")}
-            >
-              {sending ? <Loader2 size={15} className="animate-spin" aria-hidden /> : <Mic size={15} aria-hidden />}
-              {voiceCredits.blockLabel ??
-                `${changed.length > 1 ? `Voice ${changed.length} lines` : "Voice the line"}${
-                  ask ? ` · ${creditWord(ask.required)}` : ""
-                }`}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => void handleVoice(ask ? ask.required : undefined)}
+            disabled={changed.length === 0 || tooMany || sending || voiceCredits.blocked}
+            aria-busy={sending || undefined}
+            className="dub-go"
+          >
+            {sending ? <Loader2 size={18} className="animate-spin" aria-hidden /> : <Mic size={18} aria-hidden />}
+            {voiceCredits.blockLabel ??
+              `${changed.length > 1 ? `Voice ${changed.length} lines` : "Voice the line"}${ask ? `, ${creditWord(ask.required)}` : ""}`}
+          </button>
         </div>
-      </div>
-    </div>
+      }
+    >
+      <ol aria-label="Lines" className="-mx-5 max-sm:-mx-3">
+        {lines.map((seg) => {
+          const value = drafts[seg.id] ?? seg.translatedText;
+          const isChanged = changed.some((c) => c.id === seg.id);
+          const touched = drafts[seg.id] !== undefined && drafts[seg.id] !== seg.translatedText;
+          return (
+            <li key={seg.id} data-now={isChanged || undefined} className="dub-line">
+              <VoiceFace name={seg.speakerLabel || "Speaker 1"} className="h-11 w-11 text-[16px]">
+                {/\d+/.exec(seg.speakerLabel ?? "")?.[0]}
+              </VoiceFace>
+              <div className="min-w-0">
+                <p className="dub-when fb-num">
+                  {seg.speakerLabel ? <b>{seg.speakerLabel}</b> : null}
+                  <span>{formatTime(seg.alignedStartSec, false)}</span>
+                </p>
+                <textarea
+                  value={value}
+                  dir="auto"
+                  lang={job.targetLanguage}
+                  onChange={(e) => setDrafts((cur) => ({ ...cur, [seg.id]: e.target.value }))}
+                  rows={1}
+                  maxLength={600}
+                  disabled={sending}
+                  aria-label={`${language} line at ${formatTime(seg.alignedStartSec, false)}`}
+                  className="fb-bare dub-write"
+                />
+                <p className="px-3 pt-0.5 text-[15.5px] leading-[1.45] text-muted" lang="und" dir="auto">
+                  {seg.sourceText}
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Undo the change to this line"
+                title="Undo the change to this line"
+                disabled={!touched || sending}
+                onClick={() =>
+                  setDrafts((cur) => {
+                    const next = { ...cur };
+                    delete next[seg.id];
+                    return next;
+                  })
+                }
+                className={`dub-off ${touched ? "" : "invisible"}`}
+              >
+                <RotateCcw size={17} aria-hidden />
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+      <p className="mt-3 px-1 text-[14px] text-muted">Words in [brackets] set how a line is said.</p>
+    </DubSheet>
   );
 }

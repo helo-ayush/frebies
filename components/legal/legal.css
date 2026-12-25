@@ -1,0 +1,58 @@
+/*
+ * The company pages (about, contact, the policies): a colour room with one object on top, then plain text at a
+ * comfortable width. Room colours come from components/clay/clay.css.
+ */
+:root[data-app] .lg-page { max-width: 1500px; margin: 0 auto; padding: 0 12px 104px; }
+:root[data-app] .lg-room { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; min-height: clamp(270px, 38vh, 350px); padding: clamp(22px, 3vw, 40px); border-radius: var(--r-room); background: var(--room); color: var(--on-room); }
+:root[data-app] .lg-room > .clay { z-index: -1; left: 58%; }
+:root[data-app] .lg-room h1 { max-width: 13ch; }
+:root[data-app] .lg-intro { margin-top: 12px; max-width: 52ch; font-size: 16.5px; line-height: 1.5; color: var(--on-room-2); text-wrap: balance; }
+:root[data-app] .lg-date { margin-top: 12px; font-size: 14.5px; color: var(--on-room-2); font-variant-numeric: tabular-nums; }
+:root[data-app] .lg-intro a { color: var(--on-room); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+:root[data-app] .lg-intro a:hover { text-decoration-thickness: 2px; }
+:root[data-app] .lg-intro > * + * { margin-top: 8px; }
+:root[data-app] .lg-room :focus-visible { outline-color: var(--on-room); }
+
+:root[data-app] .lg-body { display: grid; grid-template-columns: 236px minmax(0, 660px); gap: 0 clamp(40px, 7vw, 108px); margin-top: clamp(30px, 5vh, 48px); padding: 0 clamp(0px, 3vw, 40px); }
+:root[data-app] .lg-text { min-width: 0; font-size: 16.5px; line-height: 1.68; color: rgb(var(--c-ink-2, var(--c-ink))); }
+:root[data-app] .lg-text > section { scroll-margin-top: calc(var(--fb-bar) + 20px); }
+:root[data-app] .lg-text > section + section { margin-top: 52px; }
+:root[data-app] .lg-text h2 { margin-bottom: 14px; }
+:root[data-app] .lg-prose > * + * { margin-top: 14px; }
+:root[data-app] .lg-prose strong { font-weight: 550; color: rgb(var(--c-ink)); }
+:root[data-app] .lg-prose a { color: rgb(var(--c-ink)); text-decoration: underline; text-decoration-thickness: 1px; text-decoration-color: rgb(var(--c-faint) / 0.7); text-underline-offset: 3px; transition: text-decoration-color 0.15s; }
+:root[data-app] .lg-prose a:hover { text-decoration-color: currentColor; }
+:root[data-app] .lg-prose code { padding: 2px 5px; border-radius: 6px; font-size: 0.88em; background: rgb(var(--c-hover)); }
+:root[data-app] .lg-prose li { position: relative; padding-left: 22px; }
+:root[data-app] .lg-prose li + li { margin-top: 9px; }
+:root[data-app] .lg-prose li::before { content: ""; position: absolute; left: 5px; top: 0.72em; width: 5px; height: 5px; border-radius: 50%; background: rgb(var(--c-faint)); }
+
+/* Labels and values, and tables: rows on hairlines, no box around them. */
+:root[data-app] .lg-rows > div { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 2px 24px; padding: 13px 0; border-top: 1px solid rgb(var(--c-line)); }
+:root[data-app] .lg-rows > div:last-child { border-bottom: 1px solid rgb(var(--c-line)); }
+:root[data-app] .lg-rows dt { color: rgb(var(--c-muted)); }
+:root[data-app] .lg-rows dd { min-width: 0; overflow-wrap: break-word; font-weight: 500; color: rgb(var(--c-ink)); }
+:root[data-app] .lg-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 15px; line-height: 1.5; }
+:root[data-app] .lg-table :is(th, td) { padding: 12px 20px 12px 0; vertical-align: top; border-bottom: 1px solid rgb(var(--c-line)); }
+:root[data-app] .lg-table :is(th, td):last-child { padding-right: 0; }
+:root[data-app] .lg-table th { padding-top: 4px; font-size: 14.5px; font-weight: 450; color: rgb(var(--c-muted)); vertical-align: bottom; }
+:root[data-app] .lg-table td:first-child { font-weight: 500; color: rgb(var(--c-ink)); }
+:root[data-app] .lg-stack { font-size: 15.5px; line-height: 1.5; }
+:root[data-app] .lg-stack > div { padding: 15px 0; border-top: 1px solid rgb(var(--c-line)); }
+:root[data-app] .lg-stack > div:last-child { border-bottom: 1px solid rgb(var(--c-line)); }
+
+/* The section list: it stays beside the text, and the section being read gets a dot. */
+:root[data-app] .lg-list { position: sticky; top: calc(var(--fb-bar) + 28px); max-height: calc(100dvh - var(--fb-bar) - 56px); margin-left: -14px; overflow-y: auto; }
+:root[data-app] .lg-links a { display: flex; align-items: center; min-height: 40px; padding: 6px 14px; border-radius: 12px; font-size: 15px; line-height: 1.35; letter-spacing: -0.008em; color: rgb(var(--c-muted)); outline-offset: -2px; transition: background-color 0.15s, color 0.15s; }
+:root[data-app] .lg-links a:hover { background: rgb(var(--c-hover)); color: rgb(var(--c-ink)); }
+:root[data-app] .lg-links a[aria-current] { font-weight: 500; color: rgb(var(--c-ink)); background: rgb(var(--c-hover)); }
+
+@media (max-width: 1100px) {
+  :root[data-app] .lg-body { grid-template-columns: minmax(0, 660px); justify-content: center; padding: 0; }
+}
+@media (max-width: 720px) {
+  :root[data-app] .lg-room { min-height: 0; padding: 178px 20px 22px; }
+  :root[data-app] .lg-room > .clay { left: 0; bottom: auto; height: 186px; }
+  :root[data-app] .lg-text { font-size: 16px; }
+  :root[data-app] .lg-rows > div { grid-template-columns: minmax(0, 1fr); }
+}

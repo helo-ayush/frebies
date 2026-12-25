@@ -1,0 +1,227 @@
+/*
+ * AI Dubbing: the video large on a quiet stage, languages as big keys in their own writing, and the script as a page of
+ * lines to change. Bars, keys and faces come from components/tool/audio/sound.css and tts/say.css. Prefix: dub-.
+ */
+:root[data-app] { --dub-float: 0 26px 50px -30px rgb(40 24 14 / 0.42), 0 3px 10px -4px rgb(40 24 14 / 0.1); }
+:root[data-app="dark"] { --dub-float: 0 26px 50px -26px rgb(0 0 0 / 0.7); }
+
+/* ---------- The stage ---------- */
+:root[data-app] .dub-stage { container: dub / inline-size; --snd-fill: rgb(var(--c-panel)); --snd-fill-2: rgb(var(--c-active)); position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; padding-bottom: 34px; }
+:root[data-app] .dub-stage .drop-title { margin-inline: auto; }
+:root[data-app] .dub-column { width: 100%; max-width: 1020px; margin-inline: auto; padding-inline: 28px; }
+:root[data-app] .dub-stage > .dub-column { display: flex; flex-direction: column; gap: 20px; padding-top: 16px; }
+:root[data-app] .dub-oops { margin: 0; background: var(--room); color: var(--on-room); font-size: 15px; }
+:root[data-app] .dub-oops.is-on-wall { background: rgb(var(--c-raised)); color: rgb(var(--c-ink)); }
+:root[data-app] .dub-oops .snd-key { color: inherit; }
+
+/* ---------- The player ---------- */
+:root[data-app] .dub-deck { --tall: clamp(230px, calc(100dvh - var(--fb-bar) - 292px), 680px); display: flex; flex-direction: column; min-width: 0; }
+:root[data-app] .dub-picture { position: relative; width: min(100%, calc(var(--tall) * var(--ratio))); aspect-ratio: var(--ratio); margin-inline: auto; overflow: hidden; border-radius: var(--r-room); background: #0d0c0b; color: #fff; box-shadow: var(--dub-float); cursor: pointer; }
+:root[data-app] .dub-picture > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+:root[data-app] .dub-caption { position: absolute; inset: auto 16px 20px; display: flex; justify-content: center; pointer-events: none; text-align: center; }
+:root[data-app] .dub-caption > div { max-width: 86%; padding: 8px 18px 9px; border-radius: 16px; background: rgb(12 10 9 / 0.76); animation: dub-say 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
+@keyframes dub-say { from { opacity: 0; transform: translateY(8px) scale(0.97); } }
+
+/* The way through the film: thick, with every spoken line on it. */
+:root[data-app] .dub-way { position: relative; flex: none; height: 44px; margin-top: 12px; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; border-radius: 14px; }
+:root[data-app] .dub-way > .dub-rail { position: absolute; inset: 15px 0; overflow: hidden; border-radius: 99px; }
+:root[data-app] .dub-layer { position: absolute; inset: 0; background: rgb(var(--c-ink) / 0.09); }
+:root[data-app] .dub-line-mark { position: absolute; inset-block: 0; }
+/* The part already played: its lines in full coral, the pauses between them pale. */
+:root[data-app] .dub-layer.is-gone { background: color-mix(in srgb, #f2552c 34%, rgb(var(--c-hover))); }
+:root[data-app] .dub-line-mark { border-radius: 99px; background: rgb(var(--c-ink) / 0.2); transition: background-color 0.2s; }
+:root[data-app] .dub-line-mark.is-now { background: rgb(var(--c-ink) / 0.42); }
+:root[data-app] .dub-layer.is-gone.is-plain, :root[data-app] .dub-layer.is-gone > .dub-line-mark { background: #f2552c; }
+:root[data-app] .dub-knob { position: absolute; top: 50%; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 99px; background: radial-gradient(circle at 34% 28%, #ff9a76, #f4602f 42%, #e2461e 72%, #bd3510); box-shadow: 2px 7px 12px -3px rgb(60 20 5 / 0.5), 0 2px 4px rgb(0 0 0 / 0.18); transition: scale 0.35s cubic-bezier(0.3, 1.6, 0.5, 1); }
+:root[data-app] .dub-way:hover > .dub-knob { scale: 1.14; }
+:root[data-app] .dub-way:active > .dub-knob { scale: 0.96; }
+:root[data-app] .dub-way:hover > .snd-tip { opacity: 1; }
+
+/* A recording has no picture: its bars stand in the pink room, and they are the way through it. */
+:root[data-app] .dub-sound { position: relative; height: clamp(200px, calc(100dvh - var(--fb-bar) - 330px), 380px); padding: 0; border-radius: 22px; background: var(--room); cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; --snd-bar: var(--on-room); --snd-low: color-mix(in srgb, var(--room) 74%, var(--on-room)); --snd-head: #e2461e; --snd-shade: var(--clay-shade); }
+:root[data-app] .dub-sound > .dub-bars { position: absolute; inset: 34px 34px 54px; }
+:root[data-app] .dub-sound > .dub-rail { position: absolute; inset: auto 34px 26px; height: 8px; }
+:root[data-app] .dub-sound .dub-line-mark { background: color-mix(in srgb, var(--on-room) 26%, transparent); }
+:root[data-app] .dub-sound .dub-line-mark.is-now { background: var(--on-room); }
+
+:root[data-app] .dub-keys { display: grid; flex: none; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; min-height: 76px; padding-top: 4px; color: rgb(var(--c-ink)); }
+:root[data-app] .dub-clock { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-width: 0; }
+:root[data-app] .dub-clock .app-big { font-size: clamp(40px, 3.9vw, 56px); }
+:root[data-app] .dub-clock .snd-of { white-space: nowrap; }
+:root[data-app] .dub-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; }
+:root[data-app] .dub-deck.is-full { padding: 0 28px 14px; background: rgb(var(--c-canvas)); }
+:root[data-app] .is-full > .dub-picture { flex: 1; width: 100%; aspect-ratio: auto; min-height: 0; margin-top: 14px; }
+
+/* A choice that opens the system's own list, as a soft pill. */
+:root[data-app] .dub-choice { position: relative; display: inline-flex; align-items: center; min-width: 0; height: 44px; border-radius: 99px; background: rgb(var(--c-hover)); transition: background-color 0.16s; }
+:root[data-app] .dub-choice:hover { background: rgb(var(--c-active)); }
+:root[data-app] .dub-stage .dub-choice { background: rgb(var(--c-panel)); }
+:root[data-app] .dub-stage .dub-choice:hover { background: rgb(var(--c-active)); }
+:root[data-app] .dub-choice:focus-within { box-shadow: 0 0 0 2px rgb(var(--c-ink)); }
+:root[data-app] .dub-choice > select { appearance: none; field-sizing: content; height: 100%; max-width: 100%; padding: 0 38px 0 17px; border: 0; border-radius: inherit; background: transparent; color: rgb(var(--c-ink)); font-size: 14.5px; font-weight: 500; cursor: pointer; text-overflow: ellipsis; box-shadow: none; }
+:root[data-app] .dub-choice > select:focus-visible { outline: none; }
+:root[data-app] .dub-choice option { background: rgb(var(--c-raised)); color: rgb(var(--c-ink)); }
+:root[data-app] .dub-choice > svg { position: absolute; right: 14px; pointer-events: none; color: rgb(var(--c-muted)); }
+
+/* ---------- While it works: the pink room ---------- */
+:root[data-app] .dub-work { position: relative; isolation: isolate; overflow: hidden; min-height: 306px; padding: 30px 34px 28px; border-radius: var(--r-room); background: var(--room); color: var(--on-room); display: flex; flex-direction: column; justify-content: space-between; animation: dub-open 0.6s cubic-bezier(0.22, 1.1, 0.36, 1); }
+@keyframes dub-open { from { opacity: 0; transform: translateY(24px) scale(0.97); } }
+:root[data-app] .dub-work-clay { position: absolute; z-index: -1; inset: 0 0 58px 44%; }
+:root[data-app] .dub-work .app-big { font-size: clamp(64px, 8vw, 112px); }
+:root[data-app] .dub-work-label { margin-top: 4px; max-width: 15em; font-family: var(--font-host), system-ui, sans-serif; font-weight: 400; font-size: clamp(20px, 1.9vw, 26px); line-height: 1.2; letter-spacing: -0.024em; text-wrap: balance; }
+:root[data-app] .dub-work-detail { margin-top: 5px; font-size: 15px; color: var(--on-room-2); }
+:root[data-app] .dub-steps { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin-top: 26px; }
+:root[data-app] .dub-steps > li { font-size: 13.5px; line-height: 1.3; color: var(--on-room-2); }
+:root[data-app] .dub-steps > li::before { content: ""; display: block; height: 10px; margin-bottom: 8px; border-radius: 99px; background: color-mix(in srgb, var(--on-room) 14%, transparent); transition: background-color 0.4s; }
+:root[data-app] .dub-steps > li[data-step="done"]::before { background: var(--on-room); }
+:root[data-app] .dub-steps > li[data-step="now"] { color: var(--on-room); font-weight: 500; }
+:root[data-app] .dub-steps > li[data-step="now"]::before { background: #e2461e; animation: dub-breathe 1.1s ease-in-out infinite alternate; }
+@keyframes dub-breathe { to { opacity: 0.55; } }
+
+/* ---------- The script ---------- */
+:root[data-app] .dub-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 14px 14px 14px 26px; border-radius: var(--r-room); background: rgb(var(--c-panel)); box-shadow: var(--dub-float); }
+:root[data-app] .dub-ask-line { min-width: 0; flex: 1 1 260px; font-size: 16px; font-weight: 500; letter-spacing: -0.012em; line-height: 1.35; }
+:root[data-app] .dub-pill { height: 44px !important; padding-inline: 18px !important; border: 0 !important; background: rgb(var(--c-hover)) !important; font-size: 14.5px !important; transition: background-color 0.16s, transform 0.35s cubic-bezier(0.3, 1.5, 0.5, 1); }
+:root[data-app] .dub-pill:hover:not(:disabled) { background: rgb(var(--c-active)) !important; }
+:root[data-app] .dub-pill:active:not(:disabled) { transform: scale(0.95); }
+:root[data-app] .dub-pill.is-loud { background: var(--room) !important; color: var(--on-room); }
+:root[data-app] .dub-pill.is-loud:hover:not(:disabled) { background: var(--room-2) !important; }
+:root[data-app] .dub-script { border-radius: var(--r-room); background: rgb(var(--c-panel)); box-shadow: var(--dub-float); }
+:root[data-app] .dub-script-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 26px 22px 14px 32px; }
+:root[data-app] .dub-count { font-size: 15px; color: rgb(var(--c-muted)); }
+:root[data-app] .dub-lines { padding: 0 12px 10px; }
+:root[data-app] .dub-line { position: relative; display: grid; grid-template-columns: 48px minmax(0, 1fr) 44px; gap: 0 14px; padding: 14px 8px 14px 20px; border-radius: 20px; transition: background-color 0.35s; }
+:root[data-app] .dub-line[data-now] { background: rgb(var(--c-hover)); }
+:root[data-app] .dub-when { display: flex; align-items: center; gap: 10px; min-height: 22px; padding-left: 12px; font-size: 14px; color: rgb(var(--c-muted)); }
+:root[data-app] .dub-when > b { font-weight: 500; color: rgb(var(--c-ink)); }
+:root[data-app] .dub-write { display: block; width: 100%; margin: 0; resize: none; overflow: hidden; border: 0; border-radius: 14px; background: transparent; padding: 6px 12px; margin-block: 4px 2px; color: rgb(var(--c-ink)); font-size: 20px; line-height: 1.42; letter-spacing: -0.014em; field-sizing: content; transition: background-color 0.16s, box-shadow 0.16s; }
+:root[data-app] .dub-write.is-first { margin-block: 0; padding-block: 3px 5px; font-size: 15.5px; line-height: 1.45; letter-spacing: -0.005em; color: rgb(var(--c-muted)); }
+:root[data-app] .dub-write::placeholder { color: rgb(var(--c-faint)); }
+@media (hover: hover) { :root[data-app] .dub-write:hover { background: rgb(var(--c-hover)); } :root[data-app] .dub-line[data-now] .dub-write:hover { background: rgb(var(--c-active)); } }
+:root[data-app] .dub-write:is(:focus, :focus-visible) { outline: none; background: rgb(var(--c-raised)); box-shadow: 0 0 0 1.5px rgb(var(--c-ink) / 0.55), 0 14px 26px -18px rgb(30 20 10 / 0.5); color: rgb(var(--c-ink)); }
+/* The cues belong to the line being written, so they open under it. */
+:root[data-app] .dub-cues { display: flex; flex-wrap: wrap; gap: 5px; padding: 10px 10px 4px; animation: dub-say 0.3s cubic-bezier(0.22, 1, 0.36, 1); }
+:root[data-app] .dub-cue { height: 36px; padding: 0 13px; border-radius: 99px; background: rgb(var(--c-active)); font-size: 14px; font-weight: 450; transition: background-color 0.16s, color 0.16s, transform 0.35s cubic-bezier(0.3, 1.5, 0.5, 1); }
+:root[data-app] .dub-cue:hover { background: rgb(var(--c-ink)); color: rgb(var(--c-on-ink)); }
+:root[data-app] .dub-cue:active { transform: scale(0.9); }
+:root[data-app] .dub-off { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 99px; color: rgb(var(--c-muted)); transition: background-color 0.16s, color 0.16s; }
+:root[data-app] .dub-off:hover:not(:disabled) { background: rgb(var(--c-active)); color: rgb(var(--c-ink)); }
+:root[data-app] .dub-off:disabled { opacity: 0.4; }
+:root[data-app] .dub-script-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 28px; padding: 14px 22px 24px 32px; }
+:root[data-app] .dub-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14.5px; color: rgb(var(--c-muted)); }
+:root[data-app] .dub-group > span:first-child { margin-right: 4px; }
+
+/* ---------- Languages, in their own writing ---------- */
+:root[data-app] .dub-tongues { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+:root[data-app] .dub-tongue { position: relative; display: flex; flex-direction: column; justify-content: center; min-width: 0; height: 74px; padding: 0 16px; border-radius: 20px; background: rgb(var(--c-hover)); text-align: left; transition: background-color 0.25s, color 0.25s, transform 0.4s cubic-bezier(0.3, 1.5, 0.5, 1); }
+:root[data-app] .dub-tongue:hover { background: rgb(var(--c-active)); }
+:root[data-app] .dub-tongue:active { transform: scale(0.95); }
+:root[data-app] .dub-tongue > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-host), system-ui, sans-serif; font-weight: 400; font-size: 23px; line-height: 1.34; letter-spacing: -0.024em; }
+:root[data-app] .dub-tongue > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; line-height: 1.3; color: rgb(var(--c-muted)); }
+:root[data-app] :is(.dub-tongue.is-on, .dub-tongue.is-on:hover) { background: var(--room); color: var(--on-room); animation: dub-pick 0.45s cubic-bezier(0.3, 1.6, 0.5, 1); }
+:root[data-app] .dub-tongue.is-on > span { color: var(--on-room-2); }
+@keyframes dub-pick { from { transform: scale(0.93); } }
+:root[data-app] .dub-also { display: flex; flex-wrap: wrap; gap: 6px; }
+:root[data-app] .dub-also > li { display: inline-flex; align-items: center; height: 42px; padding-left: 16px; border-radius: 99px; background: var(--room); color: var(--on-room); font-size: 15px; font-weight: 500; animation: dub-pick 0.45s cubic-bezier(0.3, 1.6, 0.5, 1); }
+:root[data-app] .dub-also button { display: grid; place-items: center; width: 40px; height: 42px; border-radius: 99px; }
+:root[data-app] .dub-also button:hover { background: var(--room-2); }
+:root[data-app] .dub-wide { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 46px; border-radius: 99px; background: rgb(var(--c-hover)); font-size: 14.5px; font-weight: 500; transition: background-color 0.16s, transform 0.35s cubic-bezier(0.3, 1.5, 0.5, 1); }
+:root[data-app] .dub-wide:hover:not(:disabled) { background: rgb(var(--c-active)); }
+:root[data-app] .dub-wide:active:not(:disabled) { transform: scale(0.97); }
+:root[data-app] .dub-wide:disabled { opacity: 0.5; }
+:root[data-app] .dub-wide > svg { transition: rotate 0.35s cubic-bezier(0.3, 1.4, 0.5, 1); }
+:root[data-app] .dub-wide[aria-expanded="true"] > svg:last-child { rotate: 180deg; }
+:root[data-app] .dub-list { max-height: 306px; margin-inline: -8px; padding-block: 4px 18px; overflow-y: auto; scrollbar-width: thin; mask-image: linear-gradient(#000 calc(100% - 28px), transparent); -webkit-mask-image: linear-gradient(#000 calc(100% - 28px), transparent); }
+:root[data-app] .dub-list button { display: flex; align-items: center; gap: 12px; width: 100%; height: 48px; padding: 0 14px; border-radius: 16px; text-align: left; transition: background-color 0.14s; }
+:root[data-app] .dub-list button:hover { background: rgb(var(--c-hover)); }
+:root[data-app] .dub-list button:focus-visible { outline-offset: -3px; }
+:root[data-app] .dub-list b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 450; font-size: 17px; letter-spacing: -0.014em; }
+:root[data-app] .dub-list span { flex: none; font-size: 14px; color: rgb(var(--c-muted)); }
+
+/* ---------- Who speaks ---------- */
+:root[data-app] .dub-person { margin-inline: -8px; border-radius: 24px; transition: background-color 0.25s; }
+:root[data-app] .dub-person[data-open] { background: rgb(var(--c-hover)); }
+:root[data-app] .dub-person-row { position: relative; display: flex; align-items: center; min-height: 66px; padding: 8px; }
+:root[data-app] .dub-person-key { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; min-height: 50px; padding: 0 6px 0 13px; border-radius: 18px; text-align: left; }
+:root[data-app] .dub-person-key > svg { flex: none; margin-left: auto; color: rgb(var(--c-muted)); transition: rotate 0.35s cubic-bezier(0.3, 1.4, 0.5, 1); }
+:root[data-app] .dub-person-key[aria-expanded="true"] > svg { rotate: 180deg; }
+@media (hover: hover) { :root[data-app] .dub-person-key:hover .say-name { transform: translateX(3px); } }
+:root[data-app] .dub-voices { max-height: 292px; overflow-y: auto; margin-inline: -4px; padding-bottom: 16px; scrollbar-width: none; mask-image: linear-gradient(#000 calc(100% - 26px), transparent); -webkit-mask-image: linear-gradient(#000 calc(100% - 26px), transparent); }
+
+/* ---------- Everything dubbed so far ---------- */
+:root[data-app] .dub-shelf { padding-block: 34px 44px; }
+:root[data-app] .dub-row { padding: 18px 18px 16px; border-radius: var(--r-room); background: rgb(var(--c-panel)); box-shadow: var(--dub-float); }
+:root[data-app] .dub-row .snd-player { --snd-bar: rgb(var(--c-ink)); --snd-low: rgb(var(--c-active)); --snd-head: #f2552c; }
+:root[data-app] .dub-letter { display: grid; place-items: center; flex: none; width: 56px; height: 56px; border-radius: 19px; background: var(--room); color: var(--on-room); font-family: var(--font-host), system-ui, sans-serif; font-size: 25px; font-weight: 400; line-height: 1; letter-spacing: -0.03em; }
+:root[data-app] .dub-letter.is-small { width: 42px; height: 42px; border-radius: 14px; font-size: 19px; }
+:root[data-app] .dub-lang { border-radius: 20px; transition: background-color 0.2s; }
+:root[data-app] .dub-lang[data-open] { background: rgb(var(--c-hover)); }
+:root[data-app] .dub-lang[data-open] .dub-pill { background: rgb(var(--c-panel)) !important; }
+:root[data-app] .dub-lang[data-open] .dub-pill:hover:not(:disabled) { background: rgb(var(--c-active)) !important; }
+/* The rail can slide under a resting cursor before it knows a time. */
+:root[data-app] .dub-stage .snd-tip[data-time=""] { display: none; }
+:root[data-app] .dub-bar { display: block; height: 12px; overflow: hidden; border-radius: 99px; background: rgb(var(--c-active)); }
+:root[data-app] .dub-bar > span { display: block; height: 100%; border-radius: 99px; background: #f2552c; transition: width 1.2s linear; }
+
+/* ---------- A sheet over the page ---------- */
+:root[data-app] .dub-veil { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(24 15 10 / 0.46); animation: snd-in 0.25s ease-out; }
+:root[data-app] .dub-sheet { position: relative; display: flex; flex-direction: column; width: 100%; max-height: min(92dvh, 860px); overflow: hidden; border-radius: 28px; background: rgb(var(--c-panel)); color: rgb(var(--c-ink)); box-shadow: 0 50px 90px -30px rgb(20 10 4 / 0.6); animation: dub-open 0.5s cubic-bezier(0.22, 1.1, 0.36, 1); }
+:root[data-app] .dub-sheet:focus { outline: none; }
+:root[data-app] .dub-sheet-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 28px 20px 14px 34px; }
+:root[data-app] .dub-sheet-body { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 34px 26px; }
+:root[data-app] .dub-sheet-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; padding: 18px 28px 26px 34px; box-shadow: 0 -20px 26px -22px rgb(30 18 8 / 0.3); }
+:root[data-app] .dub-go { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 52px; padding: 0 26px; border-radius: 99px; background: rgb(var(--c-ink)); color: rgb(var(--c-on-ink)); font-size: 16px; font-weight: 500; transition: background-color 0.16s, opacity 0.16s, transform 0.35s cubic-bezier(0.3, 1.5, 0.5, 1); }
+:root[data-app] .dub-go.is-calm { background: rgb(var(--c-hover)); color: rgb(var(--c-ink)); }
+:root[data-app] .dub-go:hover:not(:disabled) { transform: scale(1.03); }
+:root[data-app] .dub-go:active:not(:disabled) { transform: scale(0.96); }
+:root[data-app] .dub-go:disabled { opacity: 0.45; }
+:root[data-app] .dub-film { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; min-height: 92px; padding: 14px 18px; border-radius: 24px; background: var(--room); color: var(--on-room); transition: background-color 0.3s; }
+:root[data-app] .dub-film[data-over] { background: var(--room-2); }
+:root[data-app] .dub-film :focus-visible { outline-color: var(--on-room); }
+:root[data-app] .dub-film video { width: 112px; height: 66px; object-fit: cover; border-radius: 14px; background: #0d0c0b; }
+
+@media (max-width: 1023px) {
+  :root[data-app] .dub-column { padding-inline: 12px; }
+  :root[data-app] .dub-deck { --tall: min(52svh, 520px); }
+}
+@media (max-width: 640px) {
+  :root[data-app] .dub-stage > .dub-column { gap: 14px; padding-top: 12px; }
+  :root[data-app] .dub-picture { border-radius: var(--r-room); }
+  :root[data-app] .dub-keys { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
+  :root[data-app] .dub-keys > .snd-play { width: 60px; height: 60px; }
+  :root[data-app] .dub-more { grid-column: 1 / -1; justify-content: flex-start; }
+  :root[data-app] .dub-more > .dub-end { margin-left: auto; }
+  :root[data-app] .dub-choice { flex: 1 1 130px; }
+  :root[data-app] .dub-choice > select { width: 100%; }
+  :root[data-app] .dub-work { min-height: 380px; padding: 22px 20px 20px; border-radius: var(--r-room); justify-content: flex-end; }
+  :root[data-app] .dub-work-clay { inset: 0 0 196px 0; }
+  :root[data-app] .dub-work .app-big { font-size: 58px; }
+  :root[data-app] .dub-steps { gap: 4px; margin-top: 18px; }
+  :root[data-app] .dub-steps > li > span:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  :root[data-app] .dub-steps > li::before { margin-bottom: 0; }
+  :root[data-app] .dub-script-top .dub-pill { padding-inline: 13px !important; }
+  :root[data-app] .dub-ask { padding: 18px 14px 14px; }
+  :root[data-app] .dub-ask-line { padding-inline: 6px; }
+  :root[data-app] .dub-ask .dub-pill { flex: 1 1 auto; justify-content: center; }
+  :root[data-app] :is(.dub-script-top, .dub-script-end) { padding-inline: 18px 14px; }
+  :root[data-app] .dub-lines { padding-inline: 4px; }
+  :root[data-app] .dub-line { grid-template-columns: 44px minmax(0, 1fr); gap: 0 6px; padding: 14px 6px 14px 10px; }
+  :root[data-app] .dub-line > .dub-off { position: absolute; top: 4px; right: 4px; }
+  :root[data-app] .dub-when { padding-right: 44px; gap: 8px; }
+  :root[data-app] .dub-write { font-size: 18px; }
+  :root[data-app] .dub-write.is-first { font-size: 16px; }
+  :root[data-app] .dub-cues { flex-wrap: nowrap; overflow-x: auto; margin-inline: -56px -6px; padding-inline: 56px 12px; scrollbar-width: none; }
+  :root[data-app] .dub-cue { flex: none; height: 42px; padding: 0 15px; }
+  :root[data-app] .dub-row { padding: 14px 12px 12px; border-radius: var(--r-room); }
+  :root[data-app] .dub-veil { align-items: flex-end; padding: 0; }
+  :root[data-app] .dub-sheet { max-height: 94dvh; border-radius: 28px 28px 0 0; }
+  :root[data-app] .dub-sheet-top { padding: 22px 12px 10px 20px; }
+  :root[data-app] .dub-go.is-calm { gap: 7px; padding-inline: 10px; white-space: nowrap; font-size: 14.5px; }
+  :root[data-app] .dub-sheet-body { padding: 6px 16px 20px; }
+  :root[data-app] .dub-sheet-end { padding: 14px 16px 18px; }
+  :root[data-app] .dub-sheet-end .dub-go { flex: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-app] :is(.dub-caption > div, .dub-work, .dub-cues, .dub-veil, .dub-sheet, .dub-tongue.is-on, .dub-also > li, .dub-steps > li[data-step="now"]::before) { animation: none; }
+  :root[data-app] :is(.dub-knob, .dub-tongue, .dub-pill, .dub-cue, .dub-wide, .dub-go, .dub-line, .dub-bar > span, .dub-wide > svg) { transition: none; }
+}

@@ -48,7 +48,7 @@ export function RailPick<T extends string | number>({
             disabled={disabled}
             onClick={() => onChange(option.value)}
             className={`flex min-w-0 items-center justify-center gap-1.5 !rounded-full px-1 text-[13.5px] font-medium tabular-nums disabled:pointer-events-none disabled:opacity-45 ${
-              compact ? "h-9" : "h-10"
+              compact ? "h-9 [@media(pointer:coarse)]:h-10" : "h-10"
             } ${active ? PICKED : FREE}`}
           >
             {option.label}
@@ -323,7 +323,7 @@ export function RailReset({ onClick, label = "Reset settings" }: { onClick: () =
     <button
       type="button"
       onClick={onClick}
-      className="-ml-3 inline-flex h-9 items-center gap-2 rounded-full px-3 text-[13.5px] font-medium text-muted transition-colors hover:bg-hover hover:text-ink"
+      className="-ml-3 inline-flex h-9 [@media(pointer:coarse)]:h-10 items-center gap-2 rounded-full px-3 text-[13.5px] font-medium text-muted transition-colors hover:bg-hover hover:text-ink"
     >
       <RotateCcw size={14} aria-hidden />
       {label}

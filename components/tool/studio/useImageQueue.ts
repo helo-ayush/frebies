@@ -8,7 +8,7 @@ import {
   type DragEvent,
 } from "react";
 import type { StudioImage } from "./types";
-import { useFileIntake } from "./useFileIntake";
+import { ONE_FILE_NOTE, useFileIntake } from "./useFileIntake";
 
 export const DEFAULT_IMAGE_TYPES = [
   "image/jpeg",
@@ -231,12 +231,17 @@ export function useImageQueue({
     const remaining = maxFiles === undefined ? Infinity : Math.max(0, maxFiles - baseItems.length);
     const accepted: StudioImage[] = [];
     let skippedType = 0;
+    let skippedEmpty = 0;
     let skippedSize = 0;
     let skippedOverflow = 0;
 
     for (const file of incoming) {
       if (!isAcceptedFile(file)) {
         skippedType += 1;
+        continue;
+      }
+      if (file.size === 0) {
+        skippedEmpty += 1;
         continue;
       }
       if (maxSizeMB !== undefined && file.size > maxSizeMB * 1024 * 1024) {
@@ -264,11 +269,13 @@ export function useImageQueue({
       setError(
         skippedType > 0
           ? `Choose ${formatHint} files.`
-          : skippedSize > 0
-            ? `That file is larger than ${maxSizeMB} MB.`
-            : maxFiles === 1
-              ? `Only one ${noun} can be open at a time.`
-              : `You can add up to ${maxFiles} ${noun}s at a time.`,
+          : skippedEmpty > 0
+            ? "That file is empty."
+            : skippedSize > 0
+              ? `That file is larger than ${maxSizeMB} MB.`
+              : maxFiles === 1
+                ? `Only one ${noun} can be open at a time.`
+                : `You can add up to ${maxFiles} ${noun}s at a time.`,
       );
       return;
     }
@@ -286,8 +293,11 @@ export function useImageQueue({
     const messages: string[] = [];
     if (skippedType > 0) {
       messages.push(
-        `${skippedType} file${skippedType === 1 ? "" : "s"} skipped — use ${formatHint}.`,
+        `${skippedType} file${skippedType === 1 ? "" : "s"} skipped. Use ${formatHint}.`,
       );
+    }
+    if (skippedEmpty > 0) {
+      messages.push(`${skippedEmpty} empty file${skippedEmpty === 1 ? "" : "s"} left out.`);
     }
     if (skippedSize > 0) {
       messages.push(
@@ -297,7 +307,7 @@ export function useImageQueue({
     if (skippedOverflow > 0) {
       messages.push(
         maxFiles === 1
-          ? `Only one ${noun} can be open at a time.`
+          ? ONE_FILE_NOTE
           : `Only ${maxFiles} ${noun}s fit in one batch.`,
       );
     }

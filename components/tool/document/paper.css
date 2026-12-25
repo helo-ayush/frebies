@@ -1,0 +1,172 @@
+/*
+ * The paper desk of the document tools: the yellow room as a table top, with pages lying on it as real sheets.
+ * Everything here starts with pd-. Room colours come from components/clay/clay.css; the cursor's place on a sheet
+ * (--px, --py) from components/shell/PointerLight.tsx.
+ */
+
+:root { --ppr-shade: 20 20 30; --ppr-top: 0px; --ppr-spring: cubic-bezier(0.3, 1.45, 0.5, 1); --ppr-soft: cubic-bezier(0.22, 1, 0.36, 1); }
+
+/* ---------- The table ---------- */
+:root[data-app] .ppr-desk { --ppr-shade: 104 56 0; position: relative; display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; color: var(--on-room); background: radial-gradient(92% 74% at 44% 24%, color-mix(in srgb, var(--room) 82%, #fff1c4), var(--room) 80%); }
+:root[data-app="dark"] .ppr-desk { --ppr-shade: 62 32 0; }
+:root[data-app] .ppr-desk :focus-visible { outline-color: var(--on-room); }
+.ppr-top { position: sticky; top: var(--fb-bar); z-index: 8; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 10px; pointer-events: none; }
+.ppr-top > * { pointer-events: auto; }
+/* On a phone the pills leave a little before the end of the desk, so they never meet what floats at the bottom of it. */
+@media (max-width: 1023px) { :root[data-app] .ppr-desk:not([role="dialog"]) { margin: 8px; border-radius: var(--r-room); } .ppr-top { margin-bottom: 90px; } .ppr-top + * { margin-top: -90px; } }
+/* The file's name and the tabs share one line there: the count goes. */
+@media (max-width: 480px) { .ppr-top:has(> :nth-child(2)) .vw-file > p > span + span { display: none; } }
+.ppr-room { padding-top: 24px; }
+.ppr-scroll { flex: 1; min-width: 0; min-height: 280px; padding: 12px 14px 34px; }
+/* The bar over the bottom edge says how high it is; without one there is nothing to keep clear. */
+.ppr-desk:not(:has(> .ppr-foot)) { --ppr-base: 0px !important; }
+.ppr-foot { position: sticky; bottom: calc(var(--fb-dock, 0px) + 10px); z-index: 9; display: flex; justify-content: center; padding: 0 8px 8px; pointer-events: none; }
+.ppr-foot > * { pointer-events: auto; }
+@media (min-width: 1024px) {
+  .ppr-desk { --ppr-top: var(--ppr-head, 74px); }
+  .ppr-top { position: absolute; inset: 0 0 auto; padding: 14px; container: pdtop / inline-size; }
+  .ppr-scroll { position: absolute; inset: 0; min-height: 0; overflow: hidden auto; padding: calc(var(--ppr-top) + 14px) 34px calc(var(--ppr-base, 0px) + 30px); }
+  .ppr-foot { position: absolute; inset: auto 0 0; padding: 0 14px 14px; }
+  .ppr-foot[data-up] { padding-bottom: 74px; }
+  @container pdtop (max-width: 720px) { .ppr-word { display: none; } }
+}
+@media (max-width: 640px) { .ppr-word { display: none; } }
+
+/* What floats over the table is cream paper in both themes, so nothing on it follows the theme. */
+:root[data-app] .ppr-cream {
+  --c-canvas: 255 250 240; --c-panel: 255 251 243; --c-raised: 255 251 243; --c-tint: 251 243 226;
+  --c-ink: 31 21 0; --c-ink-2: 54 39 8; --c-on-ink: 255 244 220; --c-muted: 88 67 28; --c-faint: 110 86 42;
+  --c-line: 236 222 192; --c-line-soft: 243 232 208; --c-line-strong: 212 191 148;
+  --c-hover: 247 236 212; --c-active: 241 226 196; --c-key: 255 255 255;
+  --c-accent: 242 85 44; --c-accent-deep: 208 62 22; --c-accent-text: 172 44 8; --c-accent-soft: 253 228 208;
+  --c-danger: 172 26 18; --c-danger-soft: 253 226 214;
+  --btn: #1f1500; --btn-hover: #3b2a05; --btn-text: #ffe9b8;
+  --key-shadow: 0 1px 2px rgb(104 56 0 / 0.22), 0 0 0 1px rgb(104 56 0 / 0.06); --soft-shadow: none;
+  color: rgb(var(--c-ink)); color-scheme: light;
+}
+/* No weight on the display, so a pill or a key can be hidden on one kind of screen with a utility. */
+:where(.ppr-pill) { display: inline-flex; }
+.ppr-pill { align-items: center; gap: 4px; min-width: 0; max-width: 100%; min-height: 46px; padding: 4px; border-radius: 999px; background: rgb(var(--c-raised)); box-shadow: 0 1px 2px rgb(var(--ppr-shade) / 0.2), 0 12px 22px -12px rgb(var(--ppr-shade) / 0.7); }
+:where(.ppr-key) { display: grid; }
+.ppr-key { place-items: center; flex: none; width: 38px; height: 38px; border-radius: 999px; color: rgb(var(--c-muted)); transition: background-color 0.16s, color 0.16s, transform 0.25s var(--ppr-spring); }
+.ppr-key:hover { background: rgb(var(--c-hover)); color: rgb(var(--c-ink)); }
+.ppr-key:active { transform: scale(0.9); }
+.ppr-key:disabled { pointer-events: none; opacity: 0.35; }
+@media (hover: none) { .ppr-key { width: 40px; height: 40px; } }
+.ppr-key-word { width: auto !important; padding: 0 14px; font-size: 14px; font-weight: 500; }
+/* A quiet key straight on the table. */
+.ppr-bare { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 999px; color: var(--on-room-2); transition: background-color 0.16s, color 0.16s, opacity 0.16s, transform 0.25s var(--ppr-spring); }
+.ppr-bare:hover { background: color-mix(in srgb, var(--on-room) 13%, transparent); color: var(--on-room); }
+.ppr-bare:active { transform: scale(0.9); }
+@media (hover: none) { .ppr-bare { width: 40px; height: 40px; } }
+/* A big thin figure straight on the table. */
+
+/* ---------- Paper ---------- */
+.ppr-sheet { position: relative; border-radius: 5px; background: #fff; box-shadow: 0 0 0 0.5px rgb(var(--ppr-shade) / 0.28), 0 1px 1px rgb(var(--ppr-shade) / 0.2), 0 9px 14px -8px rgb(var(--ppr-shade) / 0.5), 0 24px 34px -20px rgb(var(--ppr-shade) / 0.62); transition: box-shadow 0.35s var(--ppr-soft); }
+/* Light falls on it from the top left. */
+.ppr-sheet::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(128deg, rgb(255 255 255 / 0) 52%, rgb(var(--ppr-shade) / 0.07)); pointer-events: none; }
+.ppr-sheet > canvas { position: relative; }
+.ppr-sheet > img, .ppr-sheet > canvas { display: block; width: 100%; height: 100%; border-radius: inherit; user-select: none; -webkit-user-drag: none; }
+.ppr-high { box-shadow: 0 0 0 0.5px rgb(var(--ppr-shade) / 0.22), 0 2px 3px rgb(var(--ppr-shade) / 0.16), 0 20px 24px -12px rgb(var(--ppr-shade) / 0.46), 0 44px 48px -26px rgb(var(--ppr-shade) / 0.66); }
+/* Words still to come on a page that is being drawn. */
+.ppr-blank { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 6.5%; padding: 13% 12%; animation: ppr-wait 1.4s ease-in-out infinite alternate; }
+.ppr-blank > span { display: block; flex: none; height: 3px; border-radius: 9px; background: #ece4d6; }
+@keyframes ppr-wait { from { opacity: 0.45; } to { opacity: 1; } }
+
+/* ---------- One place on the table: a page and its number ---------- */
+.ppr-cell { position: relative; min-width: 0; transform: translate(var(--shift, 0px), var(--rise, 0px)); transition: transform 0.55s var(--ppr-spring), opacity 0.3s; }
+.ppr-cell[data-deal] { animation: ppr-deal 0.55s var(--ppr-soft) both; animation-delay: calc(var(--i) * 26ms); }
+@keyframes ppr-deal { from { opacity: 0; transform: translate(calc(var(--shift, 0px) - 26px), -46px) rotate(-5deg) scale(1.05); } }
+.ppr-cell[data-away] { opacity: 0.3; }
+.ppr-hit { display: block; width: 100%; border-radius: 8px; text-align: left; outline-offset: 6px; -webkit-tap-highlight-color: transparent; }
+.ppr-slot { display: flex; align-items: center; justify-content: center; perspective: 900px; }
+.ppr-lean { position: relative; perspective: 1100px; transform: translateY(var(--up, 0px)); transition: transform 0.42s var(--ppr-spring), opacity 0.25s; }
+.ppr-lean[data-picked] { --up: -9px; }
+.ppr-lean[data-rest] { opacity: 0.8; transform: scale(0.93); }
+.ppr-lean[data-picked] .ppr-sheet { box-shadow: 0 0 0 0.5px rgb(var(--ppr-shade) / 0.22), 0 2px 3px rgb(var(--ppr-shade) / 0.16), 0 20px 24px -12px rgb(var(--ppr-shade) / 0.46), 0 44px 48px -26px rgb(var(--ppr-shade) / 0.66); }
+@media (hover: hover) {
+  .ppr-hit:hover .ppr-lean { transform: translateY(calc(var(--up, 0px) - 6px)) rotateX(calc(var(--py, 0) * -8deg)) rotateY(calc(var(--px, 0) * 10deg)) scale(1.025); opacity: 1; }
+  .ppr-hit:hover .ppr-sheet { box-shadow: 0 0 0 0.5px rgb(var(--ppr-shade) / 0.22), 0 2px 3px rgb(var(--ppr-shade) / 0.16), 0 20px 24px -12px rgb(var(--ppr-shade) / 0.46), 0 44px 48px -26px rgb(var(--ppr-shade) / 0.66); }
+}
+.ppr-hit:active .ppr-lean { transform: translateY(calc(var(--up, 0px) + 1px)) scale(0.985); transition-duration: 0.12s; }
+
+/* Picked or not: a round mark pressed onto the corner of the paper. */
+.ppr-tick { position: absolute; z-index: 1; top: 7px; right: 7px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 999px; background: rgb(255 250 240 / 0.94); color: transparent; box-shadow: inset 0 0 0 1.5px rgb(60 36 0 / 0.26); transition: background-color 0.18s, color 0.18s, box-shadow 0.18s, transform 0.4s var(--ppr-spring); }
+.ppr-hit:hover .ppr-tick { box-shadow: inset 0 0 0 1.5px rgb(60 36 0 / 0.6); }
+[data-on] .ppr-tick, .ppr-hit:hover [data-on] .ppr-tick { background: #1f1500; color: #ffe9b8; box-shadow: 0 0 0 2px #fff; transform: scale(1.08); }
+
+/* ---------- A page that turns into a picture ---------- */
+.ppr-flip { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform 0.8s cubic-bezier(0.3, 1.18, 0.45, 1); }
+.ppr-flip[data-over] { transform: rotateY(-180deg); }
+.ppr-flip > * { position: absolute; inset: 0; backface-visibility: hidden; }
+.ppr-flip > .ppr-print { position: absolute; transform: rotateY(180deg); }
+/* A photo print: thick white edge, a shine that passes once. */
+.ppr-print { position: relative; display: grid; width: 100%; height: 100%; place-items: center; overflow: hidden; padding: 6px; border-radius: 9px; background: #fffdf8; box-shadow: 0 0 0 0.5px rgb(var(--ppr-shade) / 0.25), 0 1px 2px rgb(var(--ppr-shade) / 0.22), 0 12px 18px -9px rgb(var(--ppr-shade) / 0.55), 0 28px 38px -22px rgb(var(--ppr-shade) / 0.66); }
+.ppr-print > img { display: block; max-width: 100%; max-height: 100%; border-radius: 4px; user-select: none; -webkit-user-drag: none; }
+.ppr-print::after { content: ""; position: absolute; inset: 0; background: linear-gradient(112deg, transparent 38%, rgb(255 255 255 / 0.85) 50%, transparent 62%) no-repeat; background-size: 260% 100%; background-position: 130% 0; pointer-events: none; }
+.ppr-flip[data-over] > .ppr-print::after, .ppr-print[data-shine]::after { animation: ppr-shine 0.9s 0.25s ease-out both; }
+@keyframes ppr-shine { from { background-position: 130% 0; } to { background-position: -60% 0; } }
+
+/* ---------- Where the scissors go ---------- */
+.ppr-cut { position: absolute; z-index: 2; top: -6px; width: 0; transition: left 0.55s var(--ppr-spring); pointer-events: none; }
+.ppr-cut::before { content: ""; position: absolute; inset: 0 auto 0 -1px; width: 2px; border-radius: 2px; background: repeating-linear-gradient(var(--on-room) 0 7px, transparent 7px 14px); opacity: 0.55; }
+.ppr-cut::after { content: ""; position: absolute; inset: 0 auto 0 -1px; width: 2px; border-radius: 2px; background: var(--on-room); transform: scaleY(0); transform-origin: 50% 0; transition: transform 0.35s ease-in; }
+.ppr-cut[data-done]::after { transform: none; }
+.ppr-snip { position: absolute; left: -15px; top: -20px; width: 30px; height: 40px; overflow: visible; filter: drop-shadow(0 5px 4px rgb(var(--ppr-shade) / 0.42)); opacity: 0; transition: opacity 0.2s; }
+.ppr-cut[data-first] .ppr-snip { opacity: 1; }
+.ppr-snip > g { transform-box: view-box; transform-origin: 15px 19px; transition: transform 0.3s var(--ppr-spring); }
+.ppr-snip > g:first-child { transform: rotate(9deg); }
+.ppr-snip > g:last-child { transform: rotate(-9deg); }
+.ppr-snip[data-snip] > g { animation: ppr-snip 0.32s ease-in-out infinite alternate; }
+.ppr-snip[data-snip] > g:last-child { animation-name: ppr-snap; }
+@keyframes ppr-snip { from { transform: rotate(16deg); } to { transform: rotate(0deg); } }
+@keyframes ppr-snap { from { transform: rotate(-16deg); } to { transform: rotate(0deg); } }
+
+/* ---------- Files as piles of paper ---------- */
+.ppr-pile { position: relative; }
+.ppr-pile > .ppr-under { position: absolute; inset: 0; border-radius: 5px; background: #fdf9f0; box-shadow: 0 0 0 0.5px rgb(var(--ppr-shade) / 0.3), 0 1px 1px rgb(var(--ppr-shade) / 0.2); }
+.ppr-pile > .ppr-under:first-child { box-shadow: 0 0 0 0.5px rgb(var(--ppr-shade) / 0.3), 0 12px 18px -8px rgb(var(--ppr-shade) / 0.55), 0 30px 40px -22px rgb(var(--ppr-shade) / 0.66); }
+.ppr-pile .ppr-sheet { box-shadow: 0 0 0 0.5px rgb(var(--ppr-shade) / 0.3), 0 0 3px rgb(var(--ppr-shade) / 0.3); }
+/* Parts move away from each other once they are cut. */
+.ppr-part { animation: ppr-part 0.7s var(--ppr-spring) both; animation-delay: calc(var(--i) * 34ms); }
+@keyframes ppr-part { from { opacity: 0; transform: translate(var(--from-x, 0px), var(--from-y, 0px)) rotate(var(--from-turn, 0deg)) scale(0.94); } 30% { opacity: 1; } }
+
+/* ---------- The lamp that reads a page ---------- */
+.ppr-scan { position: absolute; inset: 0; z-index: 3; pointer-events: none; transition: opacity 0.6s; }
+.ppr-scan[data-lit] { opacity: 0; }
+.ppr-scan-dark { position: absolute; inset: 0; border-radius: 5px; background: rgb(126 74 6 / 0.36); mix-blend-mode: multiply; transform: scaleY(calc(1 - var(--y))); transform-origin: 50% 100%; transition: transform 0.4s ease-out; }
+.ppr-scan-rail { position: absolute; inset: 0; transform: translateY(calc(var(--y) * 100%)); transition: transform 0.4s ease-out; }
+.ppr-scan-glow { position: absolute; left: 0; right: 0; top: -74px; height: 148px; background: radial-gradient(56% 50% at 50% 50%, rgb(255 214 110 / 0.75), rgb(255 200 80 / 0.28) 55%, transparent); mix-blend-mode: screen; }
+.ppr-scan-lamp { position: absolute; left: -20px; right: -20px; top: -7px; height: 14px; border-radius: 99px; background: linear-gradient(#fffef6, #ffe9a6 55%, #ffc94a); box-shadow: 0 0 0 1px rgb(255 255 255 / 0.65), 0 0 22px 5px rgb(255 212 96 / 0.95), 0 12px 16px -6px rgb(var(--ppr-shade) / 0.5); }
+.ppr-scan-lamp::before, .ppr-scan-lamp::after { content: ""; position: absolute; top: -5px; width: 24px; height: 24px; border-radius: 9px; background: linear-gradient(150deg, #ff7a52, #e2461e 70%); box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.4), 0 6px 8px -4px rgb(var(--ppr-shade) / 0.6); }
+.ppr-scan-lamp::before { left: -6px; }
+.ppr-scan-lamp::after { right: -6px; }
+@media (max-width: 640px) { .ppr-scan-lamp { left: -9px; right: -9px; } }
+.ppr-scan[data-wait] .ppr-scan-rail { opacity: 0; }
+/* What was read glows once more when it is all done, from the top down. */
+.ppr-wash { animation: ppr-wash 1.8s ease-out both; }
+@keyframes ppr-wash { 0% { opacity: 0; } 20%, 62% { opacity: 1; } 100% { opacity: 0; } }
+
+/* A finished file lands on the table. */
+.ppr-land { animation: ppr-land 0.6s var(--ppr-spring) both; }
+@keyframes ppr-land { from { opacity: 0; transform: translateY(-34px) rotate(-1.6deg) scale(1.03); } }
+
+/* ---------- Soft fields in the controls: no boxes ---------- */
+:root[data-app] .ppr-field { display: block; width: 100%; height: 46px; padding: 0 16px; border: 0; border-radius: var(--r-lg); background-color: rgb(var(--c-hover)); color: rgb(var(--c-ink)); font-size: 14.5px; outline: none; transition: background-color 0.16s, box-shadow 0.16s; }
+:root[data-app] .ppr-field::placeholder { color: rgb(var(--c-faint)); }
+:root[data-app] .ppr-field:hover { background-color: rgb(var(--c-active)); }
+:root[data-app] .ppr-field:focus { background-color: rgb(var(--c-raised)); box-shadow: inset 0 0 0 1.5px rgb(var(--c-ink)); }
+:root[data-app] .ppr-field[aria-invalid="true"] { box-shadow: inset 0 0 0 1.5px rgb(var(--c-danger)); }
+:root[data-app] select.ppr-field { appearance: none; padding-right: 40px; cursor: pointer; background-repeat: no-repeat; background-position: right 16px center; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%23807a75' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 4l4 4 4-4'/%3E%3C/svg%3E"); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ppr-cell[data-deal], .ppr-part, .ppr-land, .ppr-blank, .ppr-snip[data-snip] > g, .ppr-flip[data-over] > .ppr-print::after, .ppr-print[data-shine]::after { animation: none; }
+  .ppr-cell, .ppr-lean, .ppr-flip, .ppr-cut, .ppr-scan-dark, .ppr-scan-rail, .ppr-tick, .ppr-key, .ppr-bare { transition: none; }
+  .ppr-hit:hover .ppr-lean { transform: translateY(var(--up, 0px)); }
+}
+
+/* Little sheets in the choices of the rail. */
+.ppr-mini { display: grid; grid-template: 100% / 100%; place-items: center; width: 100%; height: 46px; filter: drop-shadow(0 0 0.6px rgb(60 36 0 / 0.5)) drop-shadow(0 4px 4px rgb(60 36 0 / 0.2)); transition: transform 0.4s var(--ppr-spring); }
+.ppr-mini > svg { max-width: 100%; height: 100%; overflow: visible; }
+@media (hover: hover) { button:hover > .ppr-mini { transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .ppr-mini { transition: none; } button:hover > .ppr-mini { transform: none; } }

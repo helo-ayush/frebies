@@ -14,10 +14,13 @@
 
 import { Children, useEffect, useRef, type ReactNode } from "react";
 import { ArrowLeftRight, Check, Download, Info, Loader2, RotateCcw, TriangleAlert, X } from "lucide-react";
+import { PillTabs } from "@/components/tool/viewer/StageHead";
 import { buttonClasses } from "@/components/ui/Button";
 
 /** Height that makes a studio fill the screen under the top bar and tool header. */
 export const STUDIO_HEIGHT = "lg:h-[calc(100dvh-var(--fb-bar)-var(--fb-head))] lg:min-h-[540px]";
+/** The same for a stage with a shelf under it: it ends 12px above the window's edge, like every other room. */
+export const STAGE_HEIGHT = "lg:h-[calc(100dvh-var(--fb-bar)-var(--fb-head)-12px)] lg:min-h-[528px]";
 /** Stage on the left, settings rail on the right. The rail's width (--fb-rail, app/app-theme.css) is the visitor's: see StudioRail. */
 export const STUDIO_GRID = "studio-grid grid lg:grid-cols-[minmax(0,1fr)_var(--fb-rail)]";
 
@@ -91,43 +94,8 @@ export function StageFoot({ children, className = "" }: { children: ReactNode; c
   return <div className={`shrink-0 border-t border-line bg-panel ${className}`}>{children}</div>;
 }
 
-/** The picked option of a joined control: a raised key on a soft track. */
-const ON = "bg-key text-ink";
-
-/** Joined toggle buttons for a stage bar. */
-export function ToolTabs<T extends string>({
-  options,
-  value,
-  onChange,
-  label,
-}: {
-  options: readonly { value: T; label: ReactNode; title?: string }[];
-  value: T;
-  onChange: (value: T) => void;
-  label: string;
-}) {
-  return (
-    <div role="group" aria-label={label} className="flex rounded-full bg-active p-[3px]">
-      {options.map((option) => {
-        const active = option.value === value;
-        return (
-          <button
-            key={option.value}
-            type="button"
-            aria-pressed={active}
-            title={option.title}
-            onClick={() => onChange(option.value)}
-            className={`inline-flex h-[32px] items-center gap-1.5 rounded-full px-3.5 text-[13.5px] font-medium transition-colors max-lg:h-9 ${
-              active ? ON : "text-muted hover:text-ink"
-            }`}
-          >
-            {option.label}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
+/** One of a few views of the stage. */
+export const ToolTabs = PillTabs;
 
 /** Square icon button for a stage bar. */
 export function ToolIcon({
@@ -156,7 +124,7 @@ export function ToolIcon({
       aria-pressed={active}
       title={label}
       data-slot={slot}
-      className={`grid h-9 w-9 shrink-0 place-items-center rounded-full transition-colors disabled:pointer-events-none disabled:opacity-35 ${
+      className={`grid h-9 w-9 shrink-0 place-items-center rounded-full transition-colors disabled:pointer-events-none disabled:opacity-35 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 ${
         active ? "bg-active text-ink" : "text-muted hover:bg-hover hover:text-ink"
       } ${className}`}
     >
@@ -274,9 +242,7 @@ export function QuickPick<T extends string | number>({
             type="button"
             aria-pressed={active}
             onClick={() => onChange(option.value)}
-            className={`h-9 min-w-[56px] shrink-0 rounded-full border px-3.5 text-[13.5px] font-medium ${
-              active ? "border-ink bg-active text-ink" : "border-line-strong bg-raised text-muted"
-            }`}
+            className={`app-key h-10 min-w-[58px] shrink-0 !rounded-full px-4 text-[14px] font-medium ${active ? "is-on" : ""}`}
           >
             {option.label}
           </button>
@@ -443,7 +409,7 @@ export function SecondaryAction({
       disabled={disabled}
       title={title}
       data-sound={sound}
-      className={buttonClasses("secondary", "md", "!h-10 px-3")}
+      className={buttonClasses("secondary", "md", "px-3 [@media(pointer:coarse)]:!h-10")}
     >
       {icon}
       <span className="truncate">{children}</span>
@@ -700,7 +666,7 @@ export function Segmented<T extends string>({
             title={option.title}
             disabled={disabled || option.disabled}
             onClick={() => onChange(option.value)}
-            className={`min-w-0 truncate rounded-full px-1.5 text-[14px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-45 h-9 ${
+            className={`min-w-0 truncate rounded-full px-1.5 text-[14px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-45 h-9 [@media(pointer:coarse)]:h-10 ${
               active ? "text-ink" : "text-muted hover:text-ink"
             }`}
           >
@@ -749,9 +715,7 @@ export function OptionCard({
       </span>
       <span
         aria-hidden
-        className={`grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full ${
-          active ? "bg-ink text-on-ink" : "border border-line-strong text-transparent"
-        }`}
+        className="key-mark"
       >
         <Check size={12} strokeWidth={3.2} />
       </span>

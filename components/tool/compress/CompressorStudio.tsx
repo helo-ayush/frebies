@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { Download, ImagePlus, Minimize2, Square } from "lucide-react";
 import {
   ActionRow,
-  FileRow,
   Note,
   PrimaryAction,
   QuickPick,
@@ -12,14 +11,16 @@ import {
   StartOverAction,
   StudioFrame,
   StudioStage,
-  ToolIcon,
 } from "@/components/tool/kit";
-import { FileThumb, Filmstrip } from "@/components/tool/viewer/Filmstrip";
-import { ImageViewer, ViewTabs, type ViewMode } from "@/components/tool/viewer/ImageViewer";
+import { useHeldFile } from "@/components/tool/paid/useHeldFile";
+import { Filmstrip } from "@/components/tool/viewer/Filmstrip";
+import { ImageViewer, type ViewMode } from "@/components/tool/viewer/ImageViewer";
 import { StudioDropzone } from "@/components/tool/studio/StudioDropzone";
 import { stripSource, useImageQueue } from "@/components/tool/studio/useImageQueue";
 import type { StudioImage } from "@/components/tool/studio/types";
 import { SizeMeter } from "./SizeMeter";
+import { Spread } from "./Spread";
+import { PILL_ROOM, StageFile } from "./StageFile";
 import {
   ImageCompressSettings,
   DEFAULT_COMPRESS_SETTINGS,
@@ -34,6 +35,7 @@ import {
 } from "@/lib/image/encode";
 import { LIVE_PREVIEW_MAX_PIXELS, breathe, readImageSize } from "@/lib/image/decode";
 import { failureSummary, imageErrorMessage } from "@/lib/image/errors";
+import { asFileList } from "@/lib/held-file";
 import { zipFiles } from "@/lib/image/zip";
 import {
   maxEdgeOf,
@@ -57,6 +59,8 @@ function sourceFormat(file: File | undefined): string {
 type CompressorStudioResult = CompressOutcome & {
   previewUrl: string;
   name: string;
+  /** What the file is, as it is shown: "WebP". */
+  kind: string;
   /** The settings this file was made with. See `settingsKey` in the studio. */
   settingsKey: string;
 };
@@ -80,14 +84,19 @@ export function CompressorStudio() {
     onDrop,
     removeItem,
     clearAll,
+    acceptFiles,
   } = useImageQueue({
     // No limit on file size or count: everything runs on this device.
     formatHint: "JPG, PNG, WebP, AVIF, HEIC or BMP",
     thumbnails: true,
   });
 
+  useHeldFile(activeItem?.file ?? null, (file, _settings, more) => acceptFiles(asFileList(file, more)));
+
   const [settings, setSettings] = useState<CompressSettings>(DEFAULT_COMPRESS_SETTINGS);
-  const [viewMode, setViewMode] = useState<ViewMode>("after");
+  const [viewMode, setViewMode] = useState<ViewMode>("compare");
+  /** A batch opens as prints on a table; a click on one shows it large. */
+  const [table, setTable] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
   const [noticeTone, setNoticeTone] = useState<"success" | "error" | "info">("success");
   const [busy, setBusy] = useState(false);
@@ -156,6 +165,9 @@ export function CompressorStudio() {
     const format = resolveOutputFormat(settings, file, size);
     return {
       ...sharedOptions,
+      // Someone who asks for a JPG gets a JPG, even when the PNG was smaller: only a file that already is
+      // the wanted format (or "Auto") may be handed back as it came.
+      keepOriginalIfLarger: settings.keepSmaller && (settings.format === "auto" || file.type === `image/${format}`),
       sourceSize: size ? { width: size.width, height: size.height } : undefined,
       format,
       backgroundColor:
@@ -249,16 +261,16 @@ export function CompressorStudio() {
   }
 
   /** Compresses one image with the current settings. Every result is made here. */
-  async function compressItem(item: StudioImage): Promise<CompressorStudioResult> {
-    const outcome = await compressFile(item.file, compressOptions(item.file, item));
+  async function compressItem(item: StudioImage, signal?: AbortSignal): Promise<CompressorStudioResult> {
+    const outcome = await compressFile(item.file, compressOptions(item.file, item), signal);
     return {
       ...outcome,
       previewUrl: URL.createObjectURL(outcome.blob),
-      name: outputFilename(
-        item.file.name,
-        outcome.format,
-        outcome.keptOriginal ? "-original" : "-compressed",
-      ),
+      // The original kept as it is also keeps its own ending: its bytes are still a PNG, say.
+      name: outcome.keptOriginal
+        ? outputFilename(item.file.name, outcome.format, "-original").replace(/\.[^.]+$/, /\.[^./\\]+$/.exec(item.file.name)?.[0].toLowerCase() ?? "")
+        : outputFilename(item.file.name, outcome.format, "-compressed"),
+      kind: outcome.keptOriginal ? sourceFormat(item.file) : FORMAT_LABEL[outcome.format],
       settingsKey,
     };
   }
@@ -300,7 +312,6 @@ export function CompressorStudio() {
               entry = await compressItem(item);
               fresh[item.id] = entry;
             } catch (thrown) {
-              console.error("Compression failed:", thrown);
               failed.push({ id: item.id, name: item.file.name, message: imageErrorMessage(thrown) });
               continue;
             }
@@ -353,6 +364,7 @@ export function CompressorStudio() {
     }
 
     let cancelled = false;
+    const stop = new AbortController();
     setPreviewBusy(true);
 
     previewTimerRef.current = window.setTimeout(() => {
@@ -375,7 +387,7 @@ export function CompressorStudio() {
           return;
         }
         try {
-          const entry = await compressItem(activeItem);
+          const entry = await compressItem(activeItem, stop.signal);
           // Superseded by newer settings or another image while it was encoding.
           if (cancelled) {
             revokePreview(entry);
@@ -388,7 +400,6 @@ export function CompressorStudio() {
             return { ...prev, [activeItem.id]: entry };
           });
         } catch (err) {
-          console.error("Live compression preview failed:", err);
           // No result could be made for these settings: stop showing the outdated one.
           if (!cancelled) {
             setFailure(activeItem.id, { message: imageErrorMessage(err), settingsKey });
@@ -409,6 +420,7 @@ export function CompressorStudio() {
 
     return () => {
       cancelled = true;
+      stop.abort();
       if (previewTimerRef.current) {
         window.clearTimeout(previewTimerRef.current);
       }
@@ -438,6 +450,7 @@ export function CompressorStudio() {
       return;
     }
     setBusy(true);
+    setTable(true);
     setNotice(null);
     setProgress({ current: 0, total: items.length });
     stopRef.current = false;
@@ -527,13 +540,18 @@ export function CompressorStudio() {
         : ""
       : settings.goal === "percent"
         ? ` by ${settings.percent}%`
-        : ` at ${settings.quality}% quality`;
+        : ` at ${settings.quality}%`;
 
   function startOver() {
     clearAll();
+    setTable(true);
     setFailures({});
     setNotice(null);
   }
+
+  const heaviest = Math.max(1, ...items.map((item) => item.file.size));
+  /** One to five sheets under a print: how heavy its file is next to the heaviest one. */
+  const sheetsOf = (bytes: number) => Math.max(1, Math.round((bytes / heaviest) * 5));
 
   const fileButtons = (
     <>
@@ -579,7 +597,7 @@ export function CompressorStudio() {
           label={
             isBatch || !activeResult
               ? `Download ${doneCount} images (ZIP)`
-              : `Download ${FORMAT_LABEL[activeResult.format]}`
+              : `Download ${activeResult.kind}`
           }
           busyLabel="Preparing ZIP…"
           icon={<Download size={16} aria-hidden />}
@@ -658,66 +676,108 @@ export function CompressorStudio() {
             onDrop={onDrop}
             className="flex min-h-0 min-w-0 flex-1 flex-col"
           >
-            <FileRow
-              flush
-              className="border-b border-line"
-              icon={<FileThumb src={stripSource(activeItem)} />}
-              name={activeItem.file.name}
-              meta={
-                <>
-                  {formatBytes(activeItem.file.size)}
-                  {dimensions ? ` · ${dimensions.width} × ${dimensions.height} px` : ""}
-                  {shownResult && resized ? ` → ${shownResult.width} × ${shownResult.height} px` : ""}
-                </>
-              }
-              onReplace={() => openPicker(activeItem.id)}
-              onRemove={() => removeItem(activeItem.id)}
-            >
-              {shownResult ? (
-                <ViewTabs mode={viewMode} onChange={setViewMode} afterLabel="Compressed" />
-              ) : null}
-              {isBatch && activeResult ? (
-                <ToolIcon
-                  label={`Save only ${activeResult.name}`}
-                  onClick={() => downloadBlob(activeResult.blob, activeResult.name)}
-                >
-                  <Download size={16} aria-hidden />
-                </ToolIcon>
-              ) : null}
-            </FileRow>
-
-            <ImageViewer
-              title={activeItem.file.name}
-              before={{
-                src: activeItem.preview,
-                width: dimensions?.width ?? shownResult?.width ?? 1,
-                height: dimensions?.height ?? shownResult?.height ?? 1,
-                label: "Original",
-                note: formatBytes(activeItem.file.size),
-                alt: `Original ${activeItem.file.name}`,
-              }}
-              after={
-                shownResult
-                  ? {
-                      src: shownResult.previewUrl,
-                      width: shownResult.width,
-                      height: shownResult.height,
-                      label: FORMAT_LABEL[shownResult.format],
-                      note: formatBytes(shownResult.bytes),
-                      alt: `Compressed ${activeItem.file.name}`,
+            {isBatch && table ? (
+              <Spread
+                label="Images in this batch"
+                running={compressing}
+                progress={progress ? Math.max(0, (progress.current - 0.5) / progress.total) : undefined}
+                busyLabel={progress ? `${progress.current} of ${progress.total}` : undefined}
+                dragging={dragging}
+                onAdd={() => openPicker()}
+                onRemove={removeItem}
+                onOpen={(id) => {
+                  setActiveId(id);
+                  setTable(false);
+                }}
+                pieces={items.map((item, index) => {
+                  const made = currentResult(item.id);
+                  const failure = made ? null : currentFailure(item.id);
+                  const saved = made ? reductionPercent(made.originalBytes, made.bytes) : 0;
+                  return {
+                    id: item.id,
+                    name: item.file.name,
+                    // On the table the compressed copy looks the same: show the small one.
+                    src: stripSource(item),
+                    width: item.width,
+                    height: item.height,
+                    sheets: made ? Math.round(sheetsOf(item.file.size) * Math.min(1, made.bytes / made.originalBytes)) : sheetsOf(item.file.size),
+                    state: made ? "done" : failure ? "failed" : compressing && progress?.current === index + 1 ? "busy" : undefined,
+                    figure: made ? formatBytes(made.bytes) : failure ? "Not done" : formatBytes(item.file.size),
+                    line: made ? (saved > 0 ? `${saved}% smaller` : "Same size") : item.file.name,
+                    title: `${item.file.name} · ${formatBytes(item.file.size)}${made ? ` → ${formatBytes(made.bytes)}` : failure ? ` · ${failure.message}` : ""}`,
+                  };
+                })}
+              >
+                <div className="ti-over">
+                  <div className="ti-file">
+                    <div className="vw-pill ti-name">
+                      <p className="!px-4">
+                        <span>{count} images</span>
+                        <span>{formatBytes(totalInputBytes)}</span>
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </Spread>
+            ) : (
+              <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+                <ImageViewer
+                  title={activeItem.file.name}
+                  topRoom={PILL_ROOM}
+                  lean={Boolean(shownResult)}
+                  before={{
+                    src: activeItem.preview,
+                    width: dimensions?.width ?? shownResult?.width ?? 1,
+                    height: dimensions?.height ?? shownResult?.height ?? 1,
+                    label: "Original",
+                    note: formatBytes(activeItem.file.size),
+                    alt: `Original ${activeItem.file.name}`,
+                  }}
+                  after={
+                    shownResult
+                      ? {
+                          src: shownResult.previewUrl,
+                          width: shownResult.width,
+                          height: shownResult.height,
+                          label: shownResult.kind,
+                          note: formatBytes(shownResult.bytes),
+                          alt: `Compressed ${activeItem.file.name}`,
+                        }
+                      : null
+                  }
+                  mode={viewMode}
+                  onModeChange={setViewMode}
+                  busy={previewBusy || compressing}
+                  busyLabel={compressing && progress ? `${progress.current} of ${progress.total}` : "Compressing"}
+                  progress={compressing && progress && progress.total > 1 ? (progress.current - 0.5) / progress.total : undefined}
+                  dragging={dragging}
+                  dropLabel="Drop to add"
+                />
+                {dragging ? null : (
+                  <StageFile
+                    src={stripSource(activeItem)}
+                    name={activeItem.file.name}
+                    meta={
+                      <>
+                        {formatBytes(activeItem.file.size)}
+                        {dimensions ? ` · ${dimensions.width} × ${dimensions.height}` : ""}
+                        {shownResult && resized ? ` → ${shownResult.width} × ${shownResult.height}` : ""}
+                      </>
                     }
-                  : null
-              }
-              mode={viewMode}
-              onModeChange={setViewMode}
-              busy={previewBusy || compressing}
-              busyLabel={compressing && progress ? `${progress.current} of ${progress.total}` : "Compressing"}
-              progress={compressing && progress && progress.total > 1 ? (progress.current - 0.5) / progress.total : undefined}
-              dragging={dragging}
-              dropLabel="Drop to add"
-            />
+                    count={count}
+                    onAll={() => setTable(true)}
+                    onAdd={isBatch ? undefined : () => openPicker()}
+                    onReplace={() => openPicker(activeItem.id)}
+                    onRemove={() => removeItem(activeItem.id)}
+                    onSave={isBatch && activeResult ? () => downloadBlob(activeResult.blob, activeResult.name) : undefined}
+                    saveLabel={activeResult ? `Save only ${activeResult.name}` : undefined}
+                    tabs={shownResult ? { mode: viewMode, onChange: setViewMode, afterLabel: "Compressed" } : null}
+                  />
+                )}
+              </div>
+            )}
 
-            {isBatch ? (
+            {isBatch && !table ? (
               <Filmstrip
                 label="Images in this batch"
                 addLabel="Add more images"
@@ -747,7 +807,7 @@ export function CompressorStudio() {
               />
             ) : null}
 
-            <div className="app-desk-edge flex shrink-0 gap-2 px-3 pb-3 lg:hidden [&>*]:flex-1">{fileButtons}</div>
+            <div className="flex shrink-0 gap-2 px-3 pb-3 pt-1 lg:hidden [&>*]:flex-1">{fileButtons}</div>
           </div>
         )}
 

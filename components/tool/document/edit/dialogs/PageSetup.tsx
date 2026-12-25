@@ -29,7 +29,7 @@ function PaperFields({
   const landscape = size.w > size.h;
   const { points, step, digits } = UNITS[unit];
   const length = (label: string, value: number, set: (value: number) => void) => (
-    <label className="flex items-center gap-2 text-[13px]">
+    <label className="flex items-center gap-2.5 text-[14px]">
       {label}
       <NumberBox
         label={label}
@@ -60,7 +60,7 @@ function PaperFields({
           ...(found ? [] : [{ value: "custom", label: "Custom" }]),
         ]}
       />
-      <div className="mt-3.5 flex flex-wrap items-center gap-x-5 gap-y-3">
+      <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3">
         <Choice
           label="Which way it lies"
           value={landscape ? "landscape" : "portrait"}
@@ -78,7 +78,7 @@ function PaperFields({
           aria-label="Unit"
           value={unit}
           onChange={(event) => onUnit(event.target.value as Unit)}
-          className="fb-input !h-9 !w-[76px] !px-2.5 !text-[13.5px]"
+          className="ped-field !h-10 !w-[98px]"
         >
           {(Object.keys(UNITS) as Unit[]).map((item) => (
             <option key={item} value={item}>
@@ -121,10 +121,10 @@ function MarginFields({
               setCustom(false);
               onChange(item.margin);
             }}
-            className={`grid place-items-center gap-2 rounded-lg border px-1 pb-2 pt-3 transition-colors ${on === item.id ? "fb-ed-tile-on" : "border-line-strong bg-raised hover:bg-hover"}`}
+            className="ped-tile grid place-items-center gap-2.5 px-1 pb-2.5 pt-4"
           >
             <MarginArt margin={item.margin} />
-            <span className="text-[12.5px] leading-4">{item.label}</span>
+            <span className="text-[13px] leading-4">{item.label}</span>
           </button>
         ))}
         <button
@@ -135,10 +135,10 @@ function MarginFields({
             setCustom(true);
             if (!value) onChange(STANDARD);
           }}
-          className={`grid place-items-center gap-2 rounded-lg border px-1 pb-2 pt-3 transition-colors max-sm:col-span-2 ${on === "custom" ? "fb-ed-tile-on" : "border-line-strong bg-raised hover:bg-hover"}`}
+          className="ped-tile grid place-items-center gap-2.5 px-1 pb-2.5 pt-4 max-sm:col-span-2"
         >
           <MarginArt margin={value ?? STANDARD} />
-          <span className="text-[12.5px] leading-4">Custom</span>
+          <span className="text-[13px] leading-4">Custom</span>
         </button>
       </div>
       {on === "custom" && value ? (
@@ -146,7 +146,7 @@ function MarginFields({
           <MarginBoxes value={value} unit={unit} most={size} onChange={onChange} onUnit={onUnit} />
         </div>
       ) : preset && preset.margin ? (
-        <p className="mt-2.5 text-[13px] text-muted">{preset.hint}</p>
+        <p className="mt-2.5 text-[14px] text-muted">{preset.hint}</p>
       ) : null}
     </>
   );
@@ -157,8 +157,8 @@ function Sample({ size, margin }: { size: Size; margin: Margin | null }) {
   const k = Math.min(132 / size.w, 170 / size.h);
   const m = margin ?? { top: 0, right: 0, bottom: 0, left: 0 };
   return (
-    <div className="grid h-[208px] place-items-center rounded-xl bg-hover">
-      <div className="relative fb-ed-paper rounded-[2px] bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.07),0_6px_16px_-6px_rgb(0_0_0/0.25)]" style={{ width: size.w * k, height: size.h * k }}>
+    <div className="ped-mat h-[230px]">
+      <div className="ped-sheet fb-ed-paper relative rounded-[3px] bg-white transition-[width,height] duration-300 ease-out motion-reduce:transition-none" style={{ width: size.w * k, height: size.h * k }}>
         {margin ? (
           <span
             className="absolute border border-dashed border-faint/70"
@@ -183,10 +183,10 @@ export function NewDialog({ store, open, onClose }: { store: EditorStore; open: 
       title="New document"
       open={open}
       onClose={onClose}
-      width={760}
+      width={880}
       foot={
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <label className="flex items-center gap-2.5 text-[13.5px]">
+          <label className="flex items-center gap-3 text-[14.5px]">
             Pages
             <NumberBox
               label="How many pages"
@@ -197,22 +197,22 @@ export function NewDialog({ store, open, onClose }: { store: EditorStore; open: 
               onChange={(value) => setCount(Math.round(value))}
             />
           </label>
-          {dirty ? <p className="text-[13px] text-danger">The file that is open will be closed.</p> : null}
+          {dirty ? <p className="text-[14px] text-danger">The file that is open will be closed.</p> : null}
           <button
             type="button"
             onClick={() => {
               store.startBlank({ ...size, margin, count });
               onClose();
             }}
-            className="fb-btn min-w-[112px]"
+            className="fb-btn !h-11 min-w-[128px] !px-6 !text-[15px]"
           >
             Create
           </button>
         </div>
       }
     >
-      <div className="sm:grid sm:grid-cols-[minmax(0,1fr)_200px]">
-        <div className="">
+      <div className="sm:grid sm:grid-cols-[minmax(0,1fr)_222px]">
+        <div>
           <Part title="Paper">
             <PaperFields size={size} unit={unit} onChange={setSize} onUnit={onUnit} />
           </Part>
@@ -220,9 +220,9 @@ export function NewDialog({ store, open, onClose }: { store: EditorStore; open: 
             <MarginFields value={margin} size={size} unit={unit} onChange={setMarginValue} onUnit={onUnit} />
           </Part>
         </div>
-        <div className="hidden pb-6 pr-6 pt-1 sm:block">
+        <div className="hidden pb-7 pr-8 sm:block">
           <Sample size={size} margin={margin} />
-          <p className="fb-num mt-3 text-center text-[12.5px] text-muted">
+          <p className="fb-num mt-3 text-center text-[14px] text-muted">
             {Number((size.w / UNITS[unit].points).toFixed(UNITS[unit].digits))} ×{" "}
             {Number((size.h / UNITS[unit].points).toFixed(UNITS[unit].digits))} {UNITS[unit].label}
           </p>
@@ -255,7 +255,7 @@ export function SizeDialog({ store, open, onClose }: { store: EditorStore; open:
       title="Size and margins"
       open={open}
       onClose={onClose}
-      width={680}
+      width={760}
       foot={
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Choice
@@ -278,7 +278,7 @@ export function SizeDialog({ store, open, onClose }: { store: EditorStore; open:
               if (!sameMargin(page.margin, margin, 0.4)) setMargin(store, margin, reach);
               onClose();
             }}
-            className="fb-btn min-w-[112px] max-sm:flex-1"
+            className="fb-btn !h-11 min-w-[128px] !px-6 !text-[15px] max-sm:flex-1"
           >
             Apply
           </button>
@@ -288,7 +288,7 @@ export function SizeDialog({ store, open, onClose }: { store: EditorStore; open:
       <Part title="Paper">
         <PaperFields size={size} unit={unit} onChange={setSize} onUnit={onUnit} />
         {resized ? (
-          <p className="mt-3 text-[13px] text-muted">What is on the pages keeps its size and stays in the middle.</p>
+          <p className="mt-3 text-[14px] text-muted">What is on the pages keeps its size and stays in the middle.</p>
         ) : null}
       </Part>
       <Part title="Margins">

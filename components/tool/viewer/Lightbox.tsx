@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
-import { ToolIcon } from "@/components/tool/kit";
 import { Filmstrip } from "./Filmstrip";
 import { ImageViewer } from "./ImageViewer";
+import "./viewer.css";
 
-/** Full-window modal with a title bar. Native dialog, so focus stays inside. */
+/** Full-window modal with the name on the left and the way out on the right. Native dialog, so focus stays inside. */
 export function Lightbox({
   open,
   onClose,
@@ -60,20 +60,22 @@ export function Lightbox({
       onKeyDown={(event) => {
         if (onKey?.(event.key)) event.preventDefault();
       }}
-      className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none border-0 bg-canvas p-0 text-ink open:flex open:flex-col"
+      className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none border-0 bg-tint p-0 text-ink open:flex open:flex-col"
     >
       {open ? (
         <>
-          <div className="fb-result shrink-0 border-b border-line bg-panel">
-            <div className="flex min-h-[56px] items-center gap-2 py-2 pl-4 pr-2 sm:pl-5 sm:pr-3">
+          <div className="fb-result shrink-0">
+            <div className="flex min-h-[60px] items-center gap-2 pl-5 pr-3 pt-3 sm:pl-6 sm:pr-4">
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[14.5px] font-semibold">{title}</p>
-                {meta ? <p className="fb-num mt-0.5 truncate text-[13px] text-muted">{meta}</p> : null}
+                <p className="app-h3 truncate">{title}</p>
+                {meta ? <p className="fb-num mt-0.5 truncate text-[14px] text-muted">{meta}</p> : null}
               </div>
               {actions}
-              <ToolIcon label="Close viewer" onClick={() => ref.current?.close()} slot="viewer-close" className="[@media(hover:none)]:h-10 [@media(hover:none)]:w-10">
-                <X size={18} aria-hidden />
-              </ToolIcon>
+              <span className="vw-pill flex p-1">
+                <button type="button" aria-label="Close viewer" title="Close viewer" onClick={() => ref.current?.close()} data-slot="viewer-close" className="vw-key">
+                  <X size={18} aria-hidden />
+                </button>
+              </span>
             </div>
           </div>
           <div className="flex min-h-0 flex-1 flex-col">{children}</div>

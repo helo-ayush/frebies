@@ -34,23 +34,14 @@ export function Contents({ sections }: { sections: Entry[] }) {
   }, [sections]);
 
   return (
-    <ul className="border-l border-line">
-      {sections.map((section) => {
-        const on = section.id === current;
-        return (
-          <li key={section.id}>
-            <a
-              href={`#${section.id}`}
-              aria-current={on ? "location" : undefined}
-              className={`-ml-px flex min-h-10 items-center border-l-[1.5px] py-1.5 pl-3.5 pr-2 text-[13.5px] leading-[1.35] -outline-offset-2 transition-colors duration-150 xl:min-h-8 ${
-                on ? "border-ink font-medium text-ink" : "border-transparent text-muted hover:border-line-strong hover:text-ink"
-              }`}
-            >
-              {section.title}
-            </a>
-          </li>
-        );
-      })}
+    <ul className="lg-links">
+      {sections.map((section) => (
+        <li key={section.id}>
+          <a href={`#${section.id}`} aria-current={section.id === current ? "location" : undefined}>
+            {section.title}
+          </a>
+        </li>
+      ))}
     </ul>
   );
 }

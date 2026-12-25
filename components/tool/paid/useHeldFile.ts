@@ -4,6 +4,9 @@ import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { dropHeldFile, readHeldFile } from "@/lib/held-file";
 
+/** How long the kept copy outlives being picked up, in case the page loads a second time right after. */
+const SETTLED_MS = 4000;
+
 /**
  * Puts a file that was carried here on the stage: dropped on the dashboard or the
  * home page, or left behind (with its settings) at the sign-in gate. `file` is what
@@ -17,13 +20,20 @@ export function useHeldFile(file: File | null, restore: (file: File, settings: u
 
   useEffect(() => {
     let off = false;
+    let settled: number | undefined;
     void readHeldFile(pathname).then((held) => {
       if (off || !held) return;
-      void dropHeldFile(pathname);
+      settled = window.setTimeout(() => {
+        // Not a newer one that the sign-in gate left in the meantime.
+        void readHeldFile(pathname).then((now) => {
+          if (now?.at === held.at) void dropHeldFile(pathname);
+        });
+      }, SETTLED_MS);
       if (!latest.current.file) latest.current.restore(held.file, held.settings, held.more ?? []);
     });
     return () => {
       off = true;
+      window.clearTimeout(settled);
     };
   }, [pathname]);
 

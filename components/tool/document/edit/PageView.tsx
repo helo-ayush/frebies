@@ -34,7 +34,7 @@ import {
 import { cellSpot, markRects, ruledCell } from "./marking";
 import { bounds, type Box, type Point } from "./engine/matrix";
 import { shapeDef } from "./engine/shape-kinds";
-import { shapeParts, strokePath, toSvg } from "./engine/shapes";
+import { inkParts, shapeParts, toSvg } from "./engine/shapes";
 import type { Block } from "./engine/extract";
 import { distanceTo, isPanel, type Unit } from "./engine/vectors";
 import {
@@ -303,6 +303,8 @@ const PageBody = memo(function PageBody({
         return;
       }
     }
+    // Noted now, not when the words are open: loading their font can take longer than a double click.
+    store.press = twice ? null : { time: performance.now(), x: event.clientX, y: event.clientY, fresh: null };
     const keyOf = dragKey();
     let opening: Promise<string | null> | null = null;
     let last = start;
@@ -570,6 +572,7 @@ const PageBody = memo(function PageBody({
       stroke: look.color,
       width: look.width,
       marker,
+      nib: marker ? undefined : true,
     };
     store.add(page.id, ink, false);
   };
@@ -1225,7 +1228,7 @@ export const PageView = memo(function PageView({
       ref={sheet}
       data-page={page.id}
       aria-label={`Page ${index + 1}`}
-      className="relative shrink-0 shadow-[0_0_0_1px_rgb(0_0_0/0.07),0_1px_3px_rgb(0_0_0/0.07),0_12px_28px_-12px_rgb(0_0_0/0.16)]"
+      className="ped-sheet relative shrink-0"
       style={{ width: size.w * zoom, height: size.h * zoom, background: page.paper ?? "#ffffff" }}
     >
       {near ? <PageBody store={store} page={page} index={index} count={count} zoom={zoom} queue={queue} /> : null}
@@ -1239,22 +1242,27 @@ function InkDraft({
   color,
   width,
   opacity = 1,
+  nib,
 }: {
   points: number[];
   color: string;
   width: number;
   opacity?: number;
+  nib?: boolean;
 }) {
   return (
     <svg width="1" height="1" className="absolute left-0 top-0 overflow-visible" aria-hidden style={{ opacity }}>
-      <path
-        d={toSvg(strokePath(points, 1, 1))}
-        fill="none"
-        stroke={color}
-        strokeWidth={width}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+      {inkParts({ strokes: [points], w: 1, h: 1, stroke: color, width, nib }).map((part, i) => (
+        <path
+          key={i}
+          d={toSvg(part.path)}
+          fill={part.fill ?? "none"}
+          stroke={part.stroke ?? "none"}
+          strokeWidth={part.width}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ))}
     </svg>
   );
 }
@@ -1262,7 +1270,7 @@ function InkDraft({
 function DraftView({ draft, tool, store, pageId }: { draft: Draft; tool: Tool; store: EditorStore; pageId: string }) {
   const { prefs } = store.view;
   if (draft.kind === "ink")
-    return tool === "pen" ? <InkDraft points={draft.points} color={prefs.pen.color} width={prefs.pen.width} /> : null;
+    return tool === "pen" ? <InkDraft points={draft.points} color={prefs.pen.color} width={prefs.pen.width} nib /> : null;
   if (draft.kind === "marks") {
     if (!MARKING.has(tool) || tool === "highlight") return null;
     const kind = tool as "underline" | "strike" | "squiggle";

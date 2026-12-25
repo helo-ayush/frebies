@@ -1,24 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
-import {
-  Columns2,
-  Download,
-  Image as ImageIcon,
-  Loader2,
-  Lock,
-  RefreshCw,
-  RotateCcw,
-  Trash2,
-  Zap,
-} from "lucide-react";
+import { Lock, RefreshCw, X, Zap } from "lucide-react";
 import { AppIcon } from "@/components/icons/AppIcon";
 import { useAuthSession } from "@/components/auth/AuthContext";
 import { useCredits } from "@/components/billing/CreditsProvider";
 import {
   CreditShortNotice,
-  PaidAgainIcon,
-  RunCost,
   ceilingFor,
   creditWord,
   priceAskFor,
@@ -30,37 +18,28 @@ import {
 import {
   ActionRow,
   DownloadAction,
-  FileRow,
   Note,
   PrimaryAction,
   STUDIO_GRID,
-  STUDIO_HEIGHT,
+  STAGE_HEIGHT,
   SecondaryAction,
   StartOverAction,
   StudioFrame,
   StudioStage,
-  ToolIcon,
 } from "@/components/tool/kit";
-import {
-  HistoryButton,
-  HistoryEmpty,
-  HistoryList,
-  HistoryPager,
-  HistoryRow,
-  HistorySection,
-  HistorySkeleton,
-  HistoryThumb,
-} from "@/components/tool/kit/History";
+import { HistoryPager, HistorySection } from "@/components/tool/kit/History";
+import { Outcome } from "@/components/tool/kit/Outcome";
+import { PILL_ROOM } from "@/components/tool/compress/StageFile";
 import { FileThumb } from "@/components/tool/viewer/Filmstrip";
 import { ImageViewer, ViewTabs, type ViewMode } from "@/components/tool/viewer/ImageViewer";
+import { FileChip } from "@/components/tool/viewer/StageHead";
 import { CreditGate } from "@/components/tool/paid/CreditGate";
 import { useHeldFile } from "@/components/tool/paid/useHeldFile";
 import { asFileList } from "@/lib/held-file";
 import { EngineRow } from "@/components/tool/paid/EngineRow";
-import { DoneLine } from "@/components/tool/compress/SizeMeter";
+import { Price } from "@/components/tool/paid/Price";
 import { StudioDropzone } from "@/components/tool/studio/StudioDropzone";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
-import { formatRemainingHoursVerbose, formatRemainingWindow, getRetentionTone } from "@/lib/storage/retention";
 import { upscaleJobRequest, upscaleRetryRequest } from "@/lib/worker/paid-requests";
 import type { StudioImage } from "@/components/tool/studio/types";
 import { useImageQueue } from "@/components/tool/studio/useImageQueue";
@@ -76,10 +55,12 @@ import {
   validateUpscaleRequest,
   type SampleUpscalePreset,
   type UpscaleJobSnapshot,
-  type UpscaleJobStatus,
   type UpscaleSettings,
 } from "./model";
+import { MosaicWait } from "./MosaicWait";
+import { ACTIVE_STATUSES, STATUS_LABELS, UpscaleShelf } from "./UpscaleShelf";
 import { UpscalerControls } from "./UpscalerControls";
+import "./upscaler.css";
 import { apiFetch, newIdempotencyKey } from "@/lib/worker/client";
 import { creditShortfall, errorText, isAuthRequired, readWorkerJson, type CreditShortfall } from "@/lib/worker/errors";
 
@@ -94,43 +75,10 @@ type GpuStatusPayload = {
   bootElapsedMs?: number;
 };
 
-const ACTIVE_STATUSES = new Set([
-  "queued",
-  "waiting_for_server",
-  "upscaling",
-  "post_processing",
-]);
-const ITEMS_PER_PAGE = 5;
-
-/** Plain-language job states. The server's own stage text stays in the tooltip. */
-const STATUS_LABELS: Record<UpscaleJobStatus, string> = {
-  queued: "Queued",
-  waiting_for_server: "Starting the server",
-  upscaling: "Upscaling",
-  post_processing: "Saving",
-  completed: "Ready",
-  failed: "Failed",
-};
+const ITEMS_PER_PAGE = 8;
 
 /** Both left-hand blocks (tool, history) share the column beside the sticky rail. */
 const LEFT_COLUMN = "lg:col-start-1 lg:self-stretch";
-
-function tierLabel(tier: UpscaleJobSnapshot["tier"]) {
-  return tier === "pro" ? "Best detail" : "Fast";
-}
-
-/** "21h 59m left" at the end of a row; it turns coral, then red, as the file's last hours run out. */
-function TimeLeft({ expiresAt, nowMs }: { expiresAt: number; nowMs: number }) {
-  const tone = getRetentionTone(expiresAt, nowMs);
-  return (
-    <span
-      title={formatRemainingHoursVerbose(expiresAt, nowMs)}
-      className={`whitespace-nowrap ${tone === "healthy" ? "" : tone === "warning" ? "text-accent-text" : "text-danger"}`}
-    >
-      {formatRemainingWindow(expiresAt, nowMs).replace("remaining", "left")}
-    </span>
-  );
-}
 
 async function buildSampleImageFile(preset: SampleUpscalePreset): Promise<StudioImage> {
   const canvas = document.createElement("canvas");
@@ -270,9 +218,9 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
   const stagedSource = queue.activeItem ?? sampleItem;
   const stagedSourceId = stagedSource?.id ?? null;
 
-  useHeldFile(stagedSource?.file ?? null, (file, held) => {
+  useHeldFile(stagedSource?.file ?? null, (file, held, more) => {
     if (held && typeof held === "object") setSettings((current) => ({ ...current, ...(held as UpscaleSettings) }));
-    queue.acceptFiles(asFileList(file));
+    queue.acceptFiles(asFileList(file, more));
   });
 
   // A different image on the stage means the previous run no longer belongs there.
@@ -630,6 +578,49 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
           : serverState === "error"
             ? "Server hit an error. Try waking it."
             : "Server asleep. It wakes when you upscale.";
+  /** How much longer the finished picture is than the original; a size limit can make it less than 4. */
+  const resultScale = resultJob
+    ? Math.round((resultJob.width / Math.max(1, resultJob.originalWidth || resultJob.width / resultJob.factor)) * 10) / 10
+    : 1;
+
+  /** The one sentence over the stage: a file that did not fit, a request that failed, or the run itself. */
+  const says = queue.error
+    ? { text: queue.error, close: () => queue.setError(null) }
+    : errorMsg
+      ? { text: errorMsg, close: () => setErrorMsg(null) }
+      : failedJob
+        ? { text: `${failedJob.error || "The upscale failed."} Change a setting or try again.`, close: () => setFeaturedJobId(null) }
+        : null;
+
+  // The original stays until the large picture is here; then it slides in over it (see ImageViewer).
+  const [arrivedId, setArrivedId] = useState<string | null>(null);
+  const resultId = resultJob?.id;
+  const resultUrl = resultJob?.outputUrl;
+  const latestUrl = useRef(resultUrl);
+  latestUrl.current = resultUrl;
+  useEffect(() => {
+    if (!resultId || !latestUrl.current) return;
+    const picture = new Image();
+    picture.onload = picture.onerror = () => setArrivedId(resultId);
+    picture.src = latestUrl.current;
+    return () => {
+      picture.onload = picture.onerror = null;
+    };
+  }, [resultId]);
+  function chooseView(mode: ViewMode) {
+    setArrivedId(resultId ?? null);
+    setViewMode(mode);
+  }
+
+  const stageTop = useRef<HTMLSpanElement>(null);
+  /** Opens a finished one from the shelf on the stage, which may be out of view above. */
+  function openJob(id: string) {
+    setCompareJobId(id);
+    setViewMode("compare");
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    stageTop.current?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+  }
+
   function dismissResult() {
     setCompareJobId(null);
     setFeaturedJobId(null);
@@ -655,26 +646,13 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
         gridClassName={`${STUDIO_GRID} lg:grid-rows-[auto_1fr]`}
       >
         {/* 1 · Image in, compare, result */}
-        <StudioStage flush className={`lg:row-start-1 ${LEFT_COLUMN} ${STUDIO_HEIGHT}`}>
+        <StudioStage flush className={`lg:row-start-1 ${LEFT_COLUMN} ${STAGE_HEIGHT}`}>
+          <span ref={stageTop} aria-hidden className="pointer-events-none absolute inset-0 scroll-mt-[calc(var(--fb-bar)+var(--fb-head))]" />
           {resultJob && resultJob.outputUrl ? (
             <>
-              <FileRow
-                flush
-                className="border-b border-line"
-                icon={<FileThumb src={resultJob.sourceUrl ?? resultJob.outputUrl} />}
-                name={resultJob.sourceFileName}
-                meta={`${resultJob.originalWidth || "?"} × ${resultJob.originalHeight || "?"} → ${
-                  resultJob.width || "?"
-                } × ${resultJob.height || "?"} px`}
-                onRemove={dismissResult}
-              >
-                {resultJob.sourceUrl ? (
-                  <ViewTabs mode={viewMode} onChange={setViewMode} afterLabel={`Upscaled ${resultJob.factor}×`} />
-                ) : null}
-              </FileRow>
-
               <ImageViewer
                 title={resultJob.sourceFileName}
+                topRoom={PILL_ROOM}
                 before={{
                   src: resultJob.sourceUrl ?? resultJob.outputUrl,
                   width: resultJob.sourceUrl ? resultJob.originalWidth || resultJob.width : resultJob.width,
@@ -688,21 +666,31 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
                         src: resultJob.outputUrl,
                         width: resultJob.width,
                         height: resultJob.height,
-                        label: `Upscaled ${resultJob.factor}×`,
+                        label: "Upscaled",
                         note: `${resultJob.width} × ${resultJob.height}`,
                       }
                     : null
                 }
-                mode={viewMode}
-                onModeChange={setViewMode}
+                mode={arrivedId === resultJob.id ? viewMode : "before"}
+                onModeChange={chooseView}
               />
+              <div className="vw-head is-over">
+                <FileChip
+                  thumb={<FileThumb src={resultJob.outputUrl} />}
+                  name={resultJob.sourceFileName}
+                  onRemove={dismissResult}
+                  removeLabel={`Close ${resultJob.sourceFileName}`}
+                  removeTitle="Close"
+                />
+                {resultJob.sourceUrl ? <ViewTabs mode={viewMode} onChange={chooseView} afterLabel="Upscaled" className="vw-pill" /> : null}
+              </div>
             </>
           ) : !stagedSource ? (
             <StudioDropzone
               title="Drop an image to upscale"
               description="Make it 2× or 4× larger with sharper detail, then compare before and after."
               buttonLabel="Choose an image"
-              limits={`JPG, PNG, WebP, AVIF or HEIC · up to ${effectiveMaxSizeMB} MB · max ~4K output`}
+              limits={`JPG, PNG, WebP, AVIF or HEIC up to ${effectiveMaxSizeMB} MB, results up to 4K.`}
               note="Runs on our server. Results are kept for 24 hours."
               onChoose={() => queue.openPicker()}
               dragging={queue.dragging}
@@ -710,8 +698,8 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
               onDragLeave={queue.onDragLeave}
               onDrop={queue.onDrop}
             >
-              <div className="flex flex-wrap items-center justify-center gap-1.5 text-[13px]">
-                <span className="mr-1 text-faint max-sm:basis-full">Or try a sample</span>
+              <div className="up-samples">
+                <span>Or try a sample</span>
                 {SAMPLE_UPSCALE_IMAGES.map((sample) => (
                   <button
                     key={sample.id}
@@ -719,7 +707,6 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
                     onClick={() => void handleSelectSample(sample)}
                     title={sample.label}
                     aria-label={`Try the sample ${sample.label}`}
-                    className="h-8 rounded-full border border-line-strong bg-raised px-3 font-medium text-muted transition-colors hover:border-faint/70 hover:text-ink active:bg-hover max-lg:h-10 max-lg:px-3.5"
                   >
                     {/* "Golden Portrait" -> "Portrait": enough to pick by. */}
                     {sample.label.split(" ").pop()}
@@ -727,39 +714,27 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
                 ))}
               </div>
             </StudioDropzone>
+          ) : submitting || runningJob ? (
+            <MosaicWait
+              src={stagedSource.preview}
+              aspect={(stagedSource.width || 4) / (stagedSource.height || 3)}
+              progress={runningJob && (runningJob.progress > 0 || runningJob.status === "upscaling") ? runningJob.progress / 100 : null}
+              label={runningJob ? STATUS_LABELS[runningJob.status] : "Sending your image"}
+              detail={
+                runningJob ? (
+                  <span title={runningJob.stageLabel}>
+                    {formatElapsedClock(Math.max(0, nowMs - runningJob.createdAt))}. You can leave, it is saved under Your upscales.
+                  </span>
+                ) : null
+              }
+            />
           ) : (
             <div
-              className="flex min-h-0 flex-1 flex-col"
+              className="up-stage relative flex min-h-0 flex-1 flex-col"
               onDragOver={queue.onDragOver}
               onDragLeave={queue.onDragLeave}
               onDrop={queue.onDrop}
             >
-              <FileRow
-                flush
-                className="border-b border-line"
-                icon={<FileThumb src={stagedSource.preview} />}
-                name={stagedSource.file.name}
-                meta={
-                  stagedSource.width && stagedSource.height ? (
-                    <>
-                      {stagedSource.width} × {stagedSource.height}
-                      {hasTarget ? ` → ${targetText}` : ""} px
-                      <span className="max-sm:hidden"> · {formatBytes(stagedSource.file.size)}</span>
-                    </>
-                  ) : (
-                    formatBytes(stagedSource.file.size)
-                  )
-                }
-                onReplace={() => queue.openPicker()}
-                onRemove={clearSource}
-              />
-
-              {failedJob ? (
-                <Note tone="error" className="mx-3 mt-3 shrink-0">
-                  {failedJob.error || "The upscale failed."} Change a setting or try again.
-                </Note>
-              ) : null}
-
               <ImageViewer
                 title={stagedSource.file.name}
                 before={{
@@ -770,12 +745,19 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
                   note: stagedSource.width ? `${stagedSource.width} × ${stagedSource.height}` : undefined,
                   alt: stagedSource.file.name,
                 }}
-                busy={submitting || Boolean(runningJob)}
-                busyLabel={runningJob ? `${runningJob.progress}%` : "Uploading"}
-                progress={runningJob ? runningJob.progress / 100 : undefined}
+                topRoom={PILL_ROOM}
                 dragging={queue.dragging}
                 dropLabel="Drop to replace"
               />
+              <div className="vw-head is-over">
+                <FileChip
+                  thumb={<FileThumb src={stagedSource.preview} />}
+                  name={stagedSource.file.name}
+                  meta={formatBytes(stagedSource.file.size)}
+                  onReplace={() => queue.openPicker()}
+                  onRemove={clearSource}
+                />
+              </div>
             </div>
           )}
 
@@ -791,8 +773,14 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
 
           {/* Drives the finished / problem sounds */}
           <span aria-hidden className="hidden" data-success={finishedFeatured?.id} data-error={errorMsg ?? runError ?? queue.error ?? undefined} />
-          {queue.error ? <Note tone="error" className="m-3 shrink-0">{queue.error}</Note> : null}
-          {errorMsg ? <Note tone="error" className="m-3 shrink-0">{errorMsg}</Note> : null}
+          {says ? (
+            <div key={says.text} role="alert" className="up-says">
+              <span className="min-w-0">{says.text}</span>
+              <button type="button" onClick={says.close} aria-label="Close this message" className="vw-key shrink-0">
+                <X size={17} strokeWidth={1.9} aria-hidden />
+              </button>
+            </div>
+          ) : null}
         </StudioStage>
 
         {/* 2 · Action + settings (sticky on desktop, docked on phones) */}
@@ -808,10 +796,12 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
                   filename={resultJob.fileName}
                   label={`Download ${resultJob.format.toUpperCase()}`}
                   hint={
-                    <DoneLine>
-                      {resultJob.width} × {resultJob.height} px
-                      {resultJob.byteLength ? ` · ${formatBytes(resultJob.byteLength)}` : ""}
-                    </DoneLine>
+                    <Outcome
+                      value={resultScale}
+                      figure={`${resultScale}×`}
+                      word="larger"
+                      line={`${resultJob.width} × ${resultJob.height}${resultJob.byteLength ? `, ${formatBytes(resultJob.byteLength)}` : ""}`}
+                    />
                   }
                 />
                 <ActionRow>
@@ -845,14 +835,9 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
                       ? upscaleValidation.notLarger
                         ? "Turn the size limit off, or pick a larger one"
                         : "Adjust scale or limit to 4K to continue"
-                      : <RunCost cost={creditCost} tail="saved for 24 hours" />
+                      : <Price cost={creditCost} tail="Kept for 24 hours" />
                 }
               />
-              {runningJob ? (
-                <p role="status" className="mt-1 text-[13px] leading-snug text-faint">
-                  Safe to leave. Saved under Your upscales.
-                </p>
-              ) : null}
               {runCredits.notice && stagedSource && !runningJob && !submitting ? (
                 <CreditShortNotice cost={creditCost} cheaper={cheaper} className="mt-2.5" />
               ) : null}
@@ -892,125 +877,48 @@ export function UpscalerStudio({ maxSizeMB }: { maxSizeMB: number }) {
               onAction={gpuStatus && gpuStatus.state !== "ready" ? () => void handleWakeGpu() : () => void fetchStatus(true)}
               busy={wakingGpu}
               icon={
-                gpuStatus && gpuStatus.state !== "ready" ? <Zap size={14} aria-hidden /> : <RefreshCw size={14} aria-hidden />
+                gpuStatus && gpuStatus.state !== "ready" ? <Zap size={15} aria-hidden /> : <RefreshCw size={15} aria-hidden />
               }
             />
           )}
         </StudioRail>
 
         {/* 3 · Everything upscaled in the last 24 hours */}
-        <div className={`min-w-0 border-t border-line lg:row-start-2 ${LEFT_COLUMN}`}>
+        <div className={`min-w-0 pt-4 lg:row-start-2 ${LEFT_COLUMN}`}>
           <HistorySection
             title="Your upscales"
             label="Your upscaled images"
             count={jobs.length}
-            note="Kept for 24 hours. Older items may be cleared sooner when space is needed."
+            note="Kept for 24 hours. Older ones may go sooner when space is needed."
             pager={
               jobs.length > ITEMS_PER_PAGE ? (
                 <HistoryPager page={safePage} pages={totalPages} onPage={setPage} />
               ) : null
             }
           >
-            {!isLoaded ? (
-              <HistorySkeleton rows={3} withThumb />
+            {!isLoaded || (isSignedIn && loadingJobs && jobs.length === 0) ? (
+              <ul aria-busy="true" aria-label="Loading recent items" className="up-shelf">
+                {[0, 1, 2].map((one) => (
+                  <li key={one} className="animate-pulse motion-reduce:animate-none">
+                    <div className="up-photo bg-active !shadow-none" />
+                    <div className="mt-3 h-4 w-2/3 rounded-full bg-active" />
+                  </li>
+                ))}
+              </ul>
             ) : !isSignedIn ? (
-              <HistoryEmpty>Sign in to upscale images and find them here from any device.</HistoryEmpty>
-            ) : loadingJobs && jobs.length === 0 ? (
-              <HistorySkeleton rows={3} withThumb />
+              <p className="up-none">Sign in to upscale images and find them here from any device.</p>
             ) : jobs.length === 0 ? (
-              <HistoryEmpty>Nothing here yet. Finished upscales show up in this list.</HistoryEmpty>
+              <p className="up-none">Nothing here yet. What you upscale lies here for a day.</p>
             ) : (
-              <HistoryList>
-                {pagedJobs.map((job) => {
-                  const isRunning = ACTIVE_STATUSES.has(job.status);
-                  const isFailed = job.status === "failed";
-
-                  return (
-                    <HistoryRow
-                      key={job.id}
-                      active={resultJob?.id === job.id}
-                      thumb={
-                        <HistoryThumb src={job.outputUrl}>
-                          {isRunning ? (
-                            <Loader2 size={18} className="animate-spin text-accent" aria-hidden />
-                          ) : (
-                            <ImageIcon size={18} aria-hidden />
-                          )}
-                        </HistoryThumb>
-                      }
-                      title={job.sourceFileName}
-                      metaTitle={`${job.modelLabel} · ${job.precision}${isRunning ? "" : ` · took ${formatElapsedClock(job.elapsedMs)}`}`}
-                      meta={
-                        <>
-                          {job.originalWidth || "?"} × {job.originalHeight || "?"} → {job.width || "?"} ×{" "}
-                          {job.height || "?"}
-                          {" · "}
-                          {job.format.toUpperCase()}
-                          {job.byteLength ? ` · ${formatBytes(job.byteLength)}` : ""}
-                          {" · "}
-                          {tierLabel(job.tier)}
-                          {isRunning ? ` · ${formatElapsedClock(nowMs - job.createdAt)}` : ""}
-                          {job.status === "completed" && job.expiresAt ? (
-                            <>
-                              {" · "}
-                              <TimeLeft expiresAt={job.expiresAt} nowMs={nowMs} />
-                            </>
-                          ) : null}
-                        </>
-                      }
-                      progress={isRunning ? job.progress : undefined}
-                      progressLabel={`${STATUS_LABELS[job.status]}…`}
-                      progressTitle={job.stageLabel}
-                      error={isFailed ? job.error || "Upscale failed." : undefined}
-                      actions={
-                        <>
-                          {job.status === "completed" && job.outputUrl ? (
-                            <>
-                              <HistoryButton
-                                onClick={() => setCompareJobId(job.id)}
-                                icon={<Columns2 size={14} aria-hidden />}
-                              >
-                                Compare
-                              </HistoryButton>
-                              {job.downloadUrl ? (
-                                <HistoryButton
-                                  href={job.downloadUrl}
-                                  filename={job.fileName}
-                                  label={`Download ${job.fileName}`}
-                                  icon={<Download size={14} aria-hidden />}
-                                >
-                                  Download
-                                </HistoryButton>
-                              ) : null}
-                            </>
-                          ) : null}
-                          {!isRunning ? (
-                            <>
-                              {/* A new paid run: it asks first, with its price. */}
-                              <PaidAgainIcon
-                                label={`Upscale ${job.sourceFileName} again`}
-                                title={`Upscale ${job.sourceFileName} again?`}
-                                cost={upscaleJobCredits(job)}
-                                back={creditsBackFor(job)}
-                                onRun={() => void handleRetryJob(job.id, ceilingFor(upscaleJobCredits(job)))}
-                              >
-                                <RotateCcw size={15} aria-hidden />
-                              </PaidAgainIcon>
-                              <ToolIcon
-                                label={`Delete ${job.sourceFileName}`}
-                                slot="history-remove"
-                                onClick={() => void handleDeleteJob(job.id)}
-                              >
-                                <Trash2 size={15} aria-hidden />
-                              </ToolIcon>
-                            </>
-                          ) : null}
-                        </>
-                      }
-                    />
-                  );
-                })}
-              </HistoryList>
+              <UpscaleShelf
+                jobs={pagedJobs}
+                shownId={resultJob?.id ?? null}
+                nowMs={nowMs}
+                backFor={creditsBackFor}
+                onOpen={openJob}
+                onAgain={(job) => void handleRetryJob(job.id, ceilingFor(upscaleJobCredits(job)))}
+                onDelete={(id) => void handleDeleteJob(id)}
+              />
             )}
           </HistorySection>
         </div>

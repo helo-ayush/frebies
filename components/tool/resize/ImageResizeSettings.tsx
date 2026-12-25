@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import type { ReactNode } from "react";
-import { FlipHorizontal2, FlipVertical2, Link2, RotateCcw, RotateCw, Unlink2 } from "lucide-react";
-import { Field, Note, Segmented, ToolIcon } from "@/components/tool/kit";
+import type { CSSProperties } from "react";
+import { FlipHorizontal2, FlipVertical2, RotateCcw, RotateCw } from "lucide-react";
+import { Field, Note, Segmented } from "@/components/tool/kit";
+import { PercentRail, SizeFields } from "@/components/tool/compress/BigNumber";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
-import { RailSlider } from "@/components/tool/studio/RailSlider";
 import { RailSection } from "@/components/tool/studio/RailSection";
 import { RailSwitch } from "@/components/tool/studio/RailSwitch";
 import { RailCards, RailHint, RailLabel, RailPick, RailReset } from "@/components/tool/studio/RailControls";
@@ -59,15 +60,9 @@ const POPULAR_PRESETS = [
   { label: "Web banner", detail: "800 × 600", width: 800, height: 600 },
 ];
 
-const PERCENT_CHIPS = [25, 50, 75, 100, 150, 200];
+const PERCENT_MARKS = [25, 50, 75, 100, 150, 200];
 
-const QUALITY_PRESETS = [
-  { name: "Small", value: 40 },
-  { name: "Mid", value: 65 },
-  { name: "Good", value: 80 },
-  { name: "High", value: 90 },
-  { name: "Max", value: 100 },
-].map(({ name, value }) => ({ value, label: `${value}%`, title: name, ariaLabel: `${name}, ${value}%` }));
+const QUALITY_MARKS = [20, 40, 65, 80, 90, 100];
 
 const BG_PRESETS: { id: Background; label: string; swatch: string }[] = [
   { id: "transparent", label: "None", swatch: "fb-checker !bg-[length:9px_9px]" },
@@ -76,26 +71,25 @@ const BG_PRESETS: { id: Background; label: string; swatch: string }[] = [
   { id: "custom", label: "Custom", swatch: "bg-[conic-gradient(#f2552c,#f5c542,#3aa76d,#3a7bd5,#8a4fd3,#f2552c)]" },
 ];
 
-const SIZE_INPUT = "h-10 w-full pl-3 pr-9 text-[14px] font-medium tabular-nums";
-
+/** Each ratio at the size it is drawn on its key. */
 const RATIO_BOXES: Record<CropRatioId, [number, number]> = {
-  free: [16, 16],
-  "1:1": [15, 15],
-  "4:5": [13, 16],
-  "16:9": [19, 11],
-  "3:2": [18, 12],
-  "9:16": [10, 18],
+  free: [28, 24],
+  "1:1": [26, 26],
+  "4:5": [23, 29],
+  "16:9": [36, 20],
+  "3:2": [33, 22],
+  "9:16": [18, 32],
 };
 
-/** The crop's own shape, drawn in the cell's colour. */
-function RatioShape({ id }: { id: CropRatioId }) {
-  const [w, h] = RATIO_BOXES[id];
-  return (
-    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.5">
-      <rect x={(22 - w) / 2} y={(22 - h) / 2} width={w} height={h} rx="1.5" strokeDasharray={id === "free" ? "3 2.4" : undefined} />
-    </svg>
-  );
-}
+/** What was done, for a change every image works out for itself. */
+export type SizeLead = {
+  /** The side changed by hand; with the shape locked, the other one follows it. */
+  lead?: "width" | "height";
+  /** Turned by this many degrees. */
+  turn?: number;
+  /** Mirrored as it lies now: left to right, or top to bottom. */
+  mirror?: "x" | "y";
+};
 
 export function ImageResizeSettings({
   settings,
@@ -109,10 +103,13 @@ export function ImageResizeSettings({
   capped,
   cropWidth,
   cropHeight,
+  onCropSize,
+  everyone = 0,
+  single = false,
   action,
 }: {
   settings: ResizeSettings;
-  onPatch: (patch: Partial<ResizeSettings>) => void;
+  onPatch: (patch: Partial<ResizeSettings>, by?: SizeLead) => void;
   onReset: () => void;
   sourceWidth: number;
   sourceHeight: number;
@@ -122,40 +119,28 @@ export function ImageResizeSettings({
   capped: boolean;
   cropWidth: number;
   cropHeight: number;
+  /** Set the crop by numbers. */
+  onCropSize: (size: { width?: number; height?: number }) => void;
+  /** How many images a change goes to, while they all lie on the table. */
+  everyone?: number;
+  /** One image of a batch is open: its size and turns are its own. */
+  single?: boolean;
   action?: ReactNode;
 }) {
   const [showAllPresets, setShowAllPresets] = useState(false);
   const lossy = isLossyFormat(settings.format);
   const sourceRatio = sourceWidth && sourceHeight ? sourceWidth / sourceHeight : 1;
 
-  function changeWidth(raw: string) {
+  function changeSide(raw: string, lead: "width" | "height") {
+    const other = lead === "width" ? "height" : "width";
     const cleaned = raw.replace(/[^0-9]/g, "");
-    if (!settings.linked || !sourceRatio) {
-      onPatch({ width: cleaned });
+    const number = Number.parseInt(cleaned, 10);
+    if (!settings.linked || !sourceRatio || !Number.isFinite(number) || number <= 0) {
+      onPatch({ [lead]: cleaned }, { lead });
       return;
     }
-    const num = Number.parseInt(cleaned, 10);
-    if (!Number.isFinite(num) || num <= 0) {
-      onPatch({ width: cleaned });
-      return;
-    }
-    const proportional = Math.max(1, Math.round(num / sourceRatio));
-    onPatch({ width: cleaned, height: String(proportional) });
-  }
-
-  function changeHeight(raw: string) {
-    const cleaned = raw.replace(/[^0-9]/g, "");
-    if (!settings.linked || !sourceRatio) {
-      onPatch({ height: cleaned });
-      return;
-    }
-    const num = Number.parseInt(cleaned, 10);
-    if (!Number.isFinite(num) || num <= 0) {
-      onPatch({ height: cleaned });
-      return;
-    }
-    const proportional = Math.max(1, Math.round(num * sourceRatio));
-    onPatch({ height: cleaned, width: String(proportional) });
+    const follow = Math.max(1, Math.round(lead === "width" ? number / sourceRatio : number * sourceRatio));
+    onPatch({ [lead]: cleaned, [other]: String(follow) }, { lead });
   }
 
   function applyPreset(width: number, height: number) {
@@ -167,12 +152,6 @@ export function ImageResizeSettings({
     });
   }
 
-  function rotate(delta: number) {
-    const next = (((settings.rotation + delta) % 360) + 360) % 360;
-    onPatch({ rotation: next });
-  }
-
-  const hasTransforms = settings.rotation !== 0 || settings.flipX || settings.flipY;
   const activeFit = FIT_OPTIONS.find((option) => option.value === settings.fit) ?? FIT_OPTIONS[0];
   const activeFormat = RESIZE_FORMATS.find((format) => format.value === settings.format);
 
@@ -186,78 +165,63 @@ export function ImageResizeSettings({
           onChange={(mode) => onPatch({ mode })}
         />
 
+        {everyone > 1 || single ? (
+          <p className="!mt-3.5 text-[14px] text-muted">{everyone > 1 ? `Changes all ${everyone} images` : "Size and turns for this image only"}</p>
+        ) : null}
+
         {settings.mode === "crop" && (
-          <Field
-            label="Aspect ratio"
-            hint={cropWidth && cropHeight ? `${cropWidth} × ${cropHeight} px` : undefined}
-          >
-            <RailCards
-              label="Aspect ratio"
-              columns={3}
-              value={settings.cropRatio}
-              options={CROP_RATIOS.map((ratio) => ({
-                value: ratio.id,
-                label: ratio.label,
-                note: ratio.hint,
-                icon: <RatioShape id={ratio.id} />,
-              }))}
-              onChange={(cropRatio) => onPatch({ cropRatio })}
-            />
-            <RailHint>Drag a corner to resize, or inside to move.</RailHint>
-          </Field>
+          <section aria-label="Aspect ratio">
+            {everyone > 1 || !cropWidth ? null : (
+              <div className="mb-6">
+                <SizeFields
+                  width={String(cropWidth || "")}
+                  height={String(cropHeight || "")}
+                  linked={settings.cropRatio !== "free"}
+                  max={sourceWidth ? { width: sourceWidth, height: sourceHeight } : undefined}
+                  onWidth={(value) => Number(value) > 0 && onCropSize({ width: Number(value) })}
+                  onHeight={(value) => Number(value) > 0 && onCropSize({ height: Number(value) })}
+                />
+              </div>
+            )}
+            <div role="group" aria-label="Aspect ratio" className="grid grid-cols-3 gap-1.5">
+              {CROP_RATIOS.map((ratio) => {
+                const [w, h] = RATIO_BOXES[ratio.id];
+                return (
+                  <button
+                    key={ratio.id}
+                    type="button"
+                    aria-pressed={ratio.id === settings.cropRatio}
+                    onClick={() => onPatch({ cropRatio: ratio.id })}
+                    className={`app-key ti-ratio ${ratio.id === settings.cropRatio ? "is-on" : ""}`}
+                  >
+                    <span aria-hidden className={`ti-shape ${ratio.id === "free" ? "is-free" : ""}`} style={{ width: w, height: h }} />
+                    <b>
+                      {ratio.label} <span>{ratio.hint}</span>
+                    </b>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
         )}
 
         {settings.mode === "dimensions" && (
           <>
-            <Field
-              label="Size"
-              hint={`${ratioLabel(outputWidth, outputHeight)}${settings.linked ? " · ratio locked" : ""}`}
-            >
-              <div className="flex items-end gap-2">
-                <label className="min-w-0 flex-1">
-                  <span className="block text-[13px] font-medium text-muted">Width</span>
-                  <span className="relative mt-1.5 block">
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      value={settings.width}
-                      onChange={(event) => changeWidth(event.target.value)}
-                      placeholder="1920"
-                      className={SIZE_INPUT}
-                    />
-                    <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[12.5px] text-faint">
-                      px
-                    </span>
-                  </span>
-                </label>
-
-                <ToolIcon
-                  label="Lock aspect ratio"
-                  active={settings.linked}
-                  onClick={() => onPatch({ linked: !settings.linked })}
-                  className="!h-10 !w-10"
-                >
-                  {settings.linked ? <Link2 size={17} strokeWidth={1.9} aria-hidden /> : <Unlink2 size={17} strokeWidth={1.9} aria-hidden />}
-                </ToolIcon>
-
-                <label className="min-w-0 flex-1">
-                  <span className="block text-[13px] font-medium text-muted">Height</span>
-                  <span className="relative mt-1.5 block">
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      value={settings.height}
-                      onChange={(event) => changeHeight(event.target.value)}
-                      placeholder="1080"
-                      className={SIZE_INPUT}
-                    />
-                    <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[12.5px] text-faint">
-                      px
-                    </span>
-                  </span>
-                </label>
-              </div>
-            </Field>
+            <div>
+              <SizeFields
+                width={settings.width}
+                height={settings.height}
+                linked={settings.linked}
+                onWidth={(value) => changeSide(value, "width")}
+                onHeight={(value) => changeSide(value, "height")}
+                onLink={() => onPatch({ linked: !settings.linked })}
+              />
+              <RailHint>
+                {everyone > 1 && settings.linked
+                  ? "Every image keeps its own shape."
+                  : `${ratioLabel(outputWidth, outputHeight)}${settings.linked ? ", shape locked" : ""}`}
+              </RailHint>
+            </div>
 
             <Field
               label="Presets"
@@ -266,7 +230,7 @@ export function ImageResizeSettings({
                   type="button"
                   onClick={() => setShowAllPresets(!showAllPresets)}
                   aria-expanded={showAllPresets}
-                  className="-my-1 rounded-sm py-1 text-[13px] font-medium text-muted transition-colors hover:text-ink"
+                  className="-my-1 rounded-sm py-1 text-[14px] font-medium text-muted transition-colors hover:text-ink"
                 >
                   {showAllPresets ? "Show fewer" : "Show all"}
                 </button>
@@ -340,32 +304,20 @@ export function ImageResizeSettings({
         )}
 
         {settings.mode === "percent" && (
-          <Field label="Scale" hint={`${settings.percent}%`}>
-            <RailSlider
-              label="Scale percent"
-              value={settings.percent}
-              min={10}
-              max={200}
-              step={5}
-              onValueChange={(percent) => onPatch({ percent })}
-              className=""
-            />
-            <RailPick
-              className="mt-3"
-              columns={6}
-              label="Scale presets"
-              value={settings.percent}
-              options={PERCENT_CHIPS.map((pct) => ({ value: pct, label: `${pct}%` }))}
-              onChange={(percent) => onPatch({ percent })}
-            />
-          </Field>
+          <PercentRail
+            label="Scale percent"
+            value={settings.percent}
+            max={200}
+            marks={PERCENT_MARKS}
+            aside="of the original"
+            onChange={(percent) => onPatch({ percent })}
+          />
         )}
 
         {settings.mode !== "crop" && (
           <div className="space-y-3">
             <RailSwitch
               label="Never upscale"
-              description="Stops at the original size, so it stays sharp."
               checked={settings.neverUpscale}
               onChange={(checked) => onPatch({ neverUpscale: checked })}
             />
@@ -382,44 +334,24 @@ export function ImageResizeSettings({
         )}
       </div>
 
-      <div className="-mx-4 border-t border-line px-4 pt-3 sm:-mx-5 sm:px-5">
+      <div>
         <RailSection
           title="Rotate & flip"
           defaultOpen
-          aside={
-            hasTransforms
-              ? [
-                  settings.rotation ? `${settings.rotation}°` : null,
-                  settings.flipX ? "Flip H" : null,
-                  settings.flipY ? "Flip V" : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")
-              : undefined
-          }
+          aside={[settings.rotation ? `${settings.rotation}°` : null, settings.flipX || settings.flipY ? "Mirrored" : null].filter(Boolean).join(" · ") || undefined}
         >
           <div className="grid grid-cols-4 gap-1.5">
-            <TurnKey label="Rotate 90° counter-clockwise" caption="−90°" onClick={() => rotate(-90)}>
-              <RotateCcw size={17} strokeWidth={1.9} aria-hidden />
+            <TurnKey label="Rotate 90° counter-clockwise" caption="Left" nudge="rotate(-50deg)" onClick={() => onPatch({}, { turn: -90 })}>
+              <RotateCcw size={21} strokeWidth={1.6} aria-hidden />
             </TurnKey>
-            <TurnKey label="Rotate 90° clockwise" caption="+90°" onClick={() => rotate(90)}>
-              <RotateCw size={17} strokeWidth={1.9} aria-hidden />
+            <TurnKey label="Rotate 90° clockwise" caption="Right" nudge="rotate(50deg)" onClick={() => onPatch({}, { turn: 90 })}>
+              <RotateCw size={21} strokeWidth={1.6} aria-hidden />
             </TurnKey>
-            <TurnKey
-              label="Flip horizontally"
-              caption="Flip H"
-              pressed={settings.flipX}
-              onClick={() => onPatch({ flipX: !settings.flipX })}
-            >
-              <FlipHorizontal2 size={17} strokeWidth={1.9} aria-hidden />
+            <TurnKey label="Flip horizontally" caption="Mirror" nudge="scaleX(-1)" onClick={() => onPatch({}, { mirror: "x" })}>
+              <FlipHorizontal2 size={21} strokeWidth={1.6} aria-hidden />
             </TurnKey>
-            <TurnKey
-              label="Flip vertically"
-              caption="Flip V"
-              pressed={settings.flipY}
-              onClick={() => onPatch({ flipY: !settings.flipY })}
-            >
-              <FlipVertical2 size={17} strokeWidth={1.9} aria-hidden />
+            <TurnKey label="Flip vertically" caption="Flip" nudge="scaleY(-1)" onClick={() => onPatch({}, { mirror: "y" })}>
+              <FlipVertical2 size={21} strokeWidth={1.6} aria-hidden />
             </TurnKey>
           </div>
         </RailSection>
@@ -432,9 +364,8 @@ export function ImageResizeSettings({
           <div className="space-y-5">
             <div>
               <RailLabel>Format</RailLabel>
-              <RailPick
+              <Segmented
                 label="Format"
-                columns={5}
                 value={settings.format}
                 options={RESIZE_FORMATS.map((fmt) => ({ value: fmt.value, label: fmt.label, title: fmt.hint }))}
                 onChange={(format) => onPatch({ format })}
@@ -443,28 +374,7 @@ export function ImageResizeSettings({
             </div>
 
             {lossy && (
-              <div>
-                <RailLabel className="!mb-1" value={`${settings.quality}%`}>
-                  Quality
-                </RailLabel>
-                <RailSlider
-                  label="Output quality"
-                  value={settings.quality}
-                  min={10}
-                  max={100}
-                  step={2}
-                  onValueChange={(quality) => onPatch({ quality })}
-                  className=""
-                />
-                <RailPick
-                  className="mt-3"
-                  columns={5}
-                  label="Quality presets"
-                  value={settings.quality}
-                  options={QUALITY_PRESETS}
-                  onChange={(quality) => onPatch({ quality })}
-                />
-              </div>
+              <PercentRail label="Output quality" value={settings.quality} marks={QUALITY_MARKS} aside="quality" onChange={(quality) => onPatch({ quality })} />
             )}
 
             <div className="space-y-4">
@@ -500,13 +410,14 @@ export function ImageResizeSettings({
 function TurnKey({
   label,
   caption,
-  pressed,
+  nudge,
   onClick,
   children,
 }: {
   label: string;
   caption: string;
-  pressed?: boolean;
+  /** What its drawing does under the cursor: a hint of the turn. */
+  nudge: string;
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -514,14 +425,10 @@ function TurnKey({
     <button
       type="button"
       onClick={onClick}
-      aria-pressed={pressed}
       aria-label={label}
       title={label}
-      className={`flex h-[58px] flex-col items-center justify-center gap-1.5 rounded-md border text-[12.5px] font-medium transition-colors ${
-        pressed
-          ? "border-ink bg-hover text-ink"
-          : "border-line-strong bg-raised text-muted hover:border-faint/70 hover:text-ink active:bg-hover"
-      }`}
+      style={{ "--nudge": nudge } as CSSProperties}
+      className="app-key ti-turn"
     >
       {children}
       <span>{caption}</span>

@@ -1,7 +1,7 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
+import "./billing.css";
 
 /** One line that opens to its text. A link to its `id` opens it too. */
 export function Fold({ id, title, children }: { id?: string; title: string; children: ReactNode }) {
@@ -20,16 +20,12 @@ export function Fold({ id, title, children }: { id?: string; title: string; chil
   }, [id]);
 
   return (
-    <details ref={ref} id={id} className="group scroll-mt-[calc(var(--fb-bar)+16px)]">
-      <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-5 rounded-md py-3 text-[15px] font-medium [&::-webkit-details-marker]:hidden">
+    <details ref={ref} id={id} className="bl-fold scroll-mt-[calc(var(--fb-bar)+16px)]">
+      <summary>
         {title}
-        <ChevronDown
-          size={17}
-          aria-hidden
-          className="shrink-0 text-faint transition-transform duration-200 group-open:rotate-180 group-hover:text-ink"
-        />
+        <span aria-hidden className="bl-plus" />
       </summary>
-      <div className="pb-5 text-[14.5px] leading-[1.6] text-muted">{children}</div>
+      <div className="fb-unfold max-w-[70ch] pb-6 text-[15.5px] leading-[1.6] text-muted">{children}</div>
     </details>
   );
 }

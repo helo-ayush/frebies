@@ -657,7 +657,7 @@ export const tools: Tool[] = [
     shortName: "Remove BG",
     h1: "Background Remover",
     tagline: "Clean cut-outs from a single upload.",
-    description: "Remove the background from product shots, portraits and more.",
+    description: "Cut the subject out of a photo and keep a clean transparent PNG.",
     keywords: ["background remover", "remove background from image", "transparent png"],
     icon: Eraser,
     tier: "credits",
@@ -668,47 +668,10 @@ export const tools: Tool[] = [
     seo: {
       title: "Remove Image Background Online — Transparent PNG",
       metaDescription:
-        "Remove the background from product shots, portraits and screenshots. Transparent PNG with edge refinement, clear pricing and no watermark.",
-      howItWorks: [
-        "Add an image; it stays in this browser until you run the cutout.",
-        "Choose the subject type, edge feather and the background you want.",
-        "Sign in, run the removal and download a transparent PNG. Failed runs are refunded.",
-      ],
-      benefits: [
-        "Product, person and graphic modes with edge feathering and fine-detail preservation.",
-        "Transparent, solid or custom-colour backgrounds, plus an optional drop shadow.",
-        "A preview for now: every control works, nothing is uploaded and no credits are used.",
-      ],
-      faq: [
-        {
-          q: "How much does background removal cost?",
-          a: `Nothing for now: it is a preview, so nothing is uploaded or charged. When it opens, its price shows on the run button before anything starts, and failed runs are refunded. ${FREE_OFFER.sentence}`,
-        },
-        {
-          q: "Which images work best?",
-          a: "Products on a simple background, portraits and screenshots work best. Use Product for packaging, Person for hair and skin, and Graphic for logos and flat illustration.",
-        },
-        {
-          q: "Do I get a transparent PNG?",
-          a: "Yes. PNG and WebP keep the alpha channel. JPG cannot store transparency, so it fills the cut-out with the background colour you choose.",
-        },
-        {
-          q: "Can I change the background?",
-          a: "Yes. Keep it transparent, fill it with white, black or a custom colour, and optionally add a soft drop shadow around the subject.",
-        },
-        {
-          q: "Is the image uploaded before I sign in?",
-          a: "No. The tool is a preview for now, so the file never leaves your browser.",
-        },
-        {
-          q: "Can it keep hair and fine edges?",
-          a: "Turn on Hair & fine detail and raise the edge feather for softer transitions. Feather at 0 for hard product edges and around 2–4 px for portraits.",
-        },
-        {
-          q: "Do I need an account?",
-          a: "Only for the AI cutout. The free image tools work without an account; this one requests sign-in at the run step and preserves your file.",
-        },
-      ],
+        "A background remover for product shots and portraits is on its way to frebies. Until it opens, the free tools resize, crop, compress and convert your pictures.",
+      howItWorks: [],
+      benefits: [],
+      faq: [],
       related: ["upscaler", "compress", "convert"],
     },
   },

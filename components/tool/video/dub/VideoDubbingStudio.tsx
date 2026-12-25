@@ -1,56 +1,29 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
-import {
-  Captions,
-  Check,
-  Download,
-  FileAudio,
-  Film,
-  Languages,
-  Loader2,
-  Lock,
-  Pencil,
-  Plus,
-  RefreshCw,
-  RotateCcw,
-  Trash2,
-  ScrollText,
-  X,
-} from "lucide-react";
+import { Captions, Download, Film, Languages, Loader2, Lock, Plus, RotateCcw, ScrollText, Trash2, X } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthContext";
-import { AudioPlayer } from "@/components/tool/audio/AudioPlayer";
-import { HISTORY_CARDS, SOUND_CARD, SOUND_COLUMN, VoiceFace } from "@/components/tool/audio/SoundStage";
+import { RoomSwitch } from "@/components/tool/audio/SoundStage";
+import { FileChip } from "@/components/tool/viewer/StageHead";
 import { formatBytes, formatTime } from "@/components/tool/audio/format";
 import { computePeaks } from "@/components/tool/audio/useAudioFile";
 import type { SavedCustomVoice } from "@/components/tool/audio/tts/model";
-import { CUE_PILL } from "@/components/tool/audio/tts/TtsControls";
 import { loadSavedClonedVoices } from "@/components/tool/audio/tts/voice-clone-utils";
 import { GenerationExpiryBadge } from "@/components/tool/GenerationRetentionBadge";
 import {
   ActionRow,
   DownloadAction,
-  FileRow,
-  Note,
   PrimaryAction,
   STUDIO_GRID,
   SecondaryAction,
   StudioFrame,
   StudioStage,
   ToolIcon,
-  ToolTabs,
   ToolText,
 } from "@/components/tool/kit";
 import { Dropzone } from "@/components/tool/kit/Dropzone";
-import {
-  HistoryButton,
-  HistoryEmpty,
-  HistoryList,
-  HistoryRow,
-  HistorySection,
-  HistorySkeleton,
-  HistoryThumb,
-} from "@/components/tool/kit/History";
+import { HistorySkeleton } from "@/components/tool/kit/History";
+import { Outcome } from "@/components/tool/kit/Outcome";
 import { CreditGate } from "@/components/tool/paid/CreditGate";
 import { AiLabel } from "@/components/tool/paid/AiLabel";
 import { VoiceConsent, consentFor } from "@/components/tool/paid/VoiceConsent";
@@ -72,14 +45,13 @@ import { durationText } from "@/components/billing/format";
 import { minutesDetail } from "@/components/billing/rules";
 import { dubCost, dubScriptCost } from "@/lib/billing/prices";
 import { CREDITS_LIVE } from "@/lib/site/business";
-import { useFileIntake } from "@/components/tool/studio/useFileIntake";
+import { ONE_FILE_NOTE, useFileIntake } from "@/components/tool/studio/useFileIntake";
 import { useHeldFile } from "@/components/tool/paid/useHeldFile";
 import { DropOver } from "@/components/tool/viewer/DropOver";
 import { VideoDeck } from "@/components/tool/viewer/VideoDeck";
 import type { GenerationStorageStats } from "@/lib/storage/generation-store";
 import {
   DEFAULT_DUB_SETTINGS,
-  DUB_EXPRESSION_TAGS,
   DUB_TARGET_LANGUAGES,
   MAX_DUB_DURATION_SEC,
   buildDualSrtFromSegments,
@@ -95,7 +67,11 @@ import {
 import { BindVideoModal } from "./BindVideoModal";
 import { DubLineEditor } from "./DubLineEditor";
 import { DubControls } from "./DubControls";
-import { DubLanguageGroupRow, LineEditState, downloadDubsZip, isDubRunning, sortGroup } from "./DubLanguageGroup";
+import { DubLanguageGroupRow, downloadDubsZip, isDubRunning, sortGroup } from "./DubLanguageGroup";
+import { DubBar, DubRowHead, DubTake, LanguageLetter } from "./DubRow";
+import { DubWork } from "./DubWork";
+import { PillChoice } from "./PillChoice";
+import { ScriptLines } from "./ScriptLines";
 import { translateCost as scriptTranslateCost, withCoveredLines, type CoveredLines } from "./script-cover";
 import {
   castCopiesVoice,
@@ -126,6 +102,7 @@ import {
   type CreditShortfall,
 } from "@/lib/worker/errors";
 import { dubJobRequest, dubTranscribeRequest, dubTranslateRequest } from "@/lib/worker/paid-requests";
+import "./dub.css";
 
 /**
  * Where a script step stopped because the server priced a part above what the page showed (409): the parts
@@ -185,7 +162,7 @@ function dubStatusLabel(job: DubJobSnapshot): string {
     case "translating":
       return "Translating";
     case "synthesizing":
-      return job.segmentsTotal > 0 ? `Dubbing ${job.segmentsDone}/${job.segmentsTotal}` : "Dubbing";
+      return job.segmentsTotal > 0 ? `${job.segmentsDone} of ${job.segmentsTotal} lines voiced` : "Voicing the lines";
     case "mixing":
       return "Mixing and saving";
     case "completed":
@@ -204,17 +181,7 @@ function plainStageDetail(label: string): string {
 /** Both left-hand blocks (tool, history) share the column beside the sticky rail. */
 const LEFT_COLUMN = "lg:col-start-1 lg:self-stretch";
 /** At least a screen tall, but free to grow with the script. */
-const STAGE_FILL = "lg:min-h-[max(540px,calc(100dvh-var(--fb-bar)-var(--fb-head)))]";
-
-/** Everything on the stage sits in one of these: player, progress, script. */
-const CARD = SOUND_CARD;
-/** Small keys grow to a thumb's size on phones. */
-const KEY = "max-lg:!h-10";
-/** Time, original, translation, remove. */
-const LINE_GRID = "sm:grid-cols-[148px_minmax(0,1fr)_minmax(0,1fr)_36px] sm:gap-x-2";
-/** A line of the script: grows with its words. */
-const LINE_INPUT =
-  "min-h-[40px] w-full min-w-0 resize-none rounded-md border px-3 py-2 text-[14px] leading-[1.5] outline-none transition-colors placeholder:text-faint focus:border-ink focus-visible:!outline-none [field-sizing:content] max-sm:text-[16px]";
+const STAGE_FILL = "lg:min-h-[max(528px,calc(100dvh-var(--fb-bar)-var(--fb-head)-12px))]";
 
 export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number }) {
   const { isLoaded, isSignedIn, user } = useAuthSession();
@@ -246,6 +213,8 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
   const [cast, setCast] = useState<CastEntry[]>(() => [newCastEntry()]);
   /** Stops a "Show the script" transcription that is under way. */
   const transcribeAbort = useRef<AbortController | null>(null);
+  /** A line that was just added: it takes the cursor. */
+  const [freshLine, setFreshLine] = useState<string | null>(null);
   /** Shown when the script is asked for while a dub is still making it. */
   const [scriptNotReady, setScriptNotReady] = useState(false);
 
@@ -452,17 +421,40 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
     };
   }, [media?.url]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useFileIntake((files) => {
-    if (files[0]) void ingestMediaFile(files[0]);
-  }, setDragging);
-
-  useHeldFile(media?.file ?? null, (file, held) => {
-    if (held && typeof held === "object") setSettings((current) => ({ ...current, ...(held as DubSettings) }));
+  /** One of them goes on the stage; the note says what happened to the rest. */
+  function takeFiles(list: ArrayLike<File> | null | undefined) {
+    const files = Array.from(list ?? []);
+    const file = files.find((one) => detectMediaKind(one)) ?? files[0];
+    if (!file) return;
     void ingestMediaFile(file);
+    if (files.length > 1) setStatusError(ONE_FILE_NOTE);
+  }
+
+  useFileIntake(takeFiles, setDragging);
+
+  useHeldFile(media?.file ?? null, (file, held, more) => {
+    if (held && typeof held === "object") setSettings((current) => ({ ...current, ...(held as DubSettings) }));
+    takeFiles([file, ...more]);
   });
 
   function patchSettings(next: Partial<DubSettings>) {
     setSettings((cur) => ({ ...cur, ...next }));
+  }
+
+  /** Lets go of the file and of everything that was read from it. */
+  function removeMedia() {
+    if (media?.url) URL.revokeObjectURL(media.url);
+    normalizedAudioRef.current = null;
+    setSpeakerRef((prev) => {
+      if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+      return null;
+    });
+    setSegments([]);
+    setDetectedLangLabel(null);
+    setActiveDubJobId(null);
+    setDubPickerDismissed(false);
+    setPreviewTrack("original");
+    setMedia(null);
   }
 
   async function ingestMediaFile(file: File) {
@@ -472,13 +464,13 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
     const kind = detectMediaKind(file);
     if (!kind) {
       setLoadError(
-        "Unsupported file type. Choose Video (MP4, MOV, WebM, MKV, AVI) or Audio (MP3, WAV, M4A, FLAC, OGG).",
+        "This file can't be dubbed. Choose a video (MP4, MOV, WebM, MKV, AVI) or a recording (MP3, WAV, M4A, FLAC, OGG).",
       );
       return;
     }
 
     if (file.size > maxSizeMB * 1024 * 1024) {
-      setLoadError(`File is ${formatBytes(file.size)} — maximum local file size is ${maxSizeMB} MB.`);
+      setLoadError(`This file is ${formatBytes(file.size)}. It can be up to ${maxSizeMB} MB.`);
       return;
     }
 
@@ -498,21 +490,11 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
     }
 
     if (duration > MAX_DUB_DURATION_SEC + 5) {
-      setLoadError("Media exceeds the maximum 2-hour (120 minute) limit. Trim it shorter and try again.");
+      setLoadError("This file is longer than 2 hours. Trim it and try again.");
       return;
     }
 
-    if (media?.url) URL.revokeObjectURL(media.url);
-    normalizedAudioRef.current = null;
-    setSpeakerRef((prev) => {
-      if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
-      return null;
-    });
-    setSegments([]);
-    setDetectedLangLabel(null);
-    setActiveDubJobId(null);
-    setDubPickerDismissed(false);
-    setPreviewTrack("original");
+    removeMedia();
 
     setMedia({
       file,
@@ -1236,8 +1218,14 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
           disabled={Boolean(groupZipping)}
           label={groupZipping ? "Zipping…" : `Download all ${groupDone.length} languages`}
           hint={
-            groupZipping ??
-            `${groupDone.map((j) => getDubLanguageLabel(j.targetLanguage)).join(", ")} · zip with subtitles`
+            groupZipping ?? (
+              <Outcome
+                value={groupDone.length}
+                figure={String(groupDone.length)}
+                word="languages"
+                line={`${groupDone.map((j) => getDubLanguageLabel(j.targetLanguage)).join(", ")}, with subtitles`}
+              />
+            )
           }
         />
         <ActionRow>
@@ -1264,9 +1252,14 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
           href={downloadJob.downloadUrl}
           filename={downloadJob.fileName}
           label="Download dubbed audio"
-          hint={`${getDubLanguageLabel(downloadJob.targetLanguage)} · MP3${
-            downloadJob.byteLength ? ` · ${formatBytes(downloadJob.byteLength)}` : ""
-          }`}
+          hint={
+            <Outcome
+              value={downloadJob.durationSeconds}
+              figure={formatTime(downloadJob.durationSeconds)}
+              word={`in ${getDubLanguageLabel(downloadJob.targetLanguage)}`}
+              line={`MP3${downloadJob.byteLength ? `, ${formatBytes(downloadJob.byteLength)}` : ""}`}
+            />
+          }
         />
         <ActionRow>
           <SecondaryAction
@@ -1290,7 +1283,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
       <>
       <PrimaryAction
         label={media && needsSignIn ? "Sign in to dub" : (blockLabel ?? `Dub into ${targetLabel}`)}
-        busyLabel={`${stepLabel || "Working"}…`}
+        busyLabel={actionJob && !pipelineBusy ? "Dubbing…" : `${stepLabel || "Working"}…`}
         icon={
           media && needsSignIn ? <Lock size={18} aria-hidden /> : <Languages size={19} aria-hidden />
         }
@@ -1299,10 +1292,8 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
         disabled={!media || customUploadLoading || Boolean(blockLabel) || dubNeedsConsent}
         onClick={() => void handleStartDubbing()}
         hint={
-          !media ? (
-            "Add a video or audio file to get started"
-          ) : dubRunCost === null ? (
-            CREDITS_LIVE ? `${creditWord(dubPerMinute)} per minute per language` : FREE_FOR_NOW
+          dubRunCost === null ? (
+            CREDITS_LIVE ? `${creditWord(dubPerMinute)} for each started minute, per language` : FREE_FOR_NOW
           ) : (
             // "≈ 12 credits (2 min × 6)": per started minute, so a file a little over a minute pays for two.
             <RunCost cost={dubRunCost} estimate detail={dubDetail} />
@@ -1390,18 +1381,12 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
             <>
               {/* Drives the finished / problem sounds */}
               <span aria-hidden className="hidden" data-success={resultJob?.id} data-error={failedJob?.id ?? loadError ?? statusError ?? undefined} />
-              <StageNotes
-                className="p-3 pb-0 sm:p-4 sm:pb-0"
-                failed={failedJob ? `${failedJob.error || "The dub failed."} You can try again.` : null}
-                loadError={loadError}
-                statusError={statusError}
-                onDismiss={() => setStatusError(null)}
-              />
+              <div className="relative flex min-h-0 flex-1 flex-col">
               <Dropzone
                 title="Drop a video to dub"
                 description="Translate the speech into another language, in the speaker's own voice. Audio files work too."
                 buttonLabel="Choose a file"
-                limits="MP4, MOV, WebM, MKV, MP3, WAV, M4A and more · up to 2 hours"
+                limits="MP4, MOV, WebM, MKV, MP3, WAV, M4A and more, up to 2 hours"
                 note="Your video stays on this device. Only its audio is uploaded."
                 onChoose={() => fileInputRef.current?.click()}
                 dragging={dragging}
@@ -1413,15 +1398,57 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                 onDrop={(e) => {
                   e.preventDefault();
                   setDragging(false);
-                  const file = e.dataTransfer.files?.[0];
-                  if (file) void ingestMediaFile(file);
+                  takeFiles(e.dataTransfer.files);
                 }}
               />
+              <StageNotes
+                className="absolute inset-x-4 top-4 max-lg:inset-x-5 max-lg:top-5"
+                onWall
+                failed={failedJob ? `${failedJob.error || "The dub failed."} You can try again.` : null}
+                loadError={loadError}
+                statusError={statusError}
+                onDismiss={() => setStatusError(null)}
+              />
+              </div>
             </>
           ) : (
-            <div className="relative flex min-h-0 flex-1 flex-col">
-              <div className={`flex min-h-0 flex-1 flex-col gap-3 py-3 sm:py-6 ${SOUND_COLUMN}`}>
+            <div className="dub-stage" data-room="video">
+              <div className="vw-head">
+                <FileChip
+                  name={media.name}
+                  meta={[
+                    media.duration ? durationText(media.duration) : null,
+                    media.kind === "video" && media.width > 0 ? `${media.width} × ${media.height}` : null,
+                    formatBytes(media.size),
+                    detectedLangLabel ? `${detectedLangLabel} detected` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  onReplace={() => fileInputRef.current?.click()}
+                  // Not while the file is being read or dubbed.
+                  onRemove={runningJob || browserStage ? undefined : removeMedia}
+                />
+                {activeDubAudioUrl ? (
+                  <RoomSwitch
+                    label="Preview audio"
+                    options={[
+                      { value: "original", label: "Original" },
+                      {
+                        value: "dubbed",
+                        label:
+                          groupDone.length > 1
+                            ? "Dubbed"
+                            : getDubLanguageLabel(latestCompletedForMedia?.targetLanguage || settings.targetLanguage),
+                      },
+                    ]}
+                    value={previewTrack}
+                    onChange={setPreviewTrack}
+                    plain
+                  />
+                ) : null}
+              </div>
 
+              <div className="dub-column">
               <StageNotes
                 failed={failedJob ? `${failedJob.error || "The dub failed."} You can try again.` : null}
                 loadError={loadError}
@@ -1430,18 +1457,9 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
               />
 
               {!activeDubJobId && !runningJob && !dubPickerDismissed && pickerCandidateDubs.length > 0 ? (
-                <div className={`shrink-0 py-3 pl-4 pr-3 sm:pl-5 ${CARD}`}>
-                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                    <p className="text-[14px] font-medium">Preview an earlier dub with this file?</p>
-                    <button
-                      type="button"
-                      onClick={() => setDubPickerDismissed(true)}
-                      className="h-9 rounded-md px-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-hover hover:text-ink"
-                    >
-                      Start fresh
-                    </button>
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
+                <div className="dub-ask fb-unfold">
+                  <p className="dub-ask-line">Hear an earlier dub with this file?</p>
+                  <span className="flex min-w-0 flex-wrap items-center gap-2">
                     {pickerCandidateDubs.slice(0, 4).map((cand) => {
                       const sameFile = cand.sourceVideoName.toLowerCase() === media.name.toLowerCase();
                       return (
@@ -1456,39 +1474,36 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                               setSegments(cand.segments);
                             }
                           }}
-                          className="inline-flex min-h-[36px] max-w-full items-center gap-2 rounded-full bg-hover px-3.5 py-1.5 text-left text-[13px] transition-colors hover:bg-active max-lg:min-h-[40px]"
+                          className="dub-pill inline-flex max-w-full items-center gap-2 rounded-full font-medium"
                         >
-                          <span className="shrink-0 font-medium">{getDubLanguageLabel(cand.targetLanguage)}</span>
-                          <span className="truncate text-muted">{sameFile ? "Same file" : cand.sourceVideoName}</span>
+                          <span className="shrink-0">{getDubLanguageLabel(cand.targetLanguage)}</span>
+                          {sameFile ? null : <span className="max-w-[160px] truncate font-normal text-muted">{cand.sourceVideoName}</span>}
                         </button>
                       );
                     })}
-                  </div>
+                    <button
+                      type="button"
+                      onClick={() => setDubPickerDismissed(true)}
+                      className="h-11 rounded-full px-4 text-[14.5px] font-medium text-muted transition-colors hover:bg-hover hover:text-ink"
+                    >
+                      Start fresh
+                    </button>
+                  </span>
                 </div>
               ) : null}
 
-              <div className={`shrink-0 overflow-hidden ${CARD}`}>
-              <FileRow
-                flush
-                className="py-0.5 sm:px-1"
-                icon={
-                  media.kind === "video" ? (
-                    <Film size={18} strokeWidth={1.9} aria-hidden />
-                  ) : (
-                    <FileAudio size={18} strokeWidth={1.9} aria-hidden />
-                  )
-                }
-                name={media.name}
-                meta={[
-                  media.duration ? durationText(media.duration) : null,
-                  media.kind === "video" && media.width > 0 ? `${media.width} × ${media.height}` : null,
-                  formatBytes(media.size),
-                  detectedLangLabel ? `${detectedLangLabel} detected` : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-                onReplace={() => fileInputRef.current?.click()}
-              />
+              {/* The steps only matter while something is happening. */}
+              {runningJob || browserStage || transcribing || translating || submitting ? (
+                <DubWork
+                  activeStep={activeStep}
+                  stepsDone={stepsDone}
+                  label={stepLabel}
+                  detail={stepDetail}
+                  percent={stepPercent}
+                  title={stepTitle}
+                />
+              ) : null}
+
               <VideoDeck
                 videoRef={videoElRef}
                 src={media.url}
@@ -1502,65 +1517,42 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                   if (syncedAudioRef.current) syncedAudioRef.current.volume = value;
                 }}
                 ratio={media.width > 0 && media.height > 0 ? media.width / media.height : undefined}
+                badge={activeDubAudioUrl && previewTrack === "dubbed" ? <AiLabel className="self-center !bg-panel" /> : null}
                 controls={
                   hasPreviewControls ? (
                     <>
-                      {activeDubAudioUrl && previewTrack === "dubbed" ? <AiLabel className="max-sm:order-last" /> : null}
-                      {activeDubAudioUrl ? (
-                        <ToolTabs
-                          label="Preview audio"
-                          options={[
-                            { value: "original", label: "Original" },
-                            {
-                              value: "dubbed",
-                              label: "Dubbed",
-                              title: getDubLanguageLabel(
-                                latestCompletedForMedia?.targetLanguage || settings.targetLanguage,
-                              ),
-                            },
-                          ]}
-                          value={previewTrack}
-                          onChange={setPreviewTrack}
-                        />
-                      ) : null}
                       {groupDone.length > 1 && activeDubAudioUrl ? (
-                        <select
-                          aria-label="Dubbed language to preview"
+                        <PillChoice
+                          label="Dubbed language to preview"
                           value={latestCompletedForMedia?.id ?? ""}
-                          onChange={(e) => {
-                            setActiveDubJobId(e.target.value);
+                          options={groupDone.map((j) => ({ value: j.id, label: getDubLanguageLabel(j.targetLanguage) }))}
+                          onChange={(id) => {
+                            setActiveDubJobId(id);
                             setPreviewTrack("dubbed");
                           }}
-                          className="fb-input !h-9 !w-auto max-w-full cursor-pointer !pr-8 !text-[13px] max-lg:!h-10"
-                        >
-                          {groupDone.map((j) => (
-                            <option key={j.id} value={j.id}>
-                              {getDubLanguageLabel(j.targetLanguage)}
-                            </option>
-                          ))}
-                        </select>
+                        />
                       ) : null}
                       {hasCaptions ? (
-                        <select
-                          aria-label="Preview caption language"
+                        <PillChoice<OverlayCaptionMode>
+                          label="Preview caption language"
                           value={captionMode}
-                          onChange={(e) => setCaptionMode(e.target.value as OverlayCaptionMode)}
-                          className="fb-input !h-9 !w-auto max-w-full cursor-pointer !pr-8 !text-[13px] max-lg:!h-10"
-                        >
-                          <option value="translated">Captions: translated</option>
-                          <option value="original">Captions: original</option>
-                          <option value="dual">Captions: both</option>
-                          <option value="off">Captions: off</option>
-                        </select>
+                          options={[
+                            { value: "translated", label: "Translated captions" },
+                            { value: "original", label: "Original captions" },
+                            { value: "dual", label: "Both captions" },
+                            { value: "off", label: "No captions" },
+                          ]}
+                          onChange={setCaptionMode}
+                        />
                       ) : null}
                     </>
                   ) : null
                 }
                 captions={
                   activeCaptionSegment && captionMode !== "off" ? (
-                    <div className="max-w-[92%] rounded-lg bg-black/75 px-3.5 py-1.5 text-center text-white">
+                    <div key={activeCaptionSegment.id} className="text-white">
                       {(captionMode === "translated" || captionMode === "dual") && (
-                        <p className="text-[clamp(14px,1.25vw,20px)] font-medium leading-snug">
+                        <p className="text-[clamp(16px,1.6vw,24px)] font-medium leading-snug tracking-[-0.01em]">
                           {stripDramaTagsForSubtitles(
                             activeCaptionSegment.translatedText || activeCaptionSegment.sourceText,
                           )}
@@ -1570,8 +1562,8 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                         <p
                           className={
                             captionMode === "dual"
-                              ? "mt-0.5 text-[clamp(12.5px,1vw,16px)] leading-snug text-white/75"
-                              : "text-[clamp(14px,1.25vw,20px)] font-medium leading-snug"
+                              ? "mt-1 text-[clamp(14px,1.15vw,18px)] leading-snug text-white/80"
+                              : "text-[clamp(16px,1.6vw,24px)] font-medium leading-snug tracking-[-0.01em]"
                           }
                         >
                           {stripDramaTagsForSubtitles(activeCaptionSegment.sourceText)}
@@ -1583,73 +1575,36 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
               >
                 {activeDubAudioUrl ? <audio ref={syncedAudioRef} src={activeDubAudioUrl} preload="auto" /> : null}
               </VideoDeck>
-              </div>
-
-              {/* The steps only matter while something is happening. */}
-              {runningJob || browserStage || transcribing || translating || submitting ? (
-              <DubStepper
-                activeStep={activeStep}
-                stepsDone={stepsDone}
-                label={stepLabel}
-                detail={stepDetail}
-                percent={stepPercent}
-                title={stepTitle}
-              />
-              ) : null}
 
               {segments.length === 0 ? (
-                <section
-                  aria-label="Script"
-                  className={`flex shrink-0 flex-wrap items-center gap-x-3 gap-y-3 p-4 sm:pl-5 ${CARD}`}
-                >
-                  <span className="grid h-9 w-9 shrink-0 place-items-center text-muted">
-                    <Captions size={18} strokeWidth={1.9} aria-hidden />
-                  </span>
-                  <div className="min-w-0 flex-1 basis-[220px]">
-                    <h3 className="text-[14px] font-semibold">
-                      Script <span className="font-normal text-faint">optional</span>
-                    </h3>
-                    <p
-                      className="mt-0.5 text-[13px] leading-snug text-muted"
-                      role={scriptNotReady && runningJob ? "status" : undefined}
-                    >
-                      {scriptNotReady && runningJob
-                        ? "The script isn\u2019t ready yet. The dub that is running is still making it."
-                        : "Read and edit the words before you dub."}
-                    </p>
-                  </div>
-                  <span className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:[&>*]:w-full max-sm:[&>*]:justify-center">
-                    <ToolText
-                      onClick={() => captionInputRef.current?.click()}
-                      icon={<Captions size={15} aria-hidden />}
-                      className={KEY}
-                    >
+                <section aria-label="Script" className="dub-ask">
+                  <p className="dub-ask-line" role={scriptNotReady && runningJob ? "status" : undefined}>
+                    {scriptNotReady && runningJob
+                      ? "The script isn\u2019t ready yet. The dub that is running is still making it."
+                      : "Change the words first?"}
+                  </p>
+                  <span className="flex flex-wrap items-center gap-2">
+                    <ToolText onClick={() => captionInputRef.current?.click()} icon={<Captions size={17} aria-hidden />} className="dub-pill">
                       Import subtitles
                     </ToolText>
                     <ToolText
                       onClick={showScript}
                       disabled={Boolean(browserStage) || transcribing || submitting}
                       title={runningJob ? undefined : `Transcribe and translate: ${scriptCostText}`}
-                      className={KEY}
-                      icon={
-                        transcribing ? (
-                          <Loader2 size={15} className="animate-spin" aria-hidden />
-                        ) : (
-                          <ScrollText size={15} aria-hidden />
-                        )
-                      }
+                      className="dub-pill is-loud"
+                      icon={transcribing ? <Loader2 size={17} className="animate-spin" aria-hidden /> : <ScrollText size={17} aria-hidden />}
                     >
                       Show the script
-                      {runningJob ? null : <span className="font-normal text-muted">{scriptCostText}</span>}
+                      {runningJob ? null : <span className="font-normal opacity-75">{scriptCostText}</span>}
                     </ToolText>
                   </span>
                 </section>
               ) : (
-                <section aria-label="Script" className={`flex shrink-0 flex-col overflow-hidden ${CARD}`}>
-                  <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 pb-1 pt-3.5 sm:px-5">
-                    <h3 className="text-[15px] font-semibold">
+                <section aria-label="Script" className="dub-script">
+                  <div className="dub-script-top">
+                    <h3 className="app-h2">
                       Script{" "}
-                      <span className="fb-num pl-1 text-[13px] font-normal text-faint">
+                      <span className="dub-count fb-num">
                         {segments.length} {segments.length === 1 ? "line" : "lines"}
                       </span>
                     </h3>
@@ -1661,18 +1616,12 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                         estimate
                         onRun={() => void handleTranslateOnly()}
                         disabled={translating}
-                        className={KEY}
-                        icon={
-                          translating ? (
-                            <Loader2 size={14} className="animate-spin" aria-hidden />
-                          ) : (
-                            <Languages size={14} aria-hidden />
-                          )
-                        }
+                        className="dub-pill"
+                        icon={translating ? <Loader2 size={17} className="animate-spin" aria-hidden /> : <Languages size={17} aria-hidden />}
                       />
                       <ToolText
-                        icon={<Plus size={14} aria-hidden />}
-                        className={KEY}
+                        icon={<Plus size={17} aria-hidden />}
+                        className="dub-pill"
                         onClick={() => {
                           const lastEnd = segments[segments.length - 1]?.endSec ?? 0;
                           const maxDur = media.duration || Math.max(lastEnd + 10, 60);
@@ -1680,16 +1629,8 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                           const endSec = Number(Math.min(maxDur, startSec + 3).toFixed(2));
                           const newId = `seg_${Date.now().toString(36)}`;
                           focusedSegmentIdRef.current = newId;
-                          setSegments((cur) => [
-                            ...cur,
-                            {
-                              id: newId,
-                              startSec,
-                              endSec,
-                              sourceText: "",
-                              translatedText: "",
-                            },
-                          ]);
+                          setFreshLine(newId);
+                          setSegments((cur) => [...cur, { id: newId, startSec, endSec, sourceText: "", translatedText: "" }]);
                         }}
                       >
                         Add a line
@@ -1697,122 +1638,31 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                     </span>
                   </div>
 
-                  <div
-                    role="group"
-                    aria-label="Add a delivery cue"
-                    className="flex items-center gap-1.5 border-b border-line px-4 pb-3.5 pt-2 sm:px-5 max-lg:overflow-x-auto max-lg:[scrollbar-width:none] lg:flex-wrap"
-                  >
-                    <span
-                      className="mr-1.5 shrink-0 text-[13px] text-muted"
-                      title="Cues shape how a line is spoken. They never appear in subtitles."
-                    >
-                      Add a cue
-                    </span>
-                    {DUB_EXPRESSION_TAGS.map((t) => (
-                      <button
-                        key={t.tag}
-                        type="button"
-                        onClick={() => insertExpressionTagIntoFocused(t.tag)}
-                        title={`Insert ${t.tag} into the selected line`}
-                        className={`${CUE_PILL} lg:!h-7 lg:!px-2.5 lg:!text-[12.5px]`}
-                      >
-                        {t.label}
-                      </button>
-                    ))}
-                  </div>
+                  <ScriptLines
+                    segments={segments}
+                    now={mediaCurrentSec}
+                    language={getDubLanguageLabel(settings.targetLanguage)}
+                    languageCode={settings.targetLanguage}
+                    fresh={freshLine}
+                    onPlay={(seconds) => {
+                      const el = videoElRef.current;
+                      if (!el) return;
+                      el.currentTime = seconds;
+                      void el.play().catch(() => {});
+                    }}
+                    onChange={(id, patch) => setSegments((cur) => cur.map((x) => (x.id === id ? { ...x, ...patch } : x)))}
+                    onRemove={(id) => setSegments((cur) => cur.filter((x) => x.id !== id))}
+                    onFocusLine={(id) => {
+                      focusedSegmentIdRef.current = id;
+                    }}
+                    onCue={insertExpressionTagIntoFocused}
+                  />
 
-                  <div
-                    aria-hidden
-                    className={`hidden px-5 pb-1.5 pt-3 text-[12.5px] text-faint sm:grid ${LINE_GRID}`}
-                  >
-                    <span className="pl-2.5">Time</span>
-                    <span className="pl-3">Original</span>
-                    <span className="truncate pl-3">{targetLabel}</span>
-                  </div>
-
-                  <ol className="studio-main max-h-[min(70vh,680px)] overflow-y-auto pb-2">
-                    {segments.map((seg, idx) => {
-                      const live = mediaCurrentSec >= seg.startSec && mediaCurrentSec <= seg.endSec;
-                      return (
-                        <li
-                          key={seg.id}
-                          className={`relative grid gap-x-2 gap-y-1 px-4 py-1.5 transition-colors sm:px-5 max-sm:border-b max-sm:border-line max-sm:py-3 max-sm:last:border-b-0 ${LINE_GRID} ${
-                            live ? "bg-hover" : ""
-                          }`}
-                        >
-                          <div className="flex min-w-0 items-center gap-2 max-sm:pr-10 sm:flex-col sm:items-start sm:gap-0">
-                            <button
-                              type="button"
-                              title="Play from this line"
-                              className="fb-num inline-flex h-9 items-center gap-2 whitespace-nowrap rounded-md px-2.5 text-[13px] text-muted transition-colors hover:bg-active hover:text-ink max-sm:-ml-2.5 max-sm:h-10"
-                              onClick={() => {
-                                const el = videoElRef.current;
-                                if (el) {
-                                  el.currentTime = seg.startSec;
-                                  void el.play().catch(() => {});
-                                }
-                              }}
-                            >
-                              <svg aria-hidden width="9" height="9" viewBox="0 0 12 12" fill="currentColor">
-                                <path d="M2 .8 11 6l-9 5.2z" />
-                              </svg>
-                              {formatTime(seg.startSec, true)}–{formatTime(seg.endSec, true)}
-                            </button>
-                            {typeof seg.speaker === "number" && (
-                              <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted sm:pl-2">
-                                <VoiceFace name={`Speaker ${seg.speaker + 1}`} className="h-[18px] w-[18px] text-[10px]">
-                                  {seg.speaker + 1}
-                                </VoiceFace>
-                                <span className="truncate">Speaker {seg.speaker + 1}</span>
-                              </span>
-                            )}
-                          </div>
-
-                          <textarea
-                            rows={1}
-                            value={seg.sourceText}
-                            aria-label={`Original text, line ${idx + 1}`}
-                            placeholder="Original line"
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setSegments((cur) => cur.map((x) => (x.id === seg.id ? { ...x, sourceText: val } : x)));
-                            }}
-                            className={`${LINE_INPUT} border-transparent bg-transparent text-muted hover:border-line-strong focus:bg-raised focus:text-ink max-sm:!px-0`}
-                          />
-                          <textarea
-                            rows={1}
-                            value={seg.translatedText}
-                            aria-label={`${targetLabel} translation, line ${idx + 1}`}
-                            onFocus={() => {
-                              focusedSegmentIdRef.current = seg.id;
-                            }}
-                            placeholder={`${targetLabel} translation`}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setSegments((cur) =>
-                                cur.map((x) => (x.id === seg.id ? { ...x, translatedText: val } : x)),
-                              );
-                            }}
-                            className={`${LINE_INPUT} border-line bg-raised hover:border-line-strong`}
-                          />
-                          <ToolIcon
-                            label={`Remove segment ${idx + 1}`}
-                            slot="line-remove"
-                            className="max-sm:absolute max-sm:right-2 max-sm:top-3 max-sm:!h-10 max-sm:!w-10"
-                            onClick={() => setSegments((cur) => cur.filter((x) => x.id !== seg.id))}
-                          >
-                            <Trash2 size={15} aria-hidden />
-                          </ToolIcon>
-                        </li>
-                      );
-                    })}
-                  </ol>
-
-                  <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line px-4 py-3 text-[13px] text-muted sm:px-5">
-                    <span className="flex flex-wrap items-center gap-2">
-                      <span className="mr-0.5">Download subtitles</span>
+                  <div className="dub-script-end">
+                    <span className="dub-group">
+                      <span>Download subtitles</span>
                       <ToolText
-                        className={KEY}
+                        className="dub-pill"
                         onClick={() =>
                           downloadTextBlob(
                             buildSrtFromSegments(segments, false),
@@ -1823,7 +1673,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                         Original
                       </ToolText>
                       <ToolText
-                        className={KEY}
+                        className="dub-pill"
                         onClick={() =>
                           downloadTextBlob(
                             buildSrtFromSegments(segments, translatedCount > 0),
@@ -1834,13 +1684,9 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                         Translated
                       </ToolText>
                     </span>
-                    <span className="flex flex-wrap items-center gap-2">
-                      <span className="mr-0.5">Replace this script</span>
-                      <ToolText
-                        onClick={() => captionInputRef.current?.click()}
-                        icon={<Captions size={14} aria-hidden />}
-                        className={KEY}
-                      >
+                    <span className="dub-group">
+                      <span>Replace the script</span>
+                      <ToolText onClick={() => captionInputRef.current?.click()} icon={<Captions size={17} aria-hidden />} className="dub-pill">
                         Import
                       </ToolText>
                       {/* Transcribing pays again: the price is on the key. */}
@@ -1851,14 +1697,8 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                         onRun={showScript}
                         disabled={Boolean(browserStage) || transcribing || submitting || Boolean(runningJob)}
                         title={runningJob ? "The dub that is running makes its own script" : undefined}
-                        className={KEY}
-                        icon={
-                          transcribing ? (
-                            <Loader2 size={14} className="animate-spin" aria-hidden />
-                          ) : (
-                            <ScrollText size={14} aria-hidden />
-                          )
-                        }
+                        className="dub-pill"
+                        icon={transcribing ? <Loader2 size={17} className="animate-spin" aria-hidden /> : <ScrollText size={17} aria-hidden />}
                       />
                     </span>
                   </div>
@@ -1893,42 +1733,40 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
         />
 
         {/* 3 · Everything dubbed in the last 24 hours */}
-        <div className={`min-w-0 border-t border-line lg:row-start-2 ${LEFT_COLUMN}`}>
-          <HistorySection
-            className={`${SOUND_COLUMN} ${HISTORY_CARDS}`}
-            title="Your dubs"
-            label="Your dubbed audio"
-            count={jobs.length}
-            note={
-              storage
-                ? `Kept for ${storage.ttlHours} hours. Older items may be cleared sooner when space is needed.`
-                : undefined
-            }
-          >
+        <div className={`min-w-0 lg:row-start-2 ${LEFT_COLUMN}`}>
+          <section aria-label="Your dubbed audio" className="dub-column dub-shelf">
+            <div className="mb-4 px-1">
+              <h2 className="app-h2">
+                Your dubs {jobs.length > 0 ? <span className="dub-count fb-num">{jobs.length}</span> : null}
+              </h2>
+              {storage && jobs.length > 0 ? (
+                <p className="mt-1.5 text-[14.5px] text-muted">
+                  Kept for {storage.ttlHours} hours. Older ones may go sooner when space is needed.
+                </p>
+              ) : null}
+            </div>
             {jobsLoading && jobs.length === 0 ? (
               <HistorySkeleton rows={3} />
             ) : jobs.length === 0 ? (
               isLoaded && !isSignedIn ? (
-                <HistoryEmpty>
-                  <span>
-                    Sign in to dub and keep your tracks and subtitles here for 24 hours.{" "}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setGateAction("dub videos and keep them for 24 hours");
-                        setGateOpen(true);
-                      }}
-                      className="font-semibold text-ink underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-ink"
-                    >
-                      Sign in or create a free account
-                    </button>
-                  </span>
-                </HistoryEmpty>
+                <p className="px-1 text-[15px] leading-[1.5] text-muted">
+                  Sign in to dub and keep your tracks and subtitles here for 24 hours.{" "}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGateAction("dub videos and keep them for 24 hours");
+                      setGateOpen(true);
+                    }}
+                    className="font-medium text-ink underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-ink"
+                  >
+                    Sign in or create a free account
+                  </button>
+                </p>
               ) : (
-                <HistoryEmpty>Nothing here yet. Finished dubs show up in this list with their subtitles.</HistoryEmpty>
+                <p className="px-1 text-[15px] leading-[1.5] text-muted">Finished dubs wait here with their subtitles.</p>
               )
             ) : (
-              <HistoryList>
+              <ul className="space-y-3">
                 {jobs.map((job) => {
                   if (job.groupId && jobs.some((j) => j.groupId === job.groupId && j.id !== job.id)) {
                     const members = jobs.filter((j) => j.groupId === job.groupId);
@@ -1982,150 +1820,107 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                     job.dualSrtText || (job.segments.length > 0 ? buildDualSrtFromSegments(job.segments) : "");
                   const voiceName = job.voiceLabel.replace(/\s*\(20s VAD\)\s*$/i, "");
 
+                  const done = job.status === "completed" && Boolean(job.audioUrl);
                   return (
-                    <HistoryRow
-                      key={job.id}
-                      active={stageJob?.id === job.id}
-                      thumb={
-                        <HistoryThumb>
-                          {isRunning ? (
-                            <Loader2 size={18} className="animate-spin" aria-hidden />
-                          ) : (
-                            <Film size={18} aria-hidden />
-                          )}
-                        </HistoryThumb>
-                      }
-                      title={`${job.sourceVideoName} → ${getDubLanguageLabel(job.targetLanguage)}`}
-                      badge={
-                        job.status === "completed" ? (
-                          <>
-                            <GenerationExpiryBadge expiresAt={job.expiresAt} nowMs={nowMs} />
-                            <AiLabel />
-                          </>
-                        ) : null
-                      }
-                      metaTitle={job.stageLabel}
-                      meta={[
-                        dubStatusLabel(job),
-                        voiceName || null,
-                        job.vadReferenceInfo
-                          ? `voice sample ${formatTime(job.vadReferenceInfo.startSec, false)}–${formatTime(job.vadReferenceInfo.endSec, false)}`
-                          : null,
-                        formatTime(job.elapsedMs / 1000, false),
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                      progress={isRunning ? Math.round(job.progress) : undefined}
-                      progressLabel={dubStatusLabel(job)}
-                      progressTitle={job.stageLabel}
-                      error={job.status === "failed" ? job.error : undefined}
-                      actions={
-                        <>
-                          {job.status === "completed" && job.audioUrl ? (
+                    <li key={job.id} className="dub-row fb-unfold" data-room="video" data-active={stageJob?.id === job.id || undefined}>
+                      <DubRowHead
+                        letter={<LanguageLetter code={job.targetLanguage} />}
+                        title={`${job.sourceVideoName} in ${getDubLanguageLabel(job.targetLanguage)}`}
+                        factsTitle={job.stageLabel}
+                        live={isRunning}
+                        facts={(isRunning
+                          ? [dubStatusLabel(job), `${Math.round(job.progress)}%`, formatTime(job.elapsedMs / 1000, false)]
+                          : [
+                              job.status === "failed" ? "Failed" : formatTime(job.durationSeconds, false),
+                              voiceName || null,
+                              job.vadReferenceInfo
+                                ? `voice from ${formatTime(job.vadReferenceInfo.startSec, false)} to ${formatTime(job.vadReferenceInfo.endSec, false)}`
+                                : null,
+                              `took ${formatTime(job.elapsedMs / 1000, false)}`,
+                            ]
+                        )
+                          .filter(Boolean)
+                          .join(" · ")}
+                        badge={
+                          job.status === "completed" ? (
                             <>
-                              {job.videoDownloadUrl ? (
-                                <HistoryButton href={job.videoDownloadUrl} icon={<Download size={14} aria-hidden />}>
-                                  Saved video
-                                </HistoryButton>
-                              ) : null}
-                              <HistoryButton
-                                onClick={() => {
-                                  setBindModalGroup(null);
-                                  setBindModalJob(job);
-                                }}
-                                icon={<Film size={14} aria-hidden />}
-                              >
-                                Add to video
-                              </HistoryButton>
-                              {/* The dub on the stage already has the big download key in view. */}
-                              {job.downloadUrl && !(job.id === downloadJob?.id && stageGroup.length <= 1) ? (
-                                <HistoryButton
-                                  href={job.downloadUrl}
-                                  filename={job.fileName}
-                                  icon={<Download size={14} aria-hidden />}
-                                >
-                                  Audio
-                                </HistoryButton>
-                              ) : null}
+                              <GenerationExpiryBadge expiresAt={job.expiresAt} nowMs={nowMs} />
+                              <AiLabel />
                             </>
-                          ) : null}
-                          <ToolIcon
-                            label="Delete dubbing job"
-                            slot="history-remove"
-                            onClick={() => void handleDeleteJob(job.id)}
-                          >
-                            <Trash2 size={15} aria-hidden />
-                          </ToolIcon>
-                        </>
-                      }
-                    >
-                      {job.status === "completed" && job.audioUrl ? (
-                        <div className="space-y-3 px-4 pb-4">
-                          <AudioPlayer
-                            quiet
-                            src={job.audioUrl}
-                            duration={Math.max(1, job.durationSeconds)}
-                            peaks={job.peaks}
-                            fileName={job.fileName}
-                            formatLabel={`MP3${job.byteLength ? ` · ${formatBytes(job.byteLength)}` : ""}`}
-                            compact
-                          />
-                          <LineEditState job={job} />
-                          <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
-                            {media && (
-                              <ToolText
-                                onClick={() => {
+                          ) : null
+                        }
+                        error={job.status === "failed" ? job.error : undefined}
+                        actions={
+                          <>
+                            {done ? (
+                              <>
+                                {job.videoDownloadUrl ? (
+                                  <a href={job.videoDownloadUrl} className="dub-pill inline-flex items-center gap-2 rounded-full font-medium">
+                                    <Download size={16} aria-hidden />
+                                    Saved video
+                                  </a>
+                                ) : null}
+                                <ToolText
+                                  onClick={() => {
+                                    setBindModalGroup(null);
+                                    setBindModalJob(job);
+                                  }}
+                                  className="dub-pill"
+                                >
+                                  Add to video
+                                </ToolText>
+                                {/* The dub on the stage already has the big download key in view. */}
+                                {job.downloadUrl && !(job.id === downloadJob?.id && stageGroup.length <= 1) ? (
+                                  <a
+                                    href={job.downloadUrl}
+                                    download={job.fileName}
+                                    aria-label={`Download the ${getDubLanguageLabel(job.targetLanguage)} audio`}
+                                    className="dub-pill inline-flex items-center gap-2 rounded-full font-medium"
+                                  >
+                                    <Download size={16} aria-hidden />
+                                    MP3
+                                  </a>
+                                ) : null}
+                              </>
+                            ) : null}
+                            <ToolIcon label="Delete dubbing job" slot="history-remove" onClick={() => void handleDeleteJob(job.id)} className="!h-11 !w-11">
+                              <Trash2 size={17} aria-hidden />
+                            </ToolIcon>
+                          </>
+                        }
+                      />
+                      {isRunning ? <DubBar value={job.progress} label={dubStatusLabel(job)} title={job.stageLabel} /> : null}
+                      {done ? (
+                        <DubTake
+                          job={job}
+                          onPlayWithVideo={
+                            media
+                              ? () => {
                                   setActiveDubJobId(job.id);
                                   setPreviewTrack("dubbed");
-                                }}
-                                icon={<RefreshCw size={14} aria-hidden />}
-                              >
-                                Play with the video
-                              </ToolText>
-                            )}
-                            {job.editable && (
-                              <ToolText
-                                onClick={() => setLineEditJobId(job.id)}
-                                disabled={job.editing}
-                                icon={<Pencil size={14} aria-hidden />}
-                              >
-                                Edit lines
-                              </ToolText>
-                            )}
-                            {(job.srtText || sourceSrt || dualSrt) && <span className="ml-1">Subtitles</span>}
-                            {job.srtText && (
-                              <ToolText
-                                title="Download translated subtitles"
-                                onClick={() => downloadTextBlob(job.srtText, `${stem}-${job.targetLanguage}.srt`)}
-                              >
-                                Translated
-                              </ToolText>
-                            )}
-                            {sourceSrt && (
-                              <ToolText
-                                title="Download original subtitles"
-                                onClick={() => downloadTextBlob(sourceSrt, `${stem}-original.srt`)}
-                              >
-                                Original
-                              </ToolText>
-                            )}
-                            {dualSrt && (
-                              <ToolText
-                                title="Download subtitles in both languages"
-                                onClick={() => downloadTextBlob(dualSrt, `${stem}-dual.srt`)}
-                              >
-                                Both
-                              </ToolText>
-                            )}
-                          </div>
-                        </div>
+                                }
+                              : null
+                          }
+                          onEditLines={() => setLineEditJobId(job.id)}
+                          subtitles={[
+                            ...(job.srtText
+                              ? [{ label: "Translated", title: "Download translated subtitles", onTake: () => downloadTextBlob(job.srtText, `${stem}-${job.targetLanguage}.srt`) }]
+                              : []),
+                            ...(sourceSrt
+                              ? [{ label: "Original", title: "Download original subtitles", onTake: () => downloadTextBlob(sourceSrt, `${stem}-original.srt`) }]
+                              : []),
+                            ...(dualSrt
+                              ? [{ label: "Both", title: "Download subtitles in both languages", onTake: () => downloadTextBlob(dualSrt, `${stem}-dual.srt`) }]
+                              : []),
+                          ]}
+                        />
                       ) : null}
-                    </HistoryRow>
+                    </li>
                   );
                 })}
-              </HistoryList>
+              </ul>
             )}
-          </HistorySection>
+          </section>
         </div>
       </StudioFrame>
 
@@ -2201,118 +1996,42 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
   );
 }
 
+/** What went wrong, in one sentence each, in the tool's own colours. */
 function StageNotes({
   failed,
   loadError,
   statusError,
   onDismiss,
+  onWall = false,
   className = "",
 }: {
   failed: string | null;
   loadError: string | null;
   statusError: string | null;
   onDismiss: () => void;
+  /** Over the pink room, where a pink pill would not show. */
+  onWall?: boolean;
   className?: string;
 }) {
+  const look = `snd-note dub-oops ${onWall ? "is-on-wall" : ""}`;
   if (!failed && !loadError && !statusError) return null;
   return (
-    <div className={`shrink-0 space-y-2 ${className}`}>
-      {failed ? <Note tone="error">{failed}</Note> : null}
-      {loadError ? <Note tone="error">{loadError}</Note> : null}
+    <div data-room="video" className={`shrink-0 space-y-2 ${className}`}>
+      {[failed, loadError].map((text) =>
+        text ? (
+          <div key={text} role="alert" className={look}>
+            <span className="min-w-0 flex-1 py-2">{text}</span>
+          </div>
+        ) : null,
+      )}
       {statusError ? (
-        <Note tone="error">
-          {statusError}{" "}
-          <button type="button" onClick={onDismiss} className="font-semibold underline underline-offset-2">
-            Dismiss
+        <div role="alert" className={look}>
+          <span className="min-w-0 flex-1 py-2">{statusError}</span>
+          <button type="button" onClick={onDismiss} aria-label="Dismiss" className="snd-key">
+            <X size={17} aria-hidden />
           </button>
-        </Note>
-      ) : null}
-    </div>
-  );
-}
-
-const DUB_STEPS = ["Upload", "Separate", "Transcribe", "Translate", "Voices", "Mix"] as const;
-
-/** What is happening now, one progress line, and where that is on the way. */
-function DubStepper({
-  activeStep,
-  stepsDone,
-  label,
-  detail,
-  percent,
-  title,
-}: {
-  activeStep: number | null;
-  stepsDone: number;
-  label: string;
-  detail: string;
-  percent: number | null;
-  title?: string;
-}) {
-  return (
-    <div className={`shrink-0 px-4 pb-4 pt-4 sm:px-5 ${CARD}`}>
-      {label ? (
-        <div role="status" title={title}>
-          <div className="flex items-baseline justify-between gap-3 text-[14px]">
-            <span className="min-w-0 truncate font-semibold">
-              {label}
-              {detail ? <span className="font-normal text-muted"> · {detail}</span> : null}
-            </span>
-            {percent !== null ? <span className="fb-num shrink-0 font-medium">{Math.round(percent)}%</span> : null}
-          </div>
-          <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-active">
-            <div
-              className={`h-full rounded-full bg-accent transition-[width] duration-[1200ms] ease-linear motion-reduce:transition-none ${percent === null ? "motion-safe:animate-pulse" : ""}`}
-              style={{ width: percent === null ? "100%" : `${Math.max(4, Math.min(100, percent))}%` }}
-            />
-          </div>
         </div>
       ) : null}
-
-      <ol className={`grid grid-cols-6 ${label ? "mt-5" : ""}`} aria-label="Dubbing steps">
-        {DUB_STEPS.map((name, index) => {
-          const active = activeStep === index;
-          const done = !active && ((activeStep !== null && index < activeStep) || index < stepsDone);
-          return (
-            <li
-              key={name}
-              aria-current={active ? "step" : undefined}
-              className={`relative flex min-w-0 flex-col items-center gap-1.5 text-center text-[12.5px] leading-[17px] ${
-                active ? "font-medium text-ink" : done ? "text-muted" : "text-faint"
-              }`}
-            >
-              {/* The way here from the step before. */}
-              {index > 0 ? (
-                <span
-                  aria-hidden
-                  className={`absolute right-[calc(50%+17px)] top-[11px] h-0.5 w-[calc(100%-34px)] rounded-full ${done || active ? "bg-ink" : "bg-line-strong"}`}
-                />
-              ) : null}
-              <span
-                aria-hidden
-                className={`fb-num grid h-6 w-6 place-items-center rounded-full text-[12px] font-semibold ${
-                  done
-                    ? "bg-ink text-on-ink"
-                    : active
-                      ? "text-ink ring-2 ring-inset ring-ink"
-                      : "text-faint ring-1 ring-inset ring-line-strong"
-                }`}
-              >
-                {done ? (
-                  <Check size={13} strokeWidth={3} />
-                ) : active ? (
-                  <Loader2 size={13} strokeWidth={2.6} className="animate-spin" />
-                ) : (
-                  index + 1
-                )}
-              </span>
-              {/* On phones the line above names the step it is on. */}
-              <span className="max-sm:sr-only">{name}</span>
-              {done ? <span className="sr-only"> (done)</span> : null}
-            </li>
-          );
-        })}
-      </ol>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { dashArray, type Head, type InkObject, type MarkObject, type PathObject, type ShapeObject } from "../model";
 import { num, type Point } from "./matrix";
+import { nibPath } from "./nib";
 import { adjOf, shapeDef } from "./shape-kinds";
 
 /** One outline for the screen (SVG) and for the file (PDF), y down. */
@@ -310,7 +311,15 @@ export function inkPath(ink: Pick<InkObject, "strokes" | "w" | "h">): Cmd[] {
   return ink.strokes.flatMap((stroke) => strokePath(stroke, ink.w, ink.h));
 }
 
-export const inkParts = (ink: InkObject): Painted[] => [open(inkPath(ink), ink.stroke, ink.width, [], true)];
+export const inkParts = (ink: Pick<InkObject, "strokes" | "w" | "h" | "stroke" | "width" | "nib">): Painted[] =>
+  ink.nib
+    ? ink.strokes.map((stroke) =>
+        // A dot, or a straight line drawn with Shift, is even.
+        stroke.length <= 4
+          ? open(strokePath(stroke, ink.w, ink.h), ink.stroke, ink.width, [], true)
+          : solid(nibPath(stroke, ink.w, ink.h, ink.width), ink.stroke),
+      )
+    : [open(inkPath(ink), ink.stroke, ink.width, [], true)];
 
 /** A highlight, a line under or through the words, or a wavy one. */
 export function markParts(mark: MarkObject): Painted[] {

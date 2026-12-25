@@ -5,13 +5,14 @@ import { JsonLd } from "@/components/seo/JsonLd";
 import { CreditOffers } from "@/components/billing/CreditOffers";
 import { CostCalculator } from "@/components/billing/CostCalculator";
 import { Fold } from "@/components/billing/Fold";
+import { FreeDay } from "@/components/billing/FreeDay";
 import { RESET_CLOCK, creditWord } from "@/components/billing/format";
 import { TEXT_LINK } from "@/components/billing/styles";
 import { PRICE_NOTES } from "@/components/legal/LegalPage";
 import { DAILY_FREE_CREDITS, MONTHLY_PLANS } from "@/lib/billing/catalog";
 import { FAIR_USE_LINES, FAIR_USE_RUNS_PER_DAY } from "@/lib/billing/fair-use";
 import { PRICE_TABLE, type PricedTool, dubCost, dubScriptCost, sttCost, ttsCost, upscaleCost, vocalCost } from "@/lib/billing/prices";
-import { tools, type Faq } from "@/lib/registry/tools";
+import type { Faq } from "@/lib/registry/tools";
 import { pageMetadata } from "@/lib/seo/metadata";
 import { CREDITS_LIVE } from "@/lib/site/business";
 import { breadcrumbJsonLd, faqJsonLd } from "@/lib/seo/schema";
@@ -24,12 +25,10 @@ export const metadata: Metadata = pageMetadata({
     : `The AI tools are free for signed-in accounts while we set up credits. Then: ${DAILY_FREE_CREDITS} free credits a day for every eligible account, monthly passes paid once with no autopay, and top-ups that never expire.`,
 });
 
-const freeCount = tools.filter((tool) => tool.tier === "free" && tool.status === "live").length;
 const passDays = MONTHLY_PLANS[0]?.days ?? 30;
 
 /** Real runs priced with the same functions the media worker uses (lib/billing/prices.ts). */
 const quickUpscale = upscaleCost({ mode: "fast", outWidth: 2000, outHeight: 1500 });
-const sttMinute = sttCost({ durationSec: 60 });
 const EXAMPLES: Partial<Record<PricedTool, { what: string; credits: number }[]>> = {
   upscale: [
     { what: "1000 × 750 photo 2× (Fast)", credits: quickUpscale },
@@ -41,8 +40,6 @@ const EXAMPLES: Partial<Record<PricedTool, { what: string; credits: number }[]>>
   "dub-script": [{ what: "1-minute clip", credits: dubScriptCost({ durationSec: 60 }) }],
   dub: [{ what: "1-minute clip, one language", credits: dubCost({ durationSec: 60, languages: 1 }) }],
 };
-const dailyUpscales = Math.floor(DAILY_FREE_CREDITS / quickUpscale);
-const dailyMinutes = Math.floor(DAILY_FREE_CREDITS / sttMinute);
 const scriptMinute = dubScriptCost({ durationSec: 60 });
 const dubMinute = dubCost({ durationSec: 60, languages: 1 });
 /** An answer can end with a link (shown on the page; the structured data keeps the plain answer). */
@@ -50,60 +47,33 @@ type PricingFaq = Faq & { more?: { href: string; label: string } };
 
 const FAQ: PricingFaq[] = [
   {
-    q: `What can I do with ${DAILY_FREE_CREDITS} free credits a day?`,
-    a: `For example ${dailyUpscales} quick upscales (Fast, up to 4.2 MP each) or ${dailyMinutes} minutes of transcription, every day. The daily credits refill at ${RESET_CLOCK} (midnight India time) and don't carry over to the next day.`,
-  },
-  {
-    q: "Do I have to pay to use frebies?",
-    a: `No. The ${freeCount} free tools need no account and no credits. Credits are only for the AI tools, and every eligible account gets ${DAILY_FREE_CREDITS} free credits a day.`,
-  },
-  {
     q: "Who gets the daily credits?",
     a: "Every eligible account: one signed in with a verified, regular email address (not a temporary or forwarding one), one account per email address, with a limited number of new accounts per network and per day. An account without them can still buy credits. The Terms of Service have the details.",
     more: { href: "/terms", label: "Read the Terms of Service" },
   },
   {
-    q: "Is a monthly pass a subscription?",
-    a: `No. A pass is paid once and lasts ${passDays} days. There is no autopay and nothing renews by itself; buy another pass only if you want one. Buying one while a pass runs adds its credits and moves the end date.`,
-  },
-  {
     q: "What happens to credits I don't use?",
-    a: `Daily credits reset at ${RESET_CLOCK}. Pass credits end with the pass. Top-up credits never expire.`,
+    a: `Daily credits refill at ${RESET_CLOCK} (midnight India time) and don't carry over to the next day. Pass credits end with the pass. Top-up credits never expire. The ones that run out soonest are used first: daily, then pass, then top-up.`,
   },
   {
-    q: "Which credits are used first?",
-    a: "Daily credits first, then pass credits, then top-up credits, so the ones that run out soonest go first.",
-  },
-  {
-    q: "What if a run fails?",
-    a: "The credits it held come back to your account by themselves. Daily credits come back on the same India day, and pass credits while the pass lasts. A dub into several languages is settled language by language, so only a language that fails gives its credits back.",
-  },
-  {
-    q: "What if I stop a run?",
-    a: "A run you stop or delete once its work has begun is charged in full, since the servers are already working on it. One you stop before that gives all its credits back. A transcription, script or translation that is cut off (you stop it, close the page or lose the connection) gives its credits back by itself.",
+    q: "What if a run fails, or I stop it?",
+    a: "The credits of a failed run come back to your account by themselves. Daily credits come back on the same India day, and pass credits while the pass lasts. A dub into several languages is settled language by language, so only a language that fails gives its credits back. A run you stop or delete once its work has begun is charged in full, since the servers are already working on it; one you stop before that gives all its credits back. A transcription, script or translation that is cut off (you stop it, close the page or lose the connection) gives its credits back by itself.",
     more: { href: "/refund-policy#failed-runs", label: "Read the refund policy" },
+  },
+  {
+    q: "Is a pass a subscription?",
+    a: `No. A pass is paid once and lasts ${passDays} days. There is no autopay and nothing renews by itself; buy another pass only if you want one. Buying one while a pass runs adds its credits and moves the end date.`,
   },
   {
     q: "Can I get my money back?",
     a: "A purchase can be refunded within 7 days if none of its credits have been used. Credits themselves have no cash value and can't be moved to another account. The refund policy has the details.",
+    more: { href: "/refund-policy", label: "Read the refund policy" },
   },
   {
     q: "How do I pay?",
     a: "Through Razorpay, in Indian rupees. You pay in Razorpay's own window, so frebies never sees your card or bank details.",
   },
 ];
-
-/** A section of the page: its name and one line about it. */
-function SectionHead({ id, title, children }: { id: string; title: string; children?: ReactNode }) {
-  return (
-    <div className="mb-6 text-center">
-      <h2 id={id} className="text-[clamp(22px,2.2vw,26px)] font-semibold leading-[1.2] tracking-[-0.03em]">
-        {title}
-      </h2>
-      {children ? <p className="mx-auto mt-2 max-w-[520px] text-balance text-[15px] leading-[1.5] text-muted">{children}</p> : null}
-    </div>
-  );
-}
 
 /** A price in two weights: what you pay, and its minimum in brackets; one line for each way to run the tool. */
 function Price({ text }: { text: string }) {
@@ -138,12 +108,12 @@ function PriceList() {
           <li key={line.tool} className="grid gap-x-8 gap-y-1 py-4 leading-[1.5] sm:grid-cols-[210px_minmax(0,1fr)]">
             <p className="font-medium text-ink">
               {name}
-              {part ? <span className="block text-[13.5px] font-normal text-muted first-letter:uppercase">{part}</span> : null}
+              {part ? <span className="block text-[14px] font-normal text-muted first-letter:uppercase">{part}</span> : null}
             </p>
             <div>
               <Price text={line.summary} />
               {EXAMPLES[line.tool]?.map((example) => (
-                <p key={example.what} className="mt-1 text-[13.5px]">
+                <p key={example.what} className="mt-1 text-[14px]">
                   {example.what}: <span className="fb-num font-medium text-ink">{creditWord(example.credits)}</span>
                 </p>
               ))}
@@ -160,11 +130,23 @@ const LIMITS: { key: string; name: string; text: string }[] = [
   { key: "all", name: "Every AI tool", text: `${FAIR_USE_RUNS_PER_DAY} runs a day, retries included` },
 ];
 
-const SECTION = "mt-20 scroll-mt-[calc(var(--fb-bar)+16px)]";
+const SECTION = "mt-[clamp(48px,9vh,84px)] scroll-mt-[calc(var(--fb-bar)+16px)]";
+
+/** A section's name on the left, one line about it on the right. */
+function Head({ id, title, children }: { id: string; title: string; children?: ReactNode }) {
+  return (
+    <div className="bl-head">
+      <h2 id={id} className="app-h2">
+        {title}
+      </h2>
+      {children ? <p>{children}</p> : null}
+    </div>
+  );
+}
 
 export default function PricingPage() {
   return (
-    <div className="mx-auto max-w-[1120px] px-[var(--fb-pad)] pb-20 pt-[clamp(36px,7vh,72px)]">
+    <div className="mx-auto max-w-[1500px] px-3 pb-20 max-lg:pt-1">
       <JsonLd
         data={{
           "@context": "https://schema.org",
@@ -178,47 +160,38 @@ export default function PricingPage() {
         }}
       />
 
-      <header className="text-center">
-        <h1 className="text-balance text-[clamp(32px,4.2vw,50px)] font-semibold leading-[1.08] tracking-[-0.045em]">
-          {CREDITS_LIVE ? "Start free. Pay when you need more." : "AI tools, free for now"}
-        </h1>
-        {/* While credits are off the AI tools are free, within limits; then the daily credits. */}
-        <p className="mx-auto mt-4 max-w-[660px] text-balance text-[16px] leading-[1.5] text-muted">
-          {CREDITS_LIVE
-            ? `The AI tools run on credits, and every eligible account gets ${DAILY_FREE_CREDITS} free ones a day.`
-            : `They are free for signed-in accounts while we set up credits. After that you get ${DAILY_FREE_CREDITS} free credits a day, and these prices apply.`}
-        </p>
-      </header>
+      <FreeDay />
 
       <CreditOffers
         returnTo="/pricing"
-        sectionClassName="first:mt-10 mt-20"
-        passesHeading={null}
+        sectionClassName="mt-[clamp(32px,5.5vh,52px)]"
+        passesHeading={
+          <Head id="passes-title" title="More for a month">
+            Paid once. Nothing renews by itself.
+          </Head>
+        }
         topupsHeading={
-          <SectionHead id="topups-title" title="Just need a few more?">
+          <Head id="topups-title" title="Or just a few more">
             Top-up credits never expire.
-          </SectionHead>
+          </Head>
         }
       />
-      <p className="mt-5 text-center text-[13.5px] leading-[1.55] text-muted">
-        Paid once through Razorpay, in Indian rupees. Nothing renews by itself. See{" "}
-        <Link href="/refund-policy" className={TEXT_LINK}>refunds</Link> and{" "}
-        <Link href="/terms" className={TEXT_LINK}>terms</Link>.
-      </p>
 
       <section aria-labelledby="buys-title" className={SECTION}>
-        <SectionHead id="buys-title" title="What will it cost?">
-          Pick a job and drag. Every AI tool also shows its price before you run it.
-        </SectionHead>
+        <Head id="buys-title" title="What will it cost?">
+          Every AI tool also shows its price before you run it.
+        </Head>
         <CostCalculator />
       </section>
 
-      <section id="faq" aria-labelledby="faq-title" className={`${SECTION} mx-auto max-w-[760px]`}>
-        <SectionHead id="faq-title" title="Questions" />
-        <div className="divide-y divide-line border-y border-line">
+      <section id="faq" aria-labelledby="faq-title" className={`${SECTION} bl-print`}>
+        <h2 id="faq-title" className="app-h2 lg:pt-4">
+          The small print
+        </h2>
+        <div>
           <Fold id="price-list" title="What does each tool cost, exactly?">
             <PriceList />
-            <p className="border-t border-line pt-4 text-[13.5px]">
+            <p className="border-t border-line pt-4 text-[14.5px]">
               {PRICE_NOTES.join(" ")} A dub costs {creditWord(dubMinute)} a minute for each language. Reading and editing a
               dub&apos;s script before it is voiced adds {creditWord(scriptMinute)} a minute.
             </p>
@@ -252,16 +225,15 @@ export default function PricingPage() {
               </p>
             </Fold>
           ))}
+          <nav aria-label="Policies" className="mt-6 flex flex-wrap gap-x-6 gap-y-1 text-[14.5px] text-muted">
+            {POLICIES.map((link) => (
+              <Link key={link.href} href={link.href} className="app-underline py-2 transition-colors hover:text-ink">
+                {link.label}
+              </Link>
+            ))}
+          </nav>
         </div>
       </section>
-
-      <nav aria-label="Policies" className="mt-12 flex flex-wrap justify-center gap-x-6 gap-y-1 text-[13.5px] text-muted">
-        {POLICIES.map((link) => (
-          <Link key={link.href} href={link.href} className="py-1 transition-colors hover:text-ink">
-            {link.label}
-          </Link>
-        ))}
-      </nav>
     </div>
   );
 }

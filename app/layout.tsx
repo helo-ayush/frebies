@@ -13,6 +13,7 @@ import "@/components/arc/foundation.css";
 import "./globals.css";
 import "./site.css";
 import "./app-theme.css";
+import "@/components/clay/clay.css";
 import "./app-rooms.css";
 
 /** Wide, squared display face. The width axis is what makes it read as signage. */
@@ -55,6 +56,14 @@ export const viewport: Viewport = {
   themeColor: "#e9e9e6",
 };
 
+/**
+ * Some pages are always loaded in full (see CspRouteGuard). This keeps the old page on screen until the new one
+ * is painted, so there is no empty frame between them. It has to be in the page itself: from a stylesheet the
+ * browser reads it too late.
+ */
+const KEEP_PAGE =
+  "@view-transition{navigation:auto}@media (prefers-reduced-motion:reduce){@view-transition{navigation:none}}";
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   const publishableKey = getClerkPublishableKey();
   // Only the publishable key is needed: sign-ins are checked by the media worker, not by this site.
@@ -79,6 +88,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       className={`${wide.variable} ${host.variable} ${app.variable}`}
       suppressHydrationWarning
     >
+      <head>
+        <style>{KEEP_PAGE}</style>
+      </head>
       <body className="font-sans">
         <CspRouteGuard />
         {clerkEnabled ? (

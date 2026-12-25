@@ -42,7 +42,7 @@ export function GoogleOAuthButton({
       onClick={onClick}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
-      className="flex h-11 w-full select-none items-center justify-center gap-2.5 rounded-lg border border-line-strong bg-raised px-4 text-[14.5px] font-medium transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-55"
+      className="au-google"
     >
       {loading ? <Loader2 size={18} className="animate-spin" aria-hidden /> : <GoogleGlyph />}
       {loading ? "Connecting to Google…" : label}

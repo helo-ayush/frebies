@@ -31,15 +31,15 @@ export const STT_LANGUAGES: { value: SttLanguage; label: string }[] = [
 ];
 
 export const STT_MODELS: { value: SttModel; label: string; hint: string }[] = [
-  { value: "fast", label: "Fast", hint: "Quick transcripts for clear speech and short clips." },
-  { value: "balanced", label: "Balanced", hint: "The right default for interviews, calls and lectures." },
-  { value: "precise", label: "Precise", hint: "Slower, with the strongest accuracy on accents and noise." },
+  { value: "fast", label: "Fast", hint: "For clear speech" },
+  { value: "balanced", label: "Balanced", hint: "For most recordings" },
+  { value: "precise", label: "Precise", hint: "Slower, for noise" },
 ];
 
 export const STT_FORMATS: { value: SttFormat; label: string; hint: string }[] = [
-  { value: "txt", label: "TXT", hint: "Plain text, optional times" },
-  { value: "srt", label: "SRT", hint: "Subtitles with timestamps" },
-  { value: "vtt", label: "VTT", hint: "Web subtitles with cues" },
+  { value: "txt", label: "TXT", hint: "Plain text" },
+  { value: "srt", label: "SRT", hint: "Subtitles" },
+  { value: "vtt", label: "VTT", hint: "Web subtitles" },
 ];
 
 /** What a recording costs by its length (lib/billing/prices.ts: per started minute). */

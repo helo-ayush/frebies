@@ -2,6 +2,9 @@
 
 import { useEffect, useRef } from "react";
 
+/** Said by the tools that work on one file, when several arrive together. */
+export const ONE_FILE_NOTE = "Only one file can be open at a time, so the others were left out.";
+
 /**
  * Files can land anywhere: dropped on any part of the page, or pasted with
  * Ctrl V. Also stops the browser from leaving the tool to open a file that

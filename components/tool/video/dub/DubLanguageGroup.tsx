@@ -1,33 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, Download, Film, Languages, Loader2, Pencil, RefreshCw, Trash2 } from "lucide-react";
-import { AudioPlayer } from "@/components/tool/audio/AudioPlayer";
-import { formatBytes, formatTime } from "@/components/tool/audio/format";
+import { ChevronDown, Download, Loader2, Trash2 } from "lucide-react";
+import { formatTime } from "@/components/tool/audio/format";
 import { GenerationExpiryBadge } from "@/components/tool/GenerationRetentionBadge";
-import { JobBar, HistoryButton, HistoryRow, HistoryThumb } from "@/components/tool/kit/History";
-import { Note, ToolIcon, ToolText } from "@/components/tool/kit";
+import { ToolIcon, ToolText } from "@/components/tool/kit";
 import { AiLabel } from "@/components/tool/paid/AiLabel";
 import { getDubLanguageLabel, type DubJobSnapshot } from "@/lib/video/dub-types";
+import { DubBar, DubRowHead, DubTake, LanguageLetter } from "./DubRow";
+
+export { LineEditState } from "./LineEditState";
 
 const RUNNING = new Set(["queued", "separating", "waiting_for_server", "transcribing", "translating", "synthesizing", "mixing"]);
 
 export function isDubRunning(job: DubJobSnapshot): boolean {
   return RUNNING.has(job.status);
-}
-
-/** Shows that changed lines are being voiced, or why the last change failed. */
-export function LineEditState({ job }: { job: DubJobSnapshot }) {
-  if (job.editing) {
-    return (
-      <p role="status" className="flex items-center gap-2 text-[13px] text-ink">
-        <Loader2 size={14} className="animate-spin" aria-hidden />
-        {job.stageLabel}
-      </p>
-    );
-  }
-  if (job.lastEditError) return <Note tone="error">{job.lastEditError}</Note>;
-  return null;
 }
 
 /** The dubs of one multi-language run, in the order their languages were picked. */
@@ -132,180 +119,142 @@ export function DubLanguageGroupRow({
   const summary = [
     `${done.length} of ${ordered.length} ready`,
     failed.length > 0 ? `${failed.length} failed` : null,
-    formatTime(elapsedMs / 1000, false),
+    `took ${formatTime(elapsedMs / 1000, false)}`,
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
 
   return (
-    <HistoryRow
-      active={active}
-      thumb={
-        <HistoryThumb>
-          {running.length > 0 ? (
-            <Loader2 size={18} className="animate-spin" aria-hidden />
-          ) : (
-            <Languages size={18} aria-hidden />
-          )}
-        </HistoryThumb>
-      }
-      title={`${first.sourceVideoName} → ${ordered.length} languages`}
-      badge={
-        <>
-          {latestExpiry && running.length === 0 ? <GenerationExpiryBadge expiresAt={latestExpiry} nowMs={nowMs} /> : null}
-          {done.length > 0 ? <AiLabel /> : null}
-        </>
-      }
-      meta={summary}
-      progress={running.length > 0 ? overall : undefined}
-      progressLabel={
-        current ? `${getDubLanguageLabel(current.targetLanguage)} · ${languageState(current, statusLabel)}` : undefined
-      }
-      progressTitle={current?.stageLabel}
-      error={zipError ?? undefined}
-      actions={
-        <>
-          {done.length > 0 ? (
-            <>
-              <HistoryButton
-                onClick={() => onAddAllToVideo(done)}
-                icon={<Film size={14} aria-hidden />}
-                label={done.length > 1 ? `Add all ${done.length} languages to the video` : "Add to video"}
-              >
-                {done.length > 1 ? "Add all to video" : "Add to video"}
-              </HistoryButton>
-              {zipOnStage ? null : (
-              <HistoryButton
-                disabled={Boolean(zipping)}
-                onClick={() => {
-                  setZipError(null);
-                  void downloadDubsZip(done, setZipping).catch((err) =>
-                    setZipError(err instanceof Error ? err.message : "Could not make the zip."),
-                  );
-                }}
-                icon={zipping ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <Download size={14} aria-hidden />}
-                label="Download every finished language as a zip"
-              >
-                {zipping ? "Zipping" : "All (zip)"}
-              </HistoryButton>
-              )}
-            </>
-          ) : null}
-          <ToolIcon
-            label={running.length > 0 ? "Cancel and delete every language" : "Delete every language"}
-            slot="history-remove"
-            onClick={() => onDelete(ordered)}
-          >
-            <Trash2 size={15} aria-hidden />
-          </ToolIcon>
-        </>
-      }
-    >
+    <li className="dub-row fb-unfold" data-room="video" data-active={active || undefined}>
+      <DubRowHead
+        letter={
+          <span aria-hidden className="flex shrink-0 [&>*+*]:-ml-1 [&>*]:shadow-[0_0_0_3px_rgb(var(--c-panel))]">
+            {ordered.slice(0, 3).map((job) => (
+              <LanguageLetter key={job.id} code={job.targetLanguage} small={ordered.length > 1} />
+            ))}
+          </span>
+        }
+        title={`${first.sourceVideoName} in ${ordered.length} languages`}
+        facts={
+          current ? `${getDubLanguageLabel(current.targetLanguage)}: ${languageState(current, statusLabel)}, ${overall}% of all` : summary
+        }
+        factsTitle={current?.stageLabel}
+        live={running.length > 0}
+        badge={
+          <>
+            {latestExpiry && running.length === 0 ? <GenerationExpiryBadge expiresAt={latestExpiry} nowMs={nowMs} /> : null}
+            {done.length > 0 ? <AiLabel /> : null}
+          </>
+        }
+        error={zipError ?? undefined}
+        actions={
+          <>
+            {done.length > 0 ? (
+              <>
+                <ToolText onClick={() => onAddAllToVideo(done)} className="dub-pill">
+                  {done.length > 1 ? "Add all to video" : "Add to video"}
+                </ToolText>
+                {zipOnStage ? null : (
+                  <ToolText
+                    disabled={Boolean(zipping)}
+                    title="Download every finished language as a zip"
+                    onClick={() => {
+                      setZipError(null);
+                      void downloadDubsZip(done, setZipping).catch((err) =>
+                        setZipError(err instanceof Error ? err.message : "Could not make the zip."),
+                      );
+                    }}
+                    icon={zipping ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Download size={16} aria-hidden />}
+                    className="dub-pill"
+                  >
+                    {zipping ? "Zipping" : "All (zip)"}
+                  </ToolText>
+                )}
+              </>
+            ) : null}
+            <ToolIcon
+              label={running.length > 0 ? "Cancel and delete every language" : "Delete every language"}
+              slot="history-remove"
+              onClick={() => onDelete(ordered)}
+              className="!h-11 !w-11"
+            >
+              <Trash2 size={17} aria-hidden />
+            </ToolIcon>
+          </>
+        }
+      />
+      {running.length > 0 ? <DubBar value={overall} label="All languages" title={current?.stageLabel} /> : null}
       {zipping ? (
-        <p role="status" className="px-4 pb-2 text-[13px] text-muted">
+        <p role="status" className="mt-3 text-[14px] text-muted">
           {zipping}
         </p>
       ) : null}
-      <ul aria-label="Languages" className="mb-2 px-2 sm:px-4 lg:pl-[64px]">
+
+      <ul aria-label="Languages" className="mt-4 space-y-1">
         {ordered.map((job) => {
           const isDone = job.status === "completed" && Boolean(job.audioUrl);
-          const isRunning = isDubRunning(job);
           const expanded = open === job.id && isDone;
           const language = getDubLanguageLabel(job.targetLanguage);
           return (
-            <li key={job.id} className={`rounded-lg ${expanded ? "bg-hover" : ""}`}>
-              <div className="flex min-h-[48px] flex-wrap items-center gap-x-3 gap-y-2 px-2 py-1.5">
+            <li key={job.id} data-open={expanded || undefined} className="dub-lang">
+              <div className="flex min-h-[58px] flex-wrap items-center gap-x-3 gap-y-2 py-2 pl-2 pr-2">
                 <button
                   type="button"
                   onClick={() => setOpen(expanded ? null : job.id)}
                   disabled={!isDone}
                   aria-expanded={isDone ? expanded : undefined}
-                  className="flex min-h-[36px] min-w-0 flex-1 basis-[160px] items-center gap-2 rounded-md text-left disabled:cursor-default"
+                  className="flex min-h-[42px] min-w-0 flex-1 basis-[170px] items-center gap-3.5 rounded-2xl text-left disabled:cursor-default"
                 >
-                  <ChevronDown
-                    size={15}
-                    aria-hidden
-                    className={`shrink-0 text-muted transition-transform ${expanded ? "" : "-rotate-90"} ${isDone ? "" : "invisible"}`}
-                  />
-                  <span className="truncate text-[14px] font-medium">{language}</span>
-                  <span
-                    className={`min-w-0 truncate text-[13px] ${
-                      job.status === "failed" ? "text-danger" : "text-muted"
-                    }`}
-                    title={job.stageLabel}
-                  >
-                    {isDone ? "Ready" : languageState(job, statusLabel)}
+                  <LanguageLetter code={job.targetLanguage} small />
+                  <span className="min-w-0 truncate text-[16px] font-medium tracking-[-0.012em]">{language}</span>
+                  <span className={`min-w-0 truncate text-[14px] ${job.status === "failed" ? "text-danger" : "text-muted"}`} title={job.stageLabel}>
+                    {isDone ? formatTime(job.durationSeconds) : languageState(job, statusLabel)}
+                    {isDubRunning(job) && job.status !== "queued" ? `, ${Math.round(job.progress)}%` : ""}
                   </span>
+                  {isDone ? (
+                    <ChevronDown size={17} aria-hidden className={`shrink-0 text-muted transition-transform duration-300 ${expanded ? "rotate-180" : ""}`} />
+                  ) : null}
                 </button>
                 {isDone ? (
                   <span className="flex shrink-0 items-center gap-1.5">
-                    <HistoryButton onClick={() => onAddToVideo(job)} icon={<Film size={14} aria-hidden />} label={`Add ${language} to video`}>
-                      Video
-                    </HistoryButton>
+                    <ToolText onClick={() => onAddToVideo(job)} title={`Add ${language} to the video`} className="dub-pill">
+                      Add to video
+                    </ToolText>
                     {job.downloadUrl ? (
-                      <HistoryButton
-                        href={job.downloadUrl}
-                        filename={job.fileName}
-                        icon={<Download size={14} aria-hidden />}
-                        label={`Download the ${language} audio`}
-                      >
-                        Audio
-                      </HistoryButton>
+                      <a href={job.downloadUrl} download={job.fileName} aria-label={`Download the ${language} audio`} className="dub-pill inline-flex items-center gap-2 rounded-full font-medium">
+                        <Download size={16} aria-hidden />
+                        MP3
+                      </a>
                     ) : null}
                   </span>
                 ) : null}
-                {isRunning && job.status !== "queued" ? (
-                  <JobBar value={job.progress} label={`${language} progress`} className="mb-2 ml-[23px] flex-1 basis-[calc(100%-23px)]" />
-                ) : null}
-                {job.status === "failed" && job.error ? (
-                  <p className="basis-full pl-[23px] text-[13px] text-danger">{job.error}</p>
-                ) : null}
+                {job.status === "failed" && job.error ? <p className="basis-full pl-[56px] text-[14.5px] leading-[1.45] text-danger">{job.error}</p> : null}
               </div>
 
               {expanded ? (
-                <div className="space-y-3 px-3 pb-3">
-                  <AudioPlayer
-                    src={job.audioUrl!}
-                    duration={Math.max(1, job.durationSeconds)}
-                    peaks={job.peaks}
-                    fileName={job.fileName}
-                    formatLabel={`MP3${job.byteLength ? ` · ${formatBytes(job.byteLength)}` : ""}`}
-                    compact
-                    quiet
+                <div className="fb-unfold px-3 pb-3.5">
+                  <DubTake
+                    job={job}
+                    onPlayWithVideo={canPlayWithVideo ? () => onPlayWithVideo(job) : null}
+                    onEditLines={() => onEditLines(job)}
+                    subtitles={[
+                      ...(job.srtText
+                        ? [{ label: language, title: `Download the ${language} subtitles`, onTake: () => onDownloadText(job.srtText, `${stem}-${job.targetLanguage}.srt`) }]
+                        : []),
+                      ...(job.sourceSrtText
+                        ? [{ label: "Original", title: "Download the original subtitles", onTake: () => onDownloadText(job.sourceSrtText, `${stem}-original.srt`) }]
+                        : []),
+                      ...(job.dualSrtText
+                        ? [{ label: "Both", title: "Download subtitles in both languages", onTake: () => onDownloadText(job.dualSrtText, `${stem}-${job.targetLanguage}-dual.srt`) }]
+                        : []),
+                    ]}
                   />
-                  <LineEditState job={job} />
-                  <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
-                    {canPlayWithVideo ? (
-                      <ToolText onClick={() => onPlayWithVideo(job)} icon={<RefreshCw size={14} aria-hidden />}>
-                        Play with the video
-                      </ToolText>
-                    ) : null}
-                    {job.editable ? (
-                      <ToolText onClick={() => onEditLines(job)} disabled={job.editing} icon={<Pencil size={14} aria-hidden />}>
-                        Edit lines
-                      </ToolText>
-                    ) : null}
-                    {job.srtText ? <span className="ml-1">Subtitles</span> : null}
-                    {job.srtText ? (
-                      <ToolText onClick={() => onDownloadText(job.srtText, `${stem}-${job.targetLanguage}.srt`)}>
-                        {language}
-                      </ToolText>
-                    ) : null}
-                    {job.sourceSrtText ? (
-                      <ToolText onClick={() => onDownloadText(job.sourceSrtText, `${stem}-original.srt`)}>Original</ToolText>
-                    ) : null}
-                    {job.dualSrtText ? (
-                      <ToolText onClick={() => onDownloadText(job.dualSrtText, `${stem}-${job.targetLanguage}-dual.srt`)}>
-                        Both
-                      </ToolText>
-                    ) : null}
-                  </div>
                 </div>
               ) : null}
             </li>
           );
         })}
       </ul>
-    </HistoryRow>
+    </li>
   );
 }

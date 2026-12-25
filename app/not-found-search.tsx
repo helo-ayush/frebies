@@ -27,7 +27,7 @@ export function NotFoundSearch() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex h-12 w-full items-center gap-3 rounded-xl border border-line-strong bg-raised px-4 text-left text-[15px] text-faint transition-colors hover:border-faint"
+        className="lg-soft"
       >
         <Search size={17} strokeWidth={2} className="shrink-0" aria-hidden />
         Search the tools

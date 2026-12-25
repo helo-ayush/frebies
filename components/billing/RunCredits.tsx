@@ -7,7 +7,6 @@ import { SUPPORT_HREF, creditWord, dailyNote, getsDaily, refillLine } from "@/co
 import { RUN_BLOCK_LABEL, runBlock, type RunBlockReason } from "@/components/billing/rules";
 import { TEXT_LINK } from "@/components/billing/styles";
 import { ToolText } from "@/components/tool/kit";
-import { buttonClasses } from "@/components/ui/Button";
 import { CREDITS_LIVE } from "@/lib/site/business";
 import { priceChange } from "@/lib/worker/errors";
 
@@ -264,13 +263,13 @@ export function CreditShortNotice({
 }) {
   const credits = useCredits();
   const now = useMinute();
-  const box = `rounded-lg border border-line bg-hover py-2.5 pl-3.5 pr-2.5 text-[13px] leading-[1.45] text-muted ${className}`;
+  const box = `rounded-2xl bg-hover py-3 pl-[18px] pr-3 text-[14.5px] leading-[1.45] text-muted ${className}`;
 
   if (credits.frozen) {
     return (
       <div role="status" className={box}>
         <p>
-          <span className="font-semibold text-ink">This account is on hold.</span> It can&apos;t run paid tools right now.{" "}
+          <span className="font-medium text-ink">This account is on hold.</span> It can&apos;t run paid tools right now.{" "}
           <Link href={SUPPORT_HREF} className={TEXT_LINK}>
             Contact support
           </Link>
@@ -286,11 +285,11 @@ export function CreditShortNotice({
   return (
     <div role="status" className={box}>
       <div className="flex items-center justify-between gap-3">
-        <p className="min-w-0 text-[13.5px] font-semibold text-ink">
+        <p className="min-w-0 text-[15px] font-medium text-ink">
           You need {estimate ? "about " : ""}
           <span className="fb-num">{more.toLocaleString("en-IN")}</span> more {more === 1 ? "credit" : "credits"}
         </p>
-        <Link href="/pricing" className={buttonClasses("secondary", "sm", "shrink-0 max-lg:!h-10")}>
+        <Link href="/pricing" className="flex h-10 shrink-0 items-center rounded-full bg-ink px-4 text-[14.5px] font-medium text-canvas transition-opacity hover:opacity-85">
           {paymentsOff ? "See options" : "Get credits"}
         </Link>
       </div>
@@ -518,7 +517,7 @@ export function PaidAgainIcon({
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         onClick={toggle}
-        className={`grid h-9 w-9 shrink-0 place-items-center rounded-md transition-colors ${
+        className={`grid h-10 w-10 shrink-0 place-items-center rounded-full transition-colors ${
           open ? "bg-active text-ink" : "text-muted hover:bg-hover hover:text-ink"
         }`}
       >
@@ -530,16 +529,16 @@ export function PaidAgainIcon({
           role="dialog"
           aria-label={title}
           style={{ left: place.left, width: place.width }}
-          className={`fb-unfold absolute z-40 rounded-xl bg-raised p-4 text-left shadow-pop ${
+          className={`fb-unfold absolute z-40 rounded-[22px] bg-raised p-5 text-left shadow-pop ${
             place.above ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]"
           }`}
         >
-          <p className="break-words text-[14px] font-semibold leading-snug text-ink">{title}</p>
-          <p className="mt-1.5 text-[13px] leading-[1.45] text-muted">
+          <p className="break-words text-[16px] font-medium leading-snug tracking-[-0.012em] text-ink">{title}</p>
+          <p className="mt-1.5 text-[14.5px] leading-[1.45] text-muted">
             {paid ? (
               <>
                 It runs again as a new job for{" "}
-                <span className="fb-num font-semibold text-ink">
+                <span className="fb-num font-medium text-ink">
                   {estimate ? "≈ " : ""}
                   {creditWord(cost)}
                 </span>
@@ -558,14 +557,14 @@ export function PaidAgainIcon({
             )}
           </p>
           {blocked && run.reason === "frozen" ? (
-            <p className="mt-1.5 text-[13px] leading-[1.45] text-muted">
+            <p className="mt-1.5 text-[14.5px] leading-[1.45] text-muted">
               This account is on hold.{" "}
               <Link href={SUPPORT_HREF} className={TEXT_LINK}>
                 Contact support
               </Link>
             </p>
           ) : blocked && run.reason === "short" ? (
-            <p className="mt-1.5 text-[13px] leading-[1.45] text-muted">
+            <p className="mt-1.5 text-[14.5px] leading-[1.45] text-muted">
               Not enough credits for it.{" "}
               <Link href="/pricing" className={TEXT_LINK}>
                 {credits.paymentsMode === "off" ? "See credit options" : "Get credits"}
@@ -578,11 +577,11 @@ export function PaidAgainIcon({
               type="button"
               onClick={go}
               disabled={blocked}
-              className={buttonClasses("primary", "md", "!px-3")}
+              className="min-h-11 rounded-full bg-ink px-4 text-[15px] font-medium text-canvas transition-opacity hover:opacity-85 disabled:bg-hover disabled:text-muted disabled:hover:opacity-100"
             >
               {paid ? (blocked ? (run.blockLabel ?? NOT_ENOUGH) : `Run again · ${creditWord(cost)}`) : "Run again"}
             </button>
-            <button ref={cancelRef} type="button" onClick={() => setOpen(false)} className={buttonClasses("secondary", "md")}>
+            <button ref={cancelRef} type="button" onClick={() => setOpen(false)} className="min-h-11 rounded-full bg-hover px-4 text-[15px] font-medium transition-colors hover:bg-active">
               Cancel
             </button>
           </div>

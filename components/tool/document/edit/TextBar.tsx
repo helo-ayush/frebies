@@ -110,7 +110,7 @@ export function FontPick({
               toggle();
             }}
             style={{ width: wide }}
-            className="flex h-9 shrink-0 items-center justify-between gap-2 rounded-md border border-line-strong bg-raised px-2.5 text-left text-[13.5px] transition-colors hover:border-faint/70 [@media(pointer:coarse)]:h-10"
+            className="ped-num !flex justify-between gap-2 px-3 text-left text-[14px]"
           >
             <span className="truncate" style={labelCss(value)}>
               {fontLabel(value)}
@@ -182,7 +182,7 @@ function FontList({
         data-sound="select"
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => onPick(id)}
-        className={`mx-1.5 flex min-h-[36px] w-[calc(100%-0.75rem)] items-center justify-between gap-3 rounded-md px-2.5 py-1 text-left ${on ? "fb-ed-row-on" : "hover:bg-hover"}`}
+        className={`ped-row justify-between !my-0 !min-h-[38px] ${on ? "is-on" : ""}`}
       >
         <span className="truncate text-[16px] leading-tight" style={labelCss(id)}>
           {label}
@@ -192,7 +192,7 @@ function FontList({
     );
   };
   const head = (text: string) => (
-    <p className="sticky top-0 z-[1] bg-raised px-4 pb-1 pt-3 text-[12px] font-medium text-faint">
+    <p className="sticky top-0 z-[1] bg-raised px-5 pb-1.5 pt-4 text-[13px] text-faint">
       {text}
     </p>
   );
@@ -216,8 +216,8 @@ function FontList({
           {LIBRARY.filter((family) => family.group === group).map((family) => row(family.id, family.name, family.like))}
         </div>
       ))}
-      <div className="sticky bottom-0 z-[2] mt-1.5 border-t border-line bg-raised">
-        {problem ? <p className="px-3 pt-2 text-[13px] text-danger">{problem}</p> : null}
+      <div className="sticky bottom-0 z-[2] mt-1.5 border-t border-line-soft bg-raised">
+        {problem ? <p className="px-5 pt-3 text-[13px] text-danger">{problem}</p> : null}
         <MenuRow label="Add a font file" hint="TTF, OTF" icon={<Plus size={15} aria-hidden />} onClick={onAdd} />
       </div>
     </div>
@@ -260,7 +260,7 @@ function ListPick({ store, type }: { store: EditorStore; type: "bullet" | "numbe
             title={`${label}, other kinds`}
             onMouseDown={(event) => event.preventDefault()}
             onClick={toggle}
-            className={`grid h-9 w-[18px] shrink-0 place-items-center rounded-md [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-7 ${open ? "bg-hover" : "hover:bg-hover"}`}
+            className={`ped-round !min-w-[20px] !px-0 [@media(pointer:coarse)]:!min-w-8 ${open ? "bg-hover" : ""}`}
           >
             <Caret open={open} size={11} />
           </button>
@@ -269,7 +269,7 @@ function ListPick({ store, type }: { store: EditorStore; type: "bullet" | "numbe
         {(close) => (
           <div>
             <PopHead>{label}</PopHead>
-            <div className="grid grid-cols-3 gap-0.5 px-1.5 pb-1.5">
+            <div className="grid grid-cols-3 gap-1.5 px-4 pb-4">
               {marks.map((mark) => (
                 <button
                   key={mark}
@@ -278,7 +278,7 @@ function ListPick({ store, type }: { store: EditorStore; type: "bullet" | "numbe
                   data-sound="select"
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => (set(mark), close())}
-                  className={`h-11 rounded-md text-[16px] transition-colors ${on && now?.mark === mark ? "fb-ed-on" : "hover:bg-hover"}`}
+                  className="ped-tile h-12 text-[16px]"
                   style={type === "bullet" ? { fontFamily: '"fb-symbols", "fb-arimo", sans-serif' } : undefined}
                 >
                   {type === "number" ? [1, 2, 3].map((n) => numberMark(mark, n)).join(" ") : mark}
@@ -286,7 +286,7 @@ function ListPick({ store, type }: { store: EditorStore; type: "bullet" | "numbe
               ))}
             </div>
             {type === "bullet" ? (
-              <label className="flex items-center gap-2 border-t border-line px-4 py-2.5 text-[13px]">
+              <label className="flex items-center justify-between gap-2 px-5 pb-4 text-[14px]">
                 Your own
                 <input
                   value={typed}
@@ -295,12 +295,12 @@ function ListPick({ store, type }: { store: EditorStore; type: "bullet" | "numbe
                     setTyped(event.target.value);
                     if (event.target.value.trim()) listSelection(store, { type, mark: event.target.value.trim() });
                   }}
-                  className="fb-input !h-8 !w-14 !px-2 text-center"
+                  className="ped-field !h-9 !w-14 !px-2 text-center"
                   aria-label="Your own bullet"
                 />
               </label>
             ) : on ? (
-              <span className="flex items-center gap-2 border-t border-line px-4 py-2.5 text-[13px]">
+              <span className="flex items-center justify-between gap-2 px-5 pb-4 text-[14px]">
                 Start at
                 <NumberBox
                   label="Start at"
@@ -348,7 +348,7 @@ export function LinkPick({ store, look }: { store: EditorStore; look: Style }) {
             setUrl(null);
             toggle();
           }}
-          className={`grid h-9 min-w-9 shrink-0 place-items-center rounded-md px-1.5 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:min-w-10 ${look.link || open ? "bg-hover" : "hover:bg-hover"}`}
+          className={`ped-round ${look.link ? "is-on" : open ? "bg-hover" : ""}`}
         >
           <Link2 {...ICON} />
         </button>
@@ -372,9 +372,9 @@ export function LinkPick({ store, look }: { store: EditorStore; look: Style }) {
                 put(close);
               }
             }}
-            className="fb-input w-full !text-[13.5px]"
+            className="ped-field"
           />
-          <div className="mt-2.5 grid grid-cols-2 gap-2">
+          <div className="mt-3 grid grid-cols-2 gap-2">
             <button type="button" onClick={() => put(close)} className="fb-btn">
               {look.link ? "Change" : "Add link"}
             </button>
@@ -543,7 +543,7 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
       <Drop label="Spacing between lines, paragraphs and letters" head="Spacing" icon={<UnfoldVertical {...ICON} />} width={246}>
         {() => (
           <>
-            <div className="mx-4 mb-1.5 flex rounded-lg bg-active p-0.5">
+            <div className="mx-5 mb-2 flex rounded-full bg-active p-[3px]">
               {[1, 1.15, 1.5, 2].map((value) => (
                 <button
                   key={value}
@@ -609,7 +609,7 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
                 close();
                 requestAnimationFrame(() => backToText(store));
               }}
-              className="mx-1.5 flex min-h-[38px] w-[calc(100%-0.75rem)] items-center rounded-md px-2.5 py-1.5 text-left first:mt-1.5 last:mb-1.5 hover:bg-hover"
+              className="ped-row"
             >
               <span
                 className="truncate leading-tight"
@@ -642,7 +642,7 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
       <Drop label="More for text" head="Letters" icon={<ALargeSmall size={18} strokeWidth={1.8} aria-hidden />} width={272}>
         {(close) => (
           <>
-            <div className="mx-4 mb-1.5 flex rounded-lg bg-active p-0.5">
+            <div className="mx-5 mb-2 flex rounded-full bg-active p-[3px]">
               {(
                 [
                   ["upper", "ABC"],
@@ -708,7 +708,7 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
                     textBoxes(store, (box) => ({ wrap: !boxes[0].wrap, w: Math.max(box.w, 20), max: undefined }))
                   }
                 />
-                <span className="flex items-center gap-2 px-4 py-1 text-[14px]">
+                <span className="flex items-center gap-2 px-5 py-1 text-[14px]">
                   <span className="flex-1">Box colour</span>
                   <ColorPick
                     label="Box colour"
@@ -731,31 +731,31 @@ export function TextControls({ store, objects }: { store: EditorStore; objects: 
                 ) : null}
               </>
             ) : null}
-            <div className="mt-1.5 border-t border-line px-4 py-2">
-              <label className="flex items-center gap-2.5 py-1.5 text-[13.5px]">
+            <div className="px-5 pb-4 pt-2">
+              <label className="flex cursor-pointer items-center gap-3 py-2 text-[14px]">
                 <input
                   type="checkbox"
                   checked={view.prefs.spell}
                   onChange={(event) => store.setPrefs({ spell: event.target.checked })}
-                  className="h-4 w-4 shrink-0 accent-ink"
+                  className="ped-check !mt-0"
                 />
                 Check spelling while typing
               </label>
-              <label className="flex items-center gap-2.5 py-1.5 text-[13.5px]">
+              <label className="flex cursor-pointer items-center gap-3 py-2 text-[14px]">
                 <input
                   type="checkbox"
                   checked={view.prefs.auto}
                   onChange={(event) => store.setPrefs({ auto: event.target.checked })}
-                  className="h-4 w-4 shrink-0 accent-ink"
+                  className="ped-check !mt-0"
                 />
                 Turn “1.” and “-” into lists
               </label>
-              <label className="flex items-center gap-2.5 py-1.5 text-[13.5px]">
+              <label className="flex cursor-pointer items-center gap-3 py-2 text-[14px]">
                 <input
                   type="checkbox"
                   checked={view.prefs.room}
                   onChange={(event) => store.setPrefs({ room: event.target.checked })}
-                  className="h-4 w-4 shrink-0 accent-ink"
+                  className="ped-check !mt-0"
                 />
                 Move what is below as text grows
               </label>

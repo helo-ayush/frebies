@@ -42,6 +42,8 @@
   --r-lg: 14px;
   --r-xl: 18px;
   --r-2xl: 22px;
+  /* Every room and stage of the app. */
+  --r-room: 24px;
   --fb-shadow-pop: 0 18px 44px -10px rgb(20 20 30 / 0.2), 0 4px 12px -4px rgb(20 20 30 / 0.08), 0 0 0 1px rgb(20 20 30 / 0.06);
 
   --fb-bg: rgb(var(--c-canvas));
@@ -302,11 +304,17 @@
 
 @keyframes app-wave { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(0.45); } }
 @keyframes app-caret { 0%, 55% { opacity: 1; } 56%, 100% { opacity: 0; } }
-@keyframes app-page { from { opacity: 0; } to { opacity: 1; } }
+/* A page opens in its own colour at once: only a last breath of fading, never a white flash. */
+@keyframes app-page { from { opacity: 0.72; } to { opacity: 1; } }
 :root[data-app] .app-caret { animation: app-caret 1.1s infinite; }
 @media (hover: hover) { :root[data-app] .group:hover .app-wave { animation: app-wave 0.9s ease-in-out infinite; } }
 /* A page fades in when you move to it. Opacity only: the tool's name is fixed to the window. */
 :root[data-app] main > :is(section, div) { animation: app-page 0.24s ease-out; }
+/* Between two pages that are loaded in full (KEEP_PAGE in app/layout.tsx): the old page lies on top, waits a
+   moment while the new one fills in underneath, then fades away. Fading both would pass through an empty page. */
+@keyframes app-leave { to { opacity: 0; } }
+::view-transition-old(root) { z-index: 1; mix-blend-mode: normal; animation: app-leave 0.16s 0.12s ease-out both; }
+::view-transition-new(root) { mix-blend-mode: normal; animation: none; }
 @media (prefers-reduced-motion: reduce) {
   :root[data-app] :is(.app-caret, .app-wave, main > section, main > div) { animation: none !important; }
   :root[data-app] .app-lean { transform: none; }
@@ -338,6 +346,8 @@
   background-color: rgb(var(--c-raised));
   color: rgb(var(--c-ink));
 }
+/* In a tool's rail a field is a soft grey well, like the keys around it. */
+:root[data-app] .studio-rail :is(input[type="number"], input[type="text"], input[type="search"], input[type="url"], input:not([type]), textarea, select):not(.fb-bare, .fb-input) { border-color: transparent; border-radius: var(--r-lg); background-color: rgb(var(--c-hover)); }
 :root[data-app] .fb-input { height: 40px; padding: 0 12px; font-size: 14px; }
 :root[data-app] textarea.fb-input { height: auto; padding: 10px 12px; }
 :root[data-app] .fb-input::placeholder { color: rgb(var(--c-faint)); }
@@ -394,6 +404,8 @@
 
 /* ---------- Scrolling panes: a thin bar, no channel ---------- */
 :root[data-app] .studio-rail { scrollbar-gutter: auto; }
+/* Settings run out softly at the bottom of the window, like the sidebar. */
+@media (min-width: 1024px) { :root[data-app] .studio-rail { -webkit-mask-image: linear-gradient(#000 calc(100% - 24px), transparent); mask-image: linear-gradient(#000 calc(100% - 24px), transparent); } }
 :root[data-app] :is(.studio-rail, .studio-main)::-webkit-scrollbar { width: 9px; height: 9px; }
 :root[data-app] :is(.studio-rail, .studio-main)::-webkit-scrollbar-track { border: 0; }
 :root[data-app] :is(.studio-rail, .studio-main)::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 9px; background: rgb(var(--c-line-strong)) padding-box; }

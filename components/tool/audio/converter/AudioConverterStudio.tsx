@@ -1,27 +1,31 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowRightLeft, Download, X } from "lucide-react";
+import { ArrowRightLeft, X } from "lucide-react";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
+import { TextRow } from "@/components/tool/document/DocumentKit";
 import { RailSection } from "@/components/tool/studio/RailSection";
 import {
   ActionRow,
   DownloadAction,
   Field,
-  Note,
   PrimaryAction,
   SecondaryAction,
   Segmented,
   StudioFrame,
   StudioStage,
 } from "@/components/tool/kit";
+import { Outcome } from "@/components/tool/kit/Outcome";
+import { Working } from "@/components/tool/kit/Working";
+import { useHeldFile } from "@/components/tool/paid/useHeldFile";
 import { RailHint, RailPick } from "@/components/tool/studio/RailControls";
 import { RailSwitch } from "@/components/tool/studio/RailSwitch";
 import { AudioDropzone } from "@/components/tool/audio/AudioDropzone";
 import { AudioFileMeta } from "@/components/tool/audio/AudioFileMeta";
 import { AudioPlayer } from "@/components/tool/audio/AudioPlayer";
-import { OutcomeRow, SOUND_CARD, SoundStage } from "@/components/tool/audio/SoundStage";
+import { RoomFailure, RoomNote, RoomSwitch, SoundStage, useLater } from "@/components/tool/audio/SoundStage";
 import { fileFormatLabel, formatBytes } from "@/components/tool/audio/format";
+import { asFileList } from "@/lib/held-file";
 import {
   AUDIO_FORMATS,
   BIT_DEPTHS,
@@ -49,7 +53,8 @@ type ConversionOutcome = {
   url: string;
   size: number;
   duration: number;
-  peaks: number[];
+  /** The part of the original it holds, 0 to 1: less than all of it when silence was trimmed. */
+  view: [number, number];
   format: AudioFormat;
   baseName: string;
   release: () => void;
@@ -73,6 +78,17 @@ const FORMAT_NOTES: Record<AudioFormat, string> = {
   ogg: "Open format. Good for the web and games.",
 };
 
+/** What the picked bitrate is good for. */
+const BITRATE_NOTES: Record<number, string> = {
+  64: "Enough for speech. The smallest file.",
+  96: "Clear speech, small files.",
+  128: "Fine for music on the go.",
+  192: "Good for music.",
+  320: "Keeps the most detail.",
+};
+
+const RATE_OPTIONS = SAMPLE_RATES.map((rate) => ({ value: String(rate.value), label: rate.label.replace(" kHz", ""), title: rate.label }));
+
 const FORMAT_OPTIONS = AUDIO_FORMATS.map((format) => ({
   value: format.value,
   label: format.label,
@@ -91,8 +107,9 @@ const CHANNEL_OPTIONS: { value: ChannelMode; label: string }[] = [
 ];
 
 export function AudioConverterStudio() {
-  const { item, error, dragging, inputRef, openPicker, onPick, onDragOver, onDragLeave, onDrop, clear, engine } =
+  const { item, error, setError, dragging, inputRef, accept, openPicker, onPick, onDragOver, onDragLeave, onDrop, clear, engine } =
     useAudioSource();
+  useHeldFile(item?.file ?? null, (file, _settings, more) => accept(asFileList(file, more)));
   const [settings, setSettings] = useState<ConverterSettings>(DEFAULT_CONVERTER_SETTINGS);
   const [phase, setPhase] = useState<Phase>("idle");
   const [progress, setProgress] = useState({ value: 0, label: "Preparing…" });
@@ -170,13 +187,11 @@ export function AudioConverterStudio() {
         return;
       }
       const total = analysis.duration || 1;
-      const from = Math.floor((converted.start / total) * item.peaks.length);
-      const to = Math.ceil((converted.end / total) * item.peaks.length);
       const outcome: ConversionOutcome = {
         url: converted.output.url,
         size: converted.output.size,
         duration: Math.max(0, converted.end - converted.start),
-        peaks: item.peaks.slice(from, Math.max(from + 1, to)),
+        view: [converted.start / total, Math.min(1, converted.end / total)],
         format: usedSettings.format,
         baseName: item.name.replace(/\.[^.]+$/, ""),
         release: converted.output.release,
@@ -213,12 +228,12 @@ export function AudioConverterStudio() {
     ? `${safeOutputName(settings.outputName, result.baseName)}.${result.format}`
     : "";
   const target = `${formatName(settings.format)} · ${bitrateLabel(shown)}`;
-  const estimateDelta = item ? sizeDeltaLabel(item.size, estimated) : "—";
+  const estimateDelta = item ? comparedWith(item.size, estimated) : "";
   const estimateLine =
     item && estimated > 0
-      ? `About ${formatBytes(estimated)}${estimateDelta === "—" ? "" : ` · ${estimateDelta} than the original`}`
+      ? `About ${formatBytes(estimated)}${estimateDelta ? ` · ${estimateDelta}` : ""}`
       : null;
-  const resultDelta = item && result ? sizeDeltaLabel(item.size, result.size) : "—";
+  const resultDelta = item && result ? comparedWith(item.size, result.size) : "";
   const showDownload = Boolean(result && !stale && !busy);
 
   const problem =
@@ -228,15 +243,13 @@ export function AudioConverterStudio() {
         ? (item?.problem ?? "This file could not be read in your browser. Try an MP3, WAV, M4A or OGG file.")
         : null;
 
-  function notices(className: string) {
-    if (!problem && !error) return null;
-    return (
-      <div className={`shrink-0 space-y-2 ${className}`}>
-        {problem ? <Note tone="error">{problem}</Note> : null}
-        {error ? <Note tone="error">{error}</Note> : null}
-      </div>
-    );
-  }
+  // Only what takes longer than a moment is shown at work.
+  const stage = busy ? progress.label : reading ? (item?.stage ?? "") : "";
+  const gettingEngine = /engine/i.test(stage);
+  const showEngine = useLater(gettingEngine);
+  const showJob = useLater((busy || reading) && !gettingEngine);
+  const share = busy ? progress.value : (item?.progress ?? 0);
+  const after = listen === "after" ? result : null;
 
   return (
     <StudioFrame id="audio-convert" className="max-lg:bg-panel" label="Audio conversion studio">
@@ -248,13 +261,13 @@ export function AudioConverterStudio() {
           data-error={runError ?? (decodeFailed ? "decode-failed" : error ?? undefined)}
         />
 
-        {!item ? notices("px-3 pt-3 sm:px-5 sm:pt-5") : null}
         {!item ? (
           <AudioDropzone
             title="Drop audio to convert"
-            description="Listen to it first, then pick the format and quality you need."
+            description="Listen to it first, then pick the format you need."
             buttonLabel="Choose audio"
             limits="MP3, WAV, M4A or OGG · no size limit"
+            problem={error}
             onChoose={() => openPicker()}
             dragging={dragging}
             onDragOver={onDragOver}
@@ -262,45 +275,69 @@ export function AudioConverterStudio() {
             onDrop={onDrop}
           />
         ) : (
-          <SoundStage dragging={dragging} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
-            {notices("")}
-            <div className={SOUND_CARD}>
-              <AudioFileMeta
-                item={item}
-                formatLabel={sourceFormat}
-                onReplace={() => openPicker()}
-                onRemove={startOver}
-              />
-              <AudioPlayer
-                src={result && listen === "after" ? result.url : item.url}
-                duration={result && listen === "after" ? result.duration : item.duration}
-                peaks={result && listen === "after" ? result.peaks : item.peaks}
-                fileName={item.name}
-                keepPosition
-              />
-              <OutcomeRow
-                label={result ? "Listen to" : "This conversion"}
-                from={{ label: "Original", value: `${sourceFormat} · ${formatBytes(item.size)}` }}
-                to={
-                  result
-                    ? {
-                        label: "Converted",
-                        value: `${formatName(result.format)} · ${formatBytes(result.size)}`,
-                        note: resultDelta === "—" ? undefined : resultDelta,
-                        done: true,
-                      }
-                    : { label: "Converts to", value: target }
-                }
-                listen={
-                  result
-                    ? {
-                        value: listen === "after" ? "to" : "from",
-                        onChange: (side) => setListen(side === "to" ? "after" : "before"),
-                      }
-                    : undefined
-                }
-              />
-            </div>
+          <SoundStage
+            dragging={dragging}
+            onDragOver={onDragOver}
+            onDragLeave={onDragLeave}
+            onDrop={onDrop}
+            head={
+              <AudioFileMeta item={item} formatLabel={sourceFormat} onReplace={() => openPicker()} onRemove={startOver}>
+                {result ? (
+                  <RoomSwitch
+                    label="Listen to"
+                    options={[
+                      { value: "before", label: "Original" },
+                      { value: "after", label: `New ${formatName(result.format)}` },
+                    ]}
+                    value={listen}
+                    onChange={setListen}
+                  />
+                ) : null}
+              </AudioFileMeta>
+            }
+            note={
+              error ? (
+                <RoomNote onClose={() => setError(null)}>{error}</RoomNote>
+              ) : runError ? (
+                <RoomNote onClose={() => setRunError(null)}>{runError}</RoomNote>
+              ) : null
+            }
+            cover={
+              decodeFailed ? (
+                <RoomFailure
+                  title="That file won’t open."
+                  action={
+                    <>
+                      <button type="button" onClick={() => openPicker()} className="fb-run !w-auto">
+                        Choose another
+                      </button>
+                      <button type="button" onClick={() => accept(asFileList(item.file))} className="snd-key is-pill !h-[46px]">
+                        Try again
+                      </button>
+                    </>
+                  }
+                >
+                  {item.problem ?? "This file could not be read in your browser. Try an MP3, WAV, M4A or OGG file."}
+                </RoomFailure>
+              ) : showEngine ? (
+                <Working
+                  label="Getting the audio engine"
+                  detail="It comes once, about 32 MB. Your audio stays on this device."
+                  progress={share}
+                />
+              ) : null
+            }
+          >
+            <AudioPlayer
+              src={after ? after.url : item.url}
+              duration={after ? after.duration : item.duration}
+              peaks={item.peaks}
+              view={after?.view}
+              fileName={item.name}
+              keepPosition={item.id}
+              job={showJob ? { value: share, label: busy ? stageLabel(progress.label) : "Reading audio" } : null}
+              cheer={result?.url}
+            />
           </SoundStage>
         )}
 
@@ -324,7 +361,15 @@ export function AudioConverterStudio() {
                 href={result.url}
                 filename={downloadName}
                 label={`Download ${result.format.toUpperCase()}`}
-                hint={`${formatBytes(result.size)}${resultDelta === "—" ? "" : ` · ${resultDelta} than the original`}`}
+                hint={
+                  <Outcome
+                    value={result.size}
+                    figure={formatBytes(result.size)}
+                    word={formatName(result.format)}
+                    line={resultDelta || null}
+                    share={item && result.size < item.size ? result.size / item.size : undefined}
+                  />
+                }
               />
             </>
           ) : (
@@ -358,7 +403,7 @@ export function AudioConverterStudio() {
           )
         }
       >
-        <div className="space-y-6 pb-6">
+        <div className="space-y-7">
           <Field label="Format">
             <Segmented
               label="Output format"
@@ -377,16 +422,13 @@ export function AudioConverterStudio() {
                 value={String(settings.bitDepth)}
                 onChange={(depth) => patch({ bitDepth: Number(depth) as BitDepth })}
               />
-              <RailHint>
-                16-bit plays everywhere. Pick 24 or 32-bit if you will keep editing the file.
-              </RailHint>
+              <RailHint>{settings.bitDepth === 16 ? "Plays everywhere." : "For files you will keep editing."}</RailHint>
             </Field>
           ) : (
-            <Field label="Bitrate" hint={vbrOn ? "Variable" : `${settings.bitrate} kbps`}>
+            <Field label="Bitrate" hint={vbrOn ? "variable" : "kbps"}>
               <RailPick
                 label="Bitrate"
                 columns={5}
-                disabled={vbrOn}
                 value={vbrOn ? null : settings.bitrate}
                 options={BITRATES.map((bitrate) => ({
                   value: bitrate,
@@ -395,118 +437,73 @@ export function AudioConverterStudio() {
                 }))}
                 onChange={(bitrate) => patch({ bitrate, vbr: false })}
               />
-              <RailHint>64–96 is fine for speech, 128–192 for music, 320 keeps the most detail.</RailHint>
+              <RailHint>{vbrOn ? "Spends less on quiet and simple passages." : BITRATE_NOTES[settings.bitrate]}</RailHint>
               {vbrAvailable ? (
                 <div className="mt-4">
-                  <RailSwitch
-                    label="Variable bitrate (VBR)"
-                    description="Lets the encoder spend fewer bits on quiet or simple passages."
-                    checked={settings.vbr}
-                    onChange={(vbr) => patch({ vbr })}
-                  />
+                  <RailSwitch label="Variable bitrate" checked={settings.vbr} onChange={(vbr) => patch({ vbr })} />
                 </div>
               ) : null}
             </Field>
           )}
 
-          <p className="text-[13px] leading-[1.5] text-faint">
-            The audio engine downloads once, about 32 MB.
-          </p>
-        </div>
+          <div>
+            <RailSection title="More options" aside={advancedSummary} defaultOpen={false}>
+              <div className="space-y-6">
+                <Field label="Sample rate" hint="kHz">
+                  <Segmented
+                    label="Sample rate"
+                    options={RATE_OPTIONS}
+                    value={String(settings.sampleRate)}
+                    onChange={(rate) => patch({ sampleRate: Number(rate) })}
+                  />
+                </Field>
 
-        <div className="-mx-4 border-t border-line px-4 pt-3 sm:-mx-5 sm:px-5">
-          <RailSection title="More options" aside={advancedSummary} defaultOpen={false}>
-            <div className="space-y-5">
-              <div className="grid grid-cols-2 gap-3">
-                <label className="block">
-                  <span className="block text-[13.5px] font-medium">Sample rate</span>
-                  <select
-                    value={settings.sampleRate}
-                    onChange={(event) => patch({ sampleRate: Number(event.target.value) })}
-                    className="fb-input mt-2 cursor-pointer"
-                  >
-                    {SAMPLE_RATES.map((rate) => (
-                      <option key={rate.value} value={rate.value}>
-                        {rate.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <div>
-                  <span className="block text-[13.5px] font-medium">Channels</span>
+                <Field label="Channels">
                   <Segmented
                     label="Channels"
-                    className="mt-2 [&>button]:h-9"
                     options={CHANNEL_OPTIONS}
                     value={settings.channels}
                     onChange={(channels) => patch({ channels })}
                   />
-                </div>
+                </Field>
+
+                <RailSwitch
+                  label="Even out the volume"
+                  description="Lifts the loudest moment to a standard level."
+                  checked={settings.normalize}
+                  onChange={(normalize) => patch({ normalize })}
+                />
+                <RailSwitch
+                  label="Trim silence"
+                  description="Cuts the quiet at the start and the end."
+                  checked={settings.trimSilence}
+                  onChange={(trimSilence) => patch({ trimSilence })}
+                />
+                <RailSwitch
+                  label="Title and artist"
+                  description="Written into the file, where the format allows."
+                  checked={settings.metadata}
+                  onChange={(metadata) => patch({ metadata })}
+                />
+
+                {settings.metadata && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <TextRow label="Title" value={settings.title} onChange={(title) => patch({ title })} placeholder="Untitled" />
+                    <TextRow label="Artist" value={settings.artist} onChange={(artist) => patch({ artist })} placeholder="Unknown" />
+                  </div>
+                )}
+
+                <TextRow
+                  label="File name"
+                  value={settings.outputName}
+                  onChange={(outputName) => patch({ outputName })}
+                  placeholder={item ? item.name.replace(/\.[^.]+$/, "") : "converted"}
+                  end={`.${settings.format}`}
+                />
               </div>
-
-              <RailSwitch
-                label="Normalize volume"
-                description="Bring the loudest moment to a standard level."
-                checked={settings.normalize}
-                onChange={(normalize) => patch({ normalize })}
-              />
-              <RailSwitch
-                label="Trim silence"
-                description="Remove long gaps at the start and end."
-                checked={settings.trimSilence}
-                onChange={(trimSilence) => patch({ trimSilence })}
-              />
-              <RailSwitch
-                label="Keep metadata"
-                description="Write a title and artist into the file where the format allows."
-                checked={settings.metadata}
-                onChange={(metadata) => patch({ metadata })}
-              />
-
-              {settings.metadata && (
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="block">
-                    <span className="block text-[13.5px] font-medium">Title</span>
-                    <input
-                      type="text"
-                      value={settings.title}
-                      onChange={(event) => patch({ title: event.target.value })}
-                      placeholder="Untitled"
-                      className="fb-input mt-2"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="block text-[13.5px] font-medium">Artist</span>
-                    <input
-                      type="text"
-                      value={settings.artist}
-                      onChange={(event) => patch({ artist: event.target.value })}
-                      placeholder="Unknown"
-                      className="fb-input mt-2"
-                    />
-                  </label>
-                </div>
-              )}
-
-              <label className="block">
-                <span className="block text-[13.5px] font-medium">File name</span>
-                <span className="relative mt-2 block">
-                  <input
-                    type="text"
-                    value={settings.outputName}
-                    onChange={(event) => patch({ outputName: event.target.value })}
-                    placeholder={item ? item.name.replace(/\.[^.]+$/, "") : "converted"}
-                    spellCheck={false}
-                    className="fb-input !pr-16"
-                  />
-                  <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-faint">
-                    .{settings.format}
-                  </span>
-                </span>
-              </label>
-            </div>
-          </RailSection>
+            </RailSection>
+            <p className="mt-3 text-[13.5px] leading-[1.5] text-faint">The audio engine comes once, about 32 MB.</p>
+          </div>
         </div>
       </StudioRail>
     </StudioFrame>
@@ -515,23 +512,16 @@ export function AudioConverterStudio() {
 
 /** "Converting to MP3 · 40%" → "Converting to MP3": the button shows the percentage itself. */
 function stageLabel(label: string): string {
-  if (label.startsWith("Downloading")) return "Getting audio engine";
+  if (/engine/i.test(label)) return "Getting ready";
   return label.replace(/\s*·\s*\d+%$/, "").replace(/…$/, "") || "Working";
 }
 
-function settingsSummary(settings: ConverterSettings, vbrOn: boolean): string {
-  const parts = [bitrateLabel(settings.vbr === vbrOn ? settings : { ...settings, vbr: false })];
-  const rate = SAMPLE_RATES.find((entry) => entry.value === settings.sampleRate)?.label;
-  if (rate) parts.push(rate);
-  parts.push(settings.channels);
-  if (settings.normalize) parts.push("normalized");
-  if (settings.trimSilence) parts.push("silence trimmed");
-  return parts.join(" · ");
-}
-
-function sizeDeltaLabel(sourceBytes: number, targetBytes: number): string {
-  if (sourceBytes <= 0 || targetBytes <= 0) return "—";
-  const delta = Math.round(((targetBytes - sourceBytes) / sourceBytes) * 100);
-  if (delta <= 0) return `${Math.abs(delta)}% smaller`;
-  return `${delta}% larger`;
+/** "86% smaller than the original", or nothing when a size is unknown. */
+function comparedWith(sourceBytes: number, targetBytes: number): string {
+  if (sourceBytes <= 0 || targetBytes <= 0) return "";
+  const times = targetBytes / sourceBytes;
+  if (times >= 2) return `${times.toFixed(times < 10 ? 1 : 0)}× the size of the original`;
+  const delta = Math.round((times - 1) * 100);
+  if (delta === 0) return "same size as the original";
+  return `${Math.abs(delta)}% ${delta < 0 ? "smaller" : "larger"} than the original`;
 }

@@ -186,7 +186,7 @@ export function HistoryButton({
   loud?: boolean;
   label?: string;
 }) {
-  const look = `inline-flex h-9 items-center gap-2 rounded-md px-3 text-[13px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-45 ${
+  const look = `inline-flex h-9 items-center gap-2 rounded-md px-3 [@media(pointer:coarse)]:!h-10 text-[13px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-45 ${
     loud ? "fb-btn !h-9 !text-[13px]" : "border border-line-strong bg-raised hover:bg-hover"
   }`;
   if (href) {

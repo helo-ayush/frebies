@@ -1,0 +1,142 @@
+/*
+ * Compressor, Converter, Resize & Crop: what lies on their stage beside the picture itself (the pills with the file's
+ * name, the table of prints of a batch, the clay crop corners) and the big numbers and knob rails of their controls.
+ */
+
+/* ---------- Pills over the picture ---------- */
+.ti-over { position: absolute; inset: 0; z-index: 5; container-type: inline-size; pointer-events: none; }
+.ti-over > * { pointer-events: auto; }
+.ti-file { position: absolute; left: 14px; top: 14px; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 28px); }
+.ti-over[data-tabs] .ti-file { max-width: calc(100% - 340px); }
+.ti-name { display: flex; align-items: center; min-width: 0; height: 46px; padding: 0 4px 0 5px; }
+.ti-name > p { display: flex; align-items: baseline; gap: 9px; min-width: 0; padding: 0 10px 0 11px; font-size: 14.5px; font-weight: 500; white-space: nowrap; }
+.ti-name > p > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.ti-name > p > span + span { flex: none; font-size: 14px; font-weight: 400; color: rgb(var(--c-muted)); font-variant-numeric: tabular-nums; }
+.ti-tabs { position: absolute; right: 14px; top: 14px; }
+.ti-all { display: flex; align-items: center; gap: 9px; flex: none; height: 46px; padding: 0 18px 0 15px; font-size: 14.5px; font-weight: 500; transition: transform 0.22s cubic-bezier(0.3, 1.5, 0.5, 1); }
+.ti-all:active { transform: scale(0.95); }
+@container (max-width: 760px) { .ti-name > p > span + span { display: none; } }
+@container (max-width: 560px) {
+  .ti-file, .ti-over[data-tabs] .ti-file { left: 10px; right: 10px; top: 10px; max-width: none; }
+  .ti-name { flex: 0 1 auto; }
+  .ti-tabs { right: auto; left: 10px; top: auto; bottom: 10px; }
+}
+@container (max-width: 340px) { .ti-tabs.vw-tabs > button { padding: 0 9px; font-size: 13.5px; } }
+
+/* ---------- A batch on the table ---------- */
+.ti-table { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.ti-spread { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 76px 26px 26px; scrollbar-width: thin; scrollbar-color: rgb(var(--c-ink) / 0.18) transparent; }
+.ti-spread > ul { margin: auto; display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; gap: 26px 34px; width: 100%; }
+/* At work, the pill sits in the free corner, so no print or number is covered. */
+.ti-table > .vw-busy { left: auto; right: 14px; top: 14px; bottom: auto; height: 46px; padding: 0 20px 0 76px; transform: none; animation-name: ti-in; }
+.ti-table > .vw-busy > .vw-object { width: 68px; height: 68px; top: -10px; }
+@keyframes ti-in { from { opacity: 0; transform: translateY(-14px) scale(0.94); } }
+.ti-piece { position: relative; flex: none; animation: ti-drop 0.6s cubic-bezier(0.2, 1.25, 0.36, 1) both; animation-delay: calc(min(var(--at), 14) * 42ms); }
+@keyframes ti-drop { from { opacity: 0; transform: translateY(-46px) rotate(calc(var(--lean) * 3)) scale(1.08); } 40% { opacity: 1; } }
+.ti-piece > button:first-child { display: block; width: 100%; outline: none; text-align: center; }
+.ti-sheet { position: relative; display: block; rotate: var(--lean, 0deg); transform: perspective(760px) rotateX(calc(var(--ry, 0) * -7deg)) rotateY(calc(var(--rx, 0) * 9deg)); transition: transform 0.4s cubic-bezier(0.2, 1.2, 0.4, 1), rotate 0.4s cubic-bezier(0.3, 1.5, 0.5, 1), translate 0.4s cubic-bezier(0.3, 1.5, 0.5, 1), scale 0.4s cubic-bezier(0.3, 1.5, 0.5, 1); }
+.ti-piece:is(:hover, :focus-within) .ti-sheet { rotate: 0deg; translate: 0 -8px; }
+.ti-piece[data-tilting] .ti-sheet { transition-duration: 0.12s, 0.4s, 0.4s, 0.4s; }
+.ti-print { position: relative; z-index: 6; display: block; overflow: hidden; width: 100%; height: 100%; border: 6px solid rgb(var(--c-raised)); border-radius: 12px; background-clip: padding-box; box-shadow: 0 0 0 0.5px rgb(30 20 10 / 0.13), 0 2px 3px rgb(30 20 10 / 0.08); transition: height 0.5s; }
+:root[data-app="dark"] .ti-print { border-color: rgb(66 66 73); }
+.ti-print img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ti-shade { position: absolute; inset: 14% 3% -4%; border-radius: 40px; background: rgb(30 20 10 / 0.34); filter: blur(16px); transition: opacity 0.4s, translate 0.4s; }
+.ti-piece:is(:hover, :focus-within) .ti-shade { translate: 0 12px; opacity: 0.7; }
+:root[data-app="dark"] .ti-shade { background: rgb(0 0 0 / 0.75); }
+/* The heavier the file, the more sheets lie under its print. Made lighter, they slide away. */
+.ti-under { position: absolute; inset: 0; border-radius: 12px; transform: translate(calc(var(--n) * 4.5px), calc(var(--n) * 4.5px)); box-shadow: 0 1px 2px rgb(30 20 10 / 0.22), inset 0 -1px 1px rgb(255 255 255 / 0.25); transition: transform 0.55s cubic-bezier(0.3, 1.3, 0.4, 1), opacity 0.3s 0.12s; }
+.ti-under.is-gone { transform: none; opacity: 0; }
+.ti-piece > button:focus-visible .ti-print { box-shadow: 0 0 0 2px rgb(var(--c-canvas)), 0 0 0 5px rgb(var(--c-ink)); }
+.ti-piece[data-state="busy"] .ti-sheet { rotate: 0deg; translate: 0 -12px; animation: ti-press 0.62s cubic-bezier(0.4, 0, 0.5, 1) infinite alternate; }
+@keyframes ti-press { from { scale: 1.03 1.05; } to { scale: 1.07 0.94; } }
+.ti-piece[data-state="done"] .ti-sheet { animation: ti-pop 0.55s cubic-bezier(0.3, 1.5, 0.5, 1); }
+@keyframes ti-pop { 0% { scale: 1.07 0.92; } 45% { scale: 0.97 1.05; } }
+.ti-piece[data-state="failed"] .ti-print img { filter: grayscale(1); opacity: 0.5; }
+.ti-says { display: block; margin-top: calc(14px + var(--pile, 0) * 4.5px); }
+.ti-says > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ti-says > span:first-child { font-family: var(--font-host), system-ui, sans-serif; font-weight: 350; font-size: 23px; line-height: 1.15; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.ti-says > span:first-child { margin-inline: -14px; }
+.ti-says > span:last-child { margin-top: 2px; font-size: 14px; color: rgb(var(--c-muted)); }
+.ti-piece[data-state="failed"] .ti-says > span:first-child { font-size: 17px; color: rgb(var(--c-danger)); }
+/* The new kind of file, stamped on its print. */
+.ti-stamp { position: absolute; z-index: 7; left: -12px; bottom: -10px; display: grid; place-items: center; width: 62px; height: 62px; border-radius: 50%; font-family: var(--font-host), system-ui, sans-serif; font-size: 16px; font-weight: 500; letter-spacing: -0.02em; color: #2a1800; background: radial-gradient(75% 65% at 34% 24%, #ffd876, #f8b62d 58%, #e29a12); box-shadow: inset 0 -3px 5px rgb(120 60 0 / 0.28), inset 0 2px 3px rgb(255 255 255 / 0.5), 0 6px 12px -4px rgb(60 30 0 / 0.5); rotate: -9deg; animation: ti-stamp 0.42s cubic-bezier(0.3, 1.5, 0.5, 1) both; }
+@keyframes ti-stamp { from { opacity: 0; transform: scale(1.9) rotate(16deg); } }
+.ti-more { display: grid; flex: none; place-items: center; align-self: center; border-radius: 20px; margin-bottom: 58px; color: rgb(var(--c-ink)); background: rgb(var(--c-ink) / 0.055); transition: background-color 0.18s, transform 0.3s cubic-bezier(0.3, 1.5, 0.5, 1); }
+.ti-more:hover { background: rgb(var(--c-ink) / 0.1); transform: translateY(-4px) rotate(2deg); }
+.ti-more:active { transform: scale(0.95); }
+@media (max-width: 1023px) { .ti-spread { padding: 70px 16px 22px; } .ti-spread > ul { gap: 20px 18px; } .ti-says { margin-top: calc(11px + var(--pile, 0) * 4.5px); } .ti-says > span:first-child { font-size: 19px; } .ti-stamp { width: 46px; height: 46px; left: -9px; bottom: -8px; font-size: 13px; } }
+
+/* ---------- Big numbers ---------- */
+.ti-figure { display: flex; align-items: flex-end; gap: 2px; min-width: 0; }
+.ti-figure > label { position: relative; display: block; min-width: 0; }
+:root[data-app] .ti-input { display: block; height: 1.12em; padding: 0; margin-left: -0.04em; border: 0 !important; background: transparent !important; box-shadow: none !important; border-radius: 0; font-family: var(--font-host), system-ui, sans-serif; font-weight: 300; font-size: 58px; line-height: 1.12; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; color: rgb(var(--c-ink)); outline: none; appearance: textfield; -moz-appearance: textfield; }
+:root[data-app] .ti-input::-webkit-inner-spin-button { appearance: none; margin: 0; }
+.ti-figure > label::after, .ti-side > label::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; border-radius: 9px; background: rgb(var(--c-ink)); opacity: 0; transform: scaleX(0.4); transition: opacity 0.18s, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1); }
+.ti-figure > label:hover::after, .ti-side > label:hover::after { opacity: 0.18; transform: none; }
+.ti-figure > label:focus-within::after, .ti-side > label:focus-within::after { opacity: 1; transform: none; }
+.ti-unit { flex: none; margin-bottom: 9px; border-radius: 10px; font-family: var(--font-host), system-ui, sans-serif; font-weight: 350; font-size: 25px; line-height: 1; letter-spacing: -0.03em; color: rgb(var(--c-ink)); }
+span.ti-unit { margin-left: -4px; }
+button.ti-unit { margin: 0 -5px 3px -3px; padding: 6px 9px; transition: background-color 0.16s, transform 0.22s cubic-bezier(0.3, 1.5, 0.5, 1); }
+button.ti-unit:hover { background: rgb(var(--c-hover)); }
+button.ti-unit:active { transform: scale(0.92); }
+.ti-aside { margin: 0 0 10px auto; padding-left: 8px; font-size: 14px; line-height: 1.25; text-align: right; color: rgb(var(--c-muted)); text-wrap: balance; }
+.ti-steps { display: flex; flex: none; margin: 0 0 6px auto; }
+:root[data-app] .ti-steps > button { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 999px; color: rgb(var(--c-ink)); }
+
+/* A width and a height, set by hand. */
+.ti-sides { display: grid; grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr); align-items: center; }
+.ti-side > label { position: relative; display: block; }
+:root[data-app] .ti-side .ti-input { width: 100%; font-size: clamp(34px, 12cqw, 46px); }
+.ti-side span { font-size: 14px; color: rgb(var(--c-muted)); }
+.ti-side:last-child { padding-left: 4px; }
+.ti-sizes { container-type: inline-size; }
+
+/* The knob rail: the page's own slider with the bench's knob on it. */
+/* It reaches a little past its column, so the rail itself lines up with the words above it. */
+:root[data-app] .ti-rail { width: auto; margin-inline: -14px; --slider-thumb: 46px; --slider-track: 9px; --control-height-md: 56px; }
+/* The same knob, smaller, for a setting beside the main one. */
+:root[data-app] .ti-rail.is-small { --slider-thumb: 36px; --slider-track: 7px; --control-height-md: 44px; }
+:root[data-app] .ti-rail [data-thumb] { border-radius: 50%; background: radial-gradient(66% 56% at 34% 22%, rgb(255 255 255 / 0.42), transparent 70%), radial-gradient(80% 70% at 66% 88%, rgb(90 20 0 / 0.28), transparent 72%), var(--vw-knob) center / 100% no-repeat; box-shadow: 0 7px 12px -3px rgb(20 8 2 / 0.4), 0 1px 2px rgb(20 8 2 / 0.3); }
+:root[data-app] .ti-rail [data-thumb] + span > span { border-radius: 999px; }
+/* The words under the rail are keys: a finger needs more room than the letters take. */
+.ti-rail span[class*="markLabel"] { cursor: pointer; }
+.ti-rail span[class*="markLabel"]::after { content: ""; position: absolute; inset: -8px -9px -14px; }
+
+/* ---------- Keys with a drawing on them ---------- */
+:root[data-app] .ti-turn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; height: 74px; border-radius: 18px; font-size: 13.5px; font-weight: 500; }
+.ti-turn svg { transition: transform 0.5s cubic-bezier(0.3, 1.5, 0.5, 1); }
+.ti-turn:hover svg { transform: var(--nudge); }
+.ti-shape { display: block; border: 2px solid currentColor; border-radius: 4px; transition: scale 0.3s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.ti-shape.is-free { border-style: dashed; }
+.is-on > .ti-shape { background: currentColor; scale: 1.12; }
+:root[data-app] .ti-ratio { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 9px; height: 88px; padding-bottom: 11px; border-radius: 18px; }
+.ti-ratio > .ti-shape { margin: auto; margin-bottom: 0; }
+.ti-ratio > b { font-size: 14px; font-weight: 500; line-height: 1.2; color: rgb(var(--c-ink)); }
+.ti-ratio > b > span { font-weight: 400; color: rgb(var(--c-muted)); }
+.ti-ratio.is-on > b, .ti-ratio.is-on > b > span { color: inherit; }
+:root[data-app] .ti-format { height: 58px; border-radius: 16px; font-family: var(--font-host), system-ui, sans-serif; font-size: 16.5px; font-weight: 400; letter-spacing: -0.025em; }
+:root[data-app] .ti-format.is-on { font-weight: 500; }
+
+/* ---------- Crop ---------- */
+.ti-crop-shade { position: absolute; background: rgb(12 10 12 / 0.6); }
+.ti-crop-line { position: absolute; inset: 0; box-shadow: 0 0 0 1.5px #fff6e8, 0 0 0 2.5px rgb(12 10 12 / 0.3); }
+.ti-crop:focus-visible .ti-crop-line { box-shadow: 0 0 0 2.5px #fff6e8, 0 0 0 5px rgb(12 10 12 / 0.75); }
+.ti-thirds { position: absolute; inset: 0; opacity: 0; transition: opacity 0.2s; background: linear-gradient(90deg, transparent calc(33.33% - 0.5px), rgb(255 246 232 / 0.6) 0 calc(33.33% + 0.5px), transparent 0 calc(66.66% - 0.5px), rgb(255 246 232 / 0.6) 0 calc(66.66% + 0.5px), transparent 0), linear-gradient(transparent calc(33.33% - 0.5px), rgb(255 246 232 / 0.6) 0 calc(33.33% + 0.5px), transparent 0 calc(66.66% - 0.5px), rgb(255 246 232 / 0.6) 0 calc(66.66% + 0.5px), transparent 0); }
+.ti-crop:hover .ti-thirds, .ti-crop[data-held] .ti-thirds { opacity: 1; }
+.ti-clay { position: absolute; z-index: 30; display: grid; place-items: center; width: 56px; height: 56px; margin: -28px; touch-action: none; }
+.ti-clay > svg { overflow: visible; filter: drop-shadow(0 3px 4px rgb(4 20 14 / 0.4)); transition: transform 0.3s cubic-bezier(0.3, 1.7, 0.5, 1); }
+.ti-clay:hover > svg { transform: scale(1.12); }
+.ti-clay:active > svg, .ti-clay[data-held] > svg { transform: scale(0.94); }
+.ti-clay.is-side { width: 48px; height: 48px; margin: -24px; }
+
+/* The size, big, in the corner of the stage. It rolls as a corner is dragged. */
+.ti-size { position: absolute; z-index: 4; left: 24px; bottom: 16px; pointer-events: none; }
+.ti-size > p:first-child { display: flex; align-items: baseline; gap: 0.2em; font-family: var(--font-host), system-ui, sans-serif; font-weight: 300; font-size: clamp(34px, 5.4cqw, 50px); line-height: 1.05; letter-spacing: -0.045em; font-variant-numeric: tabular-nums; }
+.ti-size > p:first-child > i { font-style: normal; font-size: 0.66em; color: rgb(var(--c-muted)); }
+.ti-size > p + p { margin-top: 2px; font-size: 14px; color: rgb(var(--c-muted)); }
+@container (max-width: 560px) { .ti-size { left: 16px; bottom: 12px; } .ti-size > p:first-child { font-size: 32px; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ti-piece, .ti-piece[data-state] .ti-sheet, .ti-stamp, .ti-table > .vw-busy { animation: none; }
+  .ti-sheet, .ti-under, .ti-clay > svg, .ti-more, .ti-turn svg, .ti-shape { transition: none; }
+}

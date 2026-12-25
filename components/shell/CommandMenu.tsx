@@ -8,7 +8,7 @@ import { roomOf } from "@/components/clay/rooms";
 import { AppIcon } from "@/components/icons/AppIcon";
 import { seamLabel } from "@/components/ui/Seam";
 import { categories, tools, type Tool } from "@/lib/registry/tools";
-import { searchTools } from "@/lib/search/tools";
+import { findTools } from "@/components/dashboard/find";
 
 type Row = { kind: "tool"; tool: Tool } | { kind: "page"; label: string; path: string };
 
@@ -43,7 +43,7 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
   const rows = useMemo<Row[]>(() => {
     const text = query.trim().toLowerCase();
     if (!text) return [...tools.map((tool): Row => ({ kind: "tool", tool })), ...PAGES];
-    const ranked = searchTools(text, 12).map((tool): Row => ({ kind: "tool", tool }));
+    const ranked = findTools(text, 12).map((tool): Row => ({ kind: "tool", tool }));
     const pages = PAGES.filter((page) => page.kind === "page" && page.label.toLowerCase().includes(text));
     return [...ranked, ...pages];
   }, [query]);
@@ -153,7 +153,7 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
         })}
 
         {rows.length === 0 ? (
-          <div className="px-5 py-12 text-center">
+          <div className="flex flex-col justify-center px-5 py-12 text-center md:h-full">
             <p className="app-h3">No tool for that yet</p>
             <p className="mt-1 text-[14.5px] text-muted">Try a format, a file type or the job itself.</p>
           </div>

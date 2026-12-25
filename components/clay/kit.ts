@@ -1,6 +1,6 @@
 /** Small sculpting kit: soft solids, clay material, springs and studio light. Shared by the Stage and the Images cards. */
 import * as THREE from "three";
-import { mergeGeometries, mergeVertices, toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 /** The clay colours, shared by the home page and the app. */
 export const INK = { coral: "#f2552c", cream: "#fff1dc", paper: "#fffaf1", sun: "#f8b62d", pine: "#125544", moss: "#3f8c6a", leaf: "#8fbf7f", blush: "#f7c4b2", deep: "#0b3a2e" };
@@ -11,13 +11,20 @@ export const INK = { coral: "#f2552c", cream: "#fff1dc", paper: "#fffaf1", sun: 
 export class Spring {
   v = 0;
   to: number;
-  constructor(public x = 0, public k = 120, public c = 14) { this.to = x; }
+  private was: number;
+  /** How fast its goal wanders by itself, as it does while an object only breathes. */
+  private drift = 0;
+  /** For one that leans on a neighbour and so never quite arrives: how many times further off it may be and still count as at rest. */
+  slack = 1;
+  constructor(public x = 0, public k = 120, public c = 14) { this.to = this.was = x; }
   step(dt: number) {
+    if (dt > 0) { const d = Math.abs(this.to - this.was) / dt; this.was = this.to; this.drift = Math.max(d < 0.06 ? d : 0, this.drift * (1 - Math.min(1, dt * 0.5))); }
     this.v += (-(this.x - this.to) * this.k - this.v * this.c) * dt;
     this.x += this.v * dt;
   }
-  set(x: number) { this.x = this.to = x; this.v = 0; }
-  get busy() { return Math.abs(this.v) > 0.002 || Math.abs(this.x - this.to) > 0.0008; }
+  set(x: number) { this.x = this.to = this.was = x; this.v = this.drift = 0; }
+  /** Really on its way somewhere. Following a slow breath does not count: that would keep the whole page drawing at full speed for ever. */
+  get busy() { return Math.abs(this.v) > 0.002 * this.slack + this.drift * 1.6 || Math.abs(this.x - this.to) > 0.0008 * this.slack + (this.drift * 1.6 * this.c) / this.k; }
 }
 
 export const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -127,19 +134,60 @@ function finish(pos: number[], idx: number[]) {
   return g;
 }
 
-/** A flat shape given thickness and a soft bevel. */
-export function slab(shape: THREE.Shape, depth: number, bevel: number, curve = 20): THREE.BufferGeometry {
-  let g: THREE.BufferGeometry = new THREE.ExtrudeGeometry(shape, { depth: Math.max(0.001, depth - bevel * 2), bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelOffset: -bevel, bevelSegments: 3, curveSegments: curve });
-  g.translate(0, 0, -(depth - bevel * 2) / 2);
-  g.deleteAttribute("uv"); g.deleteAttribute("normal");
-  g = toCreasedNormals(mergeVertices(g, 1e-4), 0.7);
-  // The flat faces stay perfectly flat, or their long thin triangles would show as creases.
-  const p = g.getAttribute("position"), n = g.getAttribute("normal"), top = depth / 2 - 1e-4;
-  for (let i = 0; i < p.count; i += 3) {
-    const z = p.getZ(i); if (Math.abs(z) < top || p.getZ(i + 1) !== z || p.getZ(i + 2) !== z) continue;
-    for (let k = 0; k < 3; k++) n.setXYZ(i + k, 0, 0, Math.sign(z));
+/** Which points are the same, told by `k` whole numbers each: gives every point the number of the first one like it, counted without gaps. */
+function sameness(keys: Int32Array, k: number, count: number) {
+  let size = 1024; while (size < count * 2) size *= 2;
+  const table = new Int32Array(size).fill(-1), first: number[] = [], ids = new Uint32Array(count);
+  for (let i = 0; i < count; i++) {
+    const o = i * k; let h = 17;
+    for (let j = 0; j < k; j++) h = Math.imul(h ^ keys[o + j], 0x5bd1e995) ^ (h >>> 13);
+    for (h = (h ^ (h >>> 15)) & (size - 1); ; h = (h + 1) & (size - 1)) {
+      const id = table[h];
+      if (id < 0) { table[h] = ids[i] = first.length; first.push(i); break; }
+      const at = first[id] * k; let j = 0; while (j < k && keys[at + j] === keys[o + j]) j++;
+      if (j === k) { ids[i] = id; break; }
+    }
   }
-  return mergeVertices(g, 1e-4);
+  return { ids, first };
+}
+
+/** A flat shape given thickness and a soft bevel. Rounded over wherever the turn is soft, sharp where it is not. */
+export function slab(shape: THREE.Shape, depth: number, bevel: number, curve = 20): THREE.BufferGeometry {
+  const raw = new THREE.ExtrudeGeometry(shape, { depth: Math.max(0.001, depth - bevel * 2), bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelOffset: -bevel, bevelSegments: 3, curveSegments: curve });
+  raw.translate(0, 0, -(depth - bevel * 2) / 2);
+  const from = raw.getAttribute("position").array, count = from.length / 3, p = new Float32Array(count * 3), n = new Float32Array(count * 3), keys = new Int32Array(count * 6);
+  raw.dispose();
+  // Points that nearly touch become one point.
+  for (let i = 0; i < count * 3; i++) keys[i] = from[i] * 1e4 + 0.5;
+  const near = sameness(keys, 3, count);
+  for (let i = 0; i < count; i++) { const o = near.first[near.ids[i]] * 3; p[i * 3] = from[o]; p[i * 3 + 1] = from[o + 1]; p[i * 3 + 2] = from[o + 2]; }
+  // Every triangle's own direction, then for every corner the sum of the ones around it that turn less than 0.7 away.
+  const faces = count / 3, face = new Float64Array(faces * 3);
+  for (let f = 0; f < faces; f++) {
+    const a = f * 9, b = a + 3, c = a + 6, ux = p[c] - p[b], uy = p[c + 1] - p[b + 1], uz = p[c + 2] - p[b + 2], vx = p[a] - p[b], vy = p[a + 1] - p[b + 1], vz = p[a + 2] - p[b + 2];
+    const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx, l = Math.sqrt(x * x + y * y + z * z) || 1;
+    face[f * 3] = x / l; face[f * 3 + 1] = y / l; face[f * 3 + 2] = z / l;
+  }
+  for (let i = 0; i < count * 3; i++) keys[i] = p[i] * (1 + 1e-10) * 100;
+  const spot = sameness(keys, 3, count), start = new Uint32Array(spot.first.length + 1), here = new Uint32Array(count), soft = Math.cos(0.7), top = depth / 2 - 1e-4;
+  for (let i = 0; i < count; i++) start[spot.ids[i] + 1]++;
+  for (let i = 1; i < start.length; i++) start[i] += start[i - 1];
+  const fill = start.slice(); for (let i = 0; i < count; i++) here[fill[spot.ids[i]]++] = (i / 3) | 0;
+  for (let i = 0; i < count; i++) {
+    const f = ((i / 3) | 0) * 3, fx = face[f], fy = face[f + 1], fz = face[f + 2], z = p[f * 3 + 2]; let x = 0, y = 0, w = 0;
+    // The flat faces stay perfectly flat, or their long thin triangles would show as creases.
+    if (Math.abs(z) >= top && p[f * 3 + 5] === z && p[f * 3 + 8] === z) w = Math.sign(z);
+    else for (let k = start[spot.ids[i]], end = start[spot.ids[i] + 1]; k < end; k++) { const o = here[k] * 3; if (fx * face[o] + fy * face[o + 1] + fz * face[o + 2] > soft) { x += face[o]; y += face[o + 1]; w += face[o + 2]; } }
+    const l = Math.sqrt(x * x + y * y + w * w) || 1; n[i * 3] = x / l; n[i * 3 + 1] = y / l; n[i * 3 + 2] = w / l;
+  }
+  // The same point facing the same way is kept once.
+  for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) { keys[i * 6 + k] = p[i * 3 + k] * 1e4 + 0.5; keys[i * 6 + 3 + k] = n[i * 3 + k] * 1e4 + 0.5; }
+  const last = sameness(keys, 6, count), kept = last.first.length, outP = new Float32Array(kept * 3), outN = new Float32Array(kept * 3);
+  last.first.forEach((o, i) => { for (let k = 0; k < 3; k++) { outP[i * 3 + k] = p[o * 3 + k]; outN[i * 3 + k] = n[o * 3 + k]; } });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(outP, 3)); g.setAttribute("normal", new THREE.BufferAttribute(outN, 3));
+  g.setIndex(new THREE.BufferAttribute(kept > 65535 ? last.ids : new Uint16Array(last.ids), 1));
+  return g;
 }
 
 export const ball = (r: number, detail = 20) => { const g = new THREE.SphereGeometry(r, detail, Math.round(detail * 0.7)); g.deleteAttribute("uv"); return g; };
@@ -255,15 +303,41 @@ float soft(){
     float a = float(i) * 2.399963 + spin, r = sqrt((float(i) + 0.5) / 14.0) * spread;
     sum += step(unpackRGBAToDepth(textureLod(directionalShadowMap[0], c.xy + vec2(cos(a), sin(a) * 1.5) * r, 0.0)), c.z + 0.0009);
   }
-  return sum / 14.0;
+  // It thins out before the edge of what the light can see, so it never ends in a straight cut.
+  vec2 rim = min(c.xy, 1.0 - c.xy);
+  return sum / 14.0 * smoothstep(0.0, 0.09, min(rim.x, rim.y));
+}
+// Each block of four neighbouring pixels shares its samples: four times as many for the same work, and no grain.
+float even(float s){
+  vec2 at = floor(gl_FragCoord.xy), half2 = floor(at * 0.5);
+  vec2 side = 0.5 - mod(at, 2.0);
+  if (dFdx(half2.x) != 0.0) side.x = -side.x;
+  if (dFdy(half2.y) != 0.0) side.y = -side.y;
+  s += side.x * dFdx(s);
+  return clamp(s + side.y * dFdy(s), 0.0, 1.0);
 }
 void main() {`)
-      .replace("opacity * ( 1.0 - getShadowMask() )", "opacity * soft()");
+      .replace("opacity * ( 1.0 - getShadowMask() )", "opacity * even(soft())");
   };
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size * 0.7), m);
   mesh.rotation.x = -Math.PI / 2;
   mesh.receiveShadow = true;
   return mesh;
+}
+
+/** Every different shader a scene needs to throw its shadows: the solid it is for, and the material that draws it. */
+export function shadowPairs(scene: THREE.Object3D) {
+  const turned = { [THREE.FrontSide]: THREE.BackSide, [THREE.BackSide]: THREE.FrontSide, [THREE.DoubleSide]: THREE.DoubleSide } as Record<THREE.Side, THREE.Side>;
+  const pairs = new Map<string, { mesh: THREE.Mesh; depth: THREE.Material; own: boolean }>();
+  scene.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || !o.castShadow) return;
+    const m: THREE.Material = Array.isArray(o.material) ? o.material[0] : o.material, side = m.shadowSide ?? turned[m.side], own = o.customDepthMaterial;
+    const key = `${own?.uuid ?? ""} ${side} ${o instanceof THREE.InstancedMesh ? (o.instanceColor ? 2 : 1) : 0}`;
+    if (pairs.has(key)) return;
+    const depth = own ?? new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); depth.side = side;
+    pairs.set(key, { mesh: o, depth, own: Boolean(own) });
+  });
+  return { pairs: [...pairs.values()], tone: THREE.NoToneMapping, space: THREE.LinearSRGBColorSpace };
 }
 
 /** The dark hush right under an object. */

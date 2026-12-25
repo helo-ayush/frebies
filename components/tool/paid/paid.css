@@ -1,0 +1,28 @@
+/* What every tool that costs credits shares: the price, the gate and the server's lamp. */
+
+/* ---------- The price ---------- */
+:root[data-app] .pd-price { display: flex; width: 100%; align-items: center; gap: 11px; padding: 8px 0 2px; font-size: 14.5px; line-height: 1.35; }
+:root[data-app] .pd-figure { flex: none; font-family: var(--font-host), system-ui, sans-serif; font-size: 50px; font-weight: 300; line-height: 1; letter-spacing: -0.045em; color: rgb(var(--c-ink)); font-variant-numeric: tabular-nums; }
+@media (max-width: 1023px) { :root[data-app] .pd-price { padding: 0; } :root[data-app] .pd-figure { font-size: 34px; } }
+
+/* ---------- The gate ---------- */
+:root[data-app] .pd-gate { border: 0; border-radius: 28px; }
+:root[data-app] .pd-gate::backdrop { background: rgb(20 12 8 / 0.42); backdrop-filter: blur(5px); }
+/* The top of the gate: the room of the tool, its object, and what the run costs. */
+:root[data-app] .pd-room { position: relative; isolation: isolate; display: flex; height: 172px; align-items: flex-end; overflow: hidden; margin: 10px 10px 0; padding: 0 20px 16px; border-radius: 18px; background: radial-gradient(110% 120% at 80% 0%, color-mix(in srgb, var(--room) 88%, #fff2dd), var(--room) 55%, var(--room-2)); color: var(--on-room); }
+:root[data-app] .pd-room > .clay { z-index: -1; }
+:root[data-app] .pd-cost { display: flex; align-items: flex-end; gap: 9px; }
+:root[data-app] .pd-cost > .app-big { font-size: 68px; }
+:root[data-app] .pd-cost > :last-child:not(:first-child) { padding-bottom: 7px; font-size: 15px; line-height: 1.3; }
+:root[data-app] .pd-body { padding: 22px 26px 24px; }
+:root[data-app] .pd-body > h2 { max-width: 13em; }
+:root[data-app] .pd-say { margin-top: 9px; font-size: 15px; line-height: 1.5; color: rgb(var(--c-muted)); }
+:root[data-app] .pd-small { margin-top: 16px; font-size: 13.5px; line-height: 1.5; color: rgb(var(--c-muted)); }
+:root[data-app] .pd-close { position: absolute; z-index: 2; right: 18px; top: 18px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 99px; color: var(--on-room); transition: background-color 0.18s; }
+:root[data-app] .pd-close:hover { background: color-mix(in srgb, var(--on-room) 13%, transparent); }
+
+/* ---------- The server ---------- */
+:root[data-app] .pd-engine { display: flex; min-height: 44px; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; font-size: 14px; color: rgb(var(--c-muted)); }
+:root[data-app] .pd-engine button { display: inline-flex; flex: none; align-items: center; gap: 8px; height: 40px; margin-right: -14px; padding: 0 14px; border-radius: 99px; font-weight: 500; color: rgb(var(--c-ink)); transition: background-color 0.18s; }
+:root[data-app] .pd-engine button:hover { background: rgb(var(--c-hover)); }
+:root[data-app] .pd-engine button:disabled { opacity: 0.5; pointer-events: none; }

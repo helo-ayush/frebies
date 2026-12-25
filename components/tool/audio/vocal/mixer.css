@@ -1,0 +1,56 @@
+/* The vocal remover's small mixer: two tracks with real faders in the green room. Prefix: mix-. The room is in ../sound.css. */
+:root[data-app] .mix { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: 18px 28px 26px; color: var(--snd-text); }
+:root[data-app] .mix-sets { display: flex; flex-wrap: wrap; gap: 6px; margin-left: -4px; }
+:root[data-app] .mix-tracks { display: flex; flex: 1 1 316px; min-height: 316px; flex-direction: column; gap: 26px; justify-content: center; padding: 26px 0 8px; }
+:root[data-app] .mix-track { display: grid; grid-template-columns: 148px 58px minmax(0, 1fr); align-items: stretch; column-gap: 22px; flex: 0 1 max(210px, 28vh); min-height: 128px; }
+:root[data-app] .mix-track[data-side="instrumental"] { --snd-bar: #f8b62d; --snd-head: #fff1dc; }
+:root[data-app] .mix-name { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; }
+:root[data-app] .mix-loud { font-family: var(--font-host), system-ui, sans-serif; font-weight: 300; font-size: 44px; line-height: 1.1; letter-spacing: -0.045em; }
+:root[data-app] .mix-keys { display: flex; gap: 6px; margin: 10px 0 0 -4px; }
+:root[data-app] .mix-keys > .snd-key { height: 40px; padding: 0 14px; }
+:root[data-app] .mix-wave { position: relative; min-width: 0; margin-block: 8px; cursor: pointer; border-radius: 14px; --focus-outline-offset: 6px; touch-action: pan-y; }
+
+/* Another song being split while this one is on the wall. */
+:root[data-app] .mix-beside { display: flex; align-items: center; gap: 9px; max-width: 280px; height: 44px; padding: 0 17px 0 14px; border-radius: 99px; background: var(--snd-fill); font-size: 14px; font-weight: 500; }
+:root[data-app] .mix-beside-dot { flex: none; width: 18px; height: 18px; border-radius: 50%; background: conic-gradient(#f8b62d var(--done), var(--snd-fill-2) 0); }
+
+/* The fader. --at is where the knob stands, 0 to 1. */
+:root[data-app] .mix-fader { --knob: 34px; position: relative; display: flex; justify-content: center; padding-block: 8px; cursor: grab; touch-action: none; border-radius: 18px; }
+:root[data-app] .mix-fader:active { cursor: grabbing; }
+:root[data-app] .mix-slot { position: relative; width: 14px; height: 100%; border-radius: 99px; background: color-mix(in srgb, var(--room) 58%, #02130e); box-shadow: inset 0 3px 5px rgb(0 0 0 / 0.4), 0 1px 0 rgb(255 255 255 / 0.08); }
+:root[data-app] .mix-level { position: absolute; inset: 0; border-radius: 99px; background: var(--snd-bar); opacity: 0.85; clip-path: inset(calc((1 - var(--at)) * 100%) 0 0 0 round 99px); transition: opacity 0.2s; }
+/* The mark at 100 %. */
+:root[data-app] .mix-notch { position: absolute; left: -13px; right: -13px; bottom: 66.667%; height: 3px; margin-bottom: -1.5px; background: linear-gradient(90deg, var(--snd-soft) 0 7px, transparent 7px calc(100% - 7px), var(--snd-soft) calc(100% - 7px)); border-radius: 2px; }
+:root[data-app] .mix-knob { position: absolute; left: 50%; bottom: calc(var(--at) * 100%); width: 52px; height: var(--knob); margin: 0 0 calc(var(--knob) / -2) -26px; border-radius: 13px; background: linear-gradient(180deg, #ff8d66, #f4602f 28%, #ec4f26 70%, #c43811); box-shadow: inset 0 2px 2px rgb(255 214 196 / 0.6), inset 0 -3px 4px rgb(120 24 0 / 0.4), 3px 10px 14px -4px var(--clay-shade), 0 2px 4px rgb(0 0 0 / 0.22); transition: bottom 0.3s cubic-bezier(0.3, 1.36, 0.5, 1), left 0.3s cubic-bezier(0.3, 1.36, 0.5, 1), transform 0.25s cubic-bezier(0.3, 1.5, 0.5, 1), filter 0.2s; }
+:root[data-app] .mix-knob::after { content: ""; position: absolute; inset: calc(50% - 2px) 10px auto; height: 4px; border-radius: 9px; background: #fff1dc; box-shadow: 0 1px 0 rgb(120 24 0 / 0.4); }
+:root[data-app] .mix-fader:hover .mix-knob { transform: scale(1.06); }
+:root[data-app] [data-held] > .mix-knob { transform: scale(0.96); transition: transform 0.15s; }
+:root[data-app] [data-dim] .mix-level { opacity: 0.2; }
+:root[data-app] [data-dim] .mix-knob { filter: saturate(0.45) brightness(0.72); }
+
+@container snd (max-width: 760px) {
+  :root[data-app] .mix-sets > button { padding: 0 13px; }
+  :root[data-app] .mix-track { grid-template-columns: 124px 54px minmax(0, 1fr); column-gap: 16px; }
+}
+@media (max-width: 640px) {
+  :root[data-app] .mix { padding: 12px 16px 16px; }
+  :root[data-app] .mix .snd-deck { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); padding-top: 10px; }
+  :root[data-app] .mix .snd-keys { grid-area: auto; }
+  :root[data-app] .mix .snd-play { width: 62px; height: 62px; }
+  :root[data-app] .mix .snd-clock .app-big { font-size: 34px; }
+  :root[data-app] .mix-sets { flex-wrap: nowrap; margin-inline: -16px; padding-inline: 16px; overflow-x: auto; scrollbar-width: none; }
+  :root[data-app] .mix-sets > button { flex: none; }
+  :root[data-app] .mix-tracks { flex: 1 0 auto; min-height: 0; gap: 16px; padding-top: 14px; }
+  :root[data-app] .mix-track { display: flex; flex: none; flex-direction: column; gap: 6px; min-height: 0; }
+  :root[data-app] .mix-name { flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; }
+  :root[data-app] .mix-loud { font-size: 26px; }
+  :root[data-app] .mix-keys { margin: 0 0 0 auto; }
+  :root[data-app] .mix-wave { height: 64px; margin: 0; }
+  :root[data-app] .mix-fader { order: 3; height: 48px; padding: 0 26px; align-items: center; }
+  :root[data-app] .mix-slot { width: 100%; height: 14px; }
+  :root[data-app] .mix-level { clip-path: inset(0 calc((1 - var(--at)) * 100%) 0 0 round 99px); }
+  :root[data-app] .mix-notch { left: 66.667%; right: auto; top: -11px; bottom: -11px; width: 3px; height: auto; margin: 0 0 0 -1.5px; background: linear-gradient(180deg, var(--snd-soft) 0 6px, transparent 6px calc(100% - 6px), var(--snd-soft) calc(100% - 6px)); }
+  :root[data-app] .mix-knob { left: calc(var(--at) * 100%); bottom: auto; top: 50%; width: 36px; height: 46px; margin: -23px 0 0 -18px; background: linear-gradient(90deg, #ff8d66, #f4602f 28%, #ec4f26 70%, #c43811); }
+  :root[data-app] .mix-knob::after { inset: 10px auto 10px calc(50% - 2px); width: 4px; height: auto; }
+}
+@media (prefers-reduced-motion: reduce) { :root[data-app] .mix-knob { transition: none; } }

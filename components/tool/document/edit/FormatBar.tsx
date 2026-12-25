@@ -41,7 +41,7 @@ function PageBar({ store, onAddFiles }: { store: EditorStore; onAddFiles: (at: n
     <>
       {/* On phones the keys over each page already do this. */}
       <span className={`flex shrink-0 items-center gap-0.5 ${many ? "" : "max-sm:hidden"}`}>
-        <span className="fb-num shrink-0 whitespace-nowrap px-2.5 text-[13px] font-medium">
+        <span className="fb-num shrink-0 whitespace-nowrap px-3 text-[14px] font-medium">
           {many ? (
             <>{ids.length} pages picked</>
           ) : (
@@ -85,7 +85,7 @@ function PageBar({ store, onAddFiles }: { store: EditorStore; onAddFiles: (at: n
       <Rule />
       <BarText label="Blank page" icon={<Plus {...ICON} />} sound="page" onClick={() => store.addBlank(at + 1)} />
       <BarText label="Add a file" icon={<FilePlus2 {...ICON} />} onClick={() => onAddFiles(at + 1)} />
-      <span className="ml-auto hidden shrink-0 whitespace-nowrap pl-4 pr-4 text-[12.5px] text-faint min-[1240px]:block">
+      <span className="ped-hint">
         Click to pick, double-click to type
       </span>
     </>
@@ -211,7 +211,7 @@ export function FormatBar({
     const grouped = objects.some((object) => object.group);
     bar = (
       <>
-        <span className="fb-num shrink-0 px-2 text-[13px]">{objects.length} selected</span>
+        <span className="fb-num shrink-0 px-3 text-[14px] font-medium">{objects.length} selected</span>
         <BarButton
           label={grouped ? "Ungroup" : "Group"}
           hint={grouped ? "Ctrl Shift G" : "Ctrl G"}
@@ -255,11 +255,10 @@ export function FormatBar({
   else bar = <PageBar store={store} onAddFiles={onAddFiles} />;
 
   return (
-    <div
-      data-slot="format-bar"
-      className="flex min-h-[48px] shrink-0 items-center gap-0.5 overflow-x-auto border-y border-line bg-panel pl-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-    >
-      {bar}
+    <div className="ped-under">
+      <div data-slot="format-bar" className="ped-pill ped-strip h-[46px] gap-0.5 px-[5px]">
+        {bar}
+      </div>
     </div>
   );
 }

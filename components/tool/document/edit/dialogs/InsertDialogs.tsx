@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Barcode, QrCode } from "lucide-react";
 import type { Cmd } from "../engine/shapes";
 import { rectPath, toSvg } from "../engine/shapes";
 import { loadFaces } from "../engine/fonts";
@@ -65,7 +64,7 @@ export function SymbolsDialog({
           key={sign}
           type="button"
           onClick={() => put(sign)}
-          className="grid h-10 place-items-center rounded-md text-[18px] transition-colors hover:bg-hover"
+          className="grid h-11 place-items-center rounded-[13px] text-[20px] transition-[background-color,transform] duration-200 hover:scale-110 hover:bg-hover active:scale-95 motion-reduce:transition-none"
           style={{ fontFamily: '"fb-arimo", "fb-symbols", system-ui, sans-serif' }}
         >
           {sign}
@@ -74,7 +73,7 @@ export function SymbolsDialog({
     </div>
   );
   return (
-    <Sheet title="Symbols" open={open} onClose={onClose} width={640}>
+    <Sheet title="Symbols" open={open} onClose={onClose} width={700}>
       {recent.length > 0 ? <Part title="Used lately">{grid(recent)}</Part> : null}
       {SYMBOLS.map(({ title, signs }) => (
         <Part key={title} title={title}>
@@ -238,9 +237,9 @@ export function CodeDialog({
       title={kind === "qr" ? "QR code" : "Barcode"}
       open={open}
       onClose={onClose}
-      width={520}
+      width={580}
       foot={
-        <button type="button" disabled={!good} onClick={put} className="fb-btn ml-auto !flex w-fit max-sm:w-full">
+        <button type="button" disabled={!good} onClick={put} className="fb-btn ml-auto !flex !h-11 w-fit !px-6 !text-[15px] max-sm:w-full">
           Put it on the page
         </button>
       }
@@ -254,7 +253,7 @@ export function CodeDialog({
             placeholder="https://example.com"
             aria-label="What the code holds"
             onChange={(event) => setText(event.target.value)}
-            className="fb-input !min-h-[64px]"
+            className="ped-field !min-h-[76px]"
           />
         ) : (
           <>
@@ -274,24 +273,24 @@ export function CodeDialog({
               placeholder={type === "ean13" ? "590123412345" : "ABC-12345"}
               aria-label="What the barcode holds"
               onChange={(event) => setText(event.target.value)}
-              className="fb-input mt-3"
+              className="ped-field mt-3"
             />
           </>
         )}
         {made && "problem" in made ? <p className="mt-2 text-[13.5px] text-danger">{made.problem}</p> : null}
       </Part>
       <Part className="flex flex-wrap items-center gap-4">
-        <span className="flex items-center gap-2.5 text-[13px] text-muted">
+        <span className="flex items-center gap-2.5 text-[14px] text-muted">
           Colour
           <ColorPick label="Colour of the code" value={color} onChange={setColor} />
         </span>
         {kind === "qr" ? (
-          <label className="flex items-center gap-2.5 text-[13px] text-muted">
+          <label className="flex items-center gap-2.5 text-[14px] text-muted">
             Still reads when damaged
             <select
               value={level}
               onChange={(event) => setLevel(event.target.value as typeof level)}
-              className="fb-input !h-9 !w-[104px] !px-2.5 !text-[13.5px]"
+              className="ped-field !h-10 !w-[126px]"
             >
               <option value="L">A little</option>
               <option value="M">Some</option>
@@ -301,9 +300,9 @@ export function CodeDialog({
           </label>
         ) : null}
       </Part>
-      <div className="mx-6 mb-6 grid h-[210px] place-items-center rounded-xl bg-hover">
+      <div className="ped-mat mx-8 mb-3 h-[232px] max-sm:mx-5">
         {good ? (
-          <span className="fb-ed-paper block rounded-md bg-white p-4">
+          <span className="ped-sheet ped-in fb-ed-paper block rounded-[5px] bg-white p-4">
             <svg
               width={kind === "qr" ? 150 : 250}
               height={kind === "qr" ? 150 : 250 / good.ratio}
@@ -317,8 +316,7 @@ export function CodeDialog({
             {good.text ? <span className="fb-num mt-1 block text-center text-[12px]">{good.text}</span> : null}
           </span>
         ) : (
-          <span className="grid place-items-center gap-2.5 text-[13px] text-faint">
-            {kind === "qr" ? <QrCode size={26} strokeWidth={1.5} aria-hidden /> : <Barcode size={26} strokeWidth={1.5} aria-hidden />}
+          <span className="text-[14px] text-[var(--ped-on-2)]">
             The code shows up here
           </span>
         )}

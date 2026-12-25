@@ -30,11 +30,6 @@ import {
   type UpscaleTier,
 } from "./model";
 
-const FACTOR_OPTIONS = [
-  { value: "2", label: "2×" },
-  { value: "4", label: "4×" },
-] as const;
-
 /** Short labels for the size cap; the full wording stays in the tooltip. */
 const CAP_LABELS: Record<UpscaleTargetPreset, string> = {
   exact: "Off",
@@ -90,6 +85,50 @@ function recommendedModelForProfile(profile: UpscaleContentProfile): UpscaleEngi
 
 function creditsLabel(count: number) {
   return `${count} ${count === 1 ? "credit" : "credits"}`;
+}
+
+/** Two choices side by side; the picked one slides. A large one shows a figure and what it comes to. */
+function Pick({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string; note?: string; figure?: boolean }[];
+  onChange: (value: string) => void;
+}) {
+  const at = Math.max(0, options.findIndex((option) => option.value === value));
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className="up-pick"
+      onKeyDown={(event) => {
+        if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+        event.preventDefault();
+        const next = (at + 1) % options.length;
+        onChange(options[next].value);
+        event.currentTarget.querySelectorAll<HTMLButtonElement>("button")[next]?.focus();
+      }}
+    >
+      <i aria-hidden style={{ transform: `translateX(${at * 100}%)` }} />
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          role="radio"
+          aria-checked={option.value === value}
+          tabIndex={option.value === value ? 0 : -1}
+          onClick={() => onChange(option.value)}
+        >
+          <span className={option.figure ? "is-figure" : ""}>{option.label}</span>
+          {option.note ? <span>{option.note}</span> : null}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 export function UpscalerControls({
@@ -163,91 +202,34 @@ export function UpscalerControls({
       aria-label="Upscaler settings"
       className="m-0 min-w-0 border-0 p-0"
     >
-      <div className="space-y-7 pb-7">
-        <Field label="Quality">
-          <div className="space-y-2">
-            <OptionCard
-              active={settings.tier === "free"}
-              title={
-                <span className="flex items-baseline justify-between gap-2">
-                  <span>Fast</span>
-                  {CREDITS_LIVE ? (
-                    <span className="fb-num text-[13px] font-normal text-muted">
-                      {creditsLabel(upscaleCredits("free", settings.factor, targetDims.width, targetDims.height))}
-                    </span>
-                  ) : null}
-                </span>
-              }
-              detail="Sharp and clean in a few seconds."
-              onClick={() => selectTier("free")}
-            />
-            <OptionCard
-              active={settings.tier === "pro"}
-              title={
-                <span className="flex items-baseline justify-between gap-2">
-                  <span>Best detail</span>
-                  {CREDITS_LIVE ? (
-                    <span className="fb-num text-[13px] font-normal text-muted">
-                      {creditsLabel(upscaleCredits("pro", settings.factor, targetDims.width, targetDims.height))}
-                    </span>
-                  ) : null}
-                </span>
-              }
-              detail="Rebuilds faces and fine texture. Slower."
-              onClick={() => selectTier("pro")}
-            />
-          </div>
-          {settings.tier === "pro" && !proUpscalerReady ? (
-            <RailHint>The first Best detail run needs a short warm-up.</RailHint>
-          ) : null}
-        </Field>
-
-        <Field
-          label="Scale"
-          hint={hasImage && targetDims.width ? `${targetDims.width} × ${targetDims.height}` : undefined}
-        >
-          <Segmented
+      <div className="space-y-7 pb-4">
+        <div>
+          <Pick
             label="Scale"
-            options={FACTOR_OPTIONS}
-            value={String(settings.factor) as "2" | "4"}
+            value={String(settings.factor)}
+            options={([2, 4] as const).map((factor) => {
+              const size = upscaleTarget(sourceWidth, sourceHeight, factor, settings.targetPreset);
+              return {
+                value: String(factor),
+                figure: true,
+                label: `${factor}×`,
+                note: hasImage && size.width ? `${size.width} × ${size.height}` : factor === 2 ? "Twice as large" : "Four times as large",
+              };
+            })}
             onChange={(value) => onPatch({ factor: Number(value) as UpscaleFactor })}
           />
-        </Field>
-
-        <Field label="Limit the longest side" hint={`Up to ${UPSCALE_MAX_OUTPUT_LONG_EDGE} px`}>
-          <Segmented
-            label="Limit the longest side"
-            options={UPSCALE_TARGET_PRESETS.map((preset) => ({
-              value: preset.value,
-              label: CAP_LABELS[preset.value],
-              title: preset.hint,
-              // A limit the image already reaches wouldn't make it any bigger, so there is nothing to pay for.
-              disabled: hasImage && !presetEnlarges(sourceWidth, sourceHeight, preset.value),
-            }))}
-            value={settings.targetPreset}
-            onChange={(targetPreset) => onPatch({ targetPreset })}
-          />
-          {outgrown && !(validation && !validation.ok) ? <RailHint>{outgrown}</RailHint> : null}
           {validation && !validation.ok ? (
-            <div className="mt-2.5 rounded-lg bg-danger-soft px-3.5 py-2.5 text-[13px] leading-[1.45] text-danger">
+            <div role="alert" className="mt-3 text-[14.5px] leading-[1.45] text-danger">
               <p>{validation.reason}</p>
               {validation.canCapTo4k || validation.canSwitchTo2x ? (
-                <div className="mt-2 flex flex-wrap gap-2">
+                <div className="mt-2.5 flex flex-wrap gap-2">
                   {validation.canSwitchTo2x ? (
-                    <button
-                      type="button"
-                      onClick={() => onPatch({ factor: 2 })}
-                      className={buttonClasses("secondary", "md")}
-                    >
+                    <button type="button" onClick={() => onPatch({ factor: 2 })} className={buttonClasses("secondary", "md")}>
                       Switch to 2×
                     </button>
                   ) : null}
                   {validation.canCapTo4k ? (
-                    <button
-                      type="button"
-                      onClick={() => onPatch({ targetPreset: "4k" })}
-                      className={buttonClasses("secondary", "md")}
-                    >
+                    <button type="button" onClick={() => onPatch({ targetPreset: "4k" })} className={buttonClasses("secondary", "md")}>
                       Limit output to 4K
                     </button>
                   ) : null}
@@ -255,6 +237,23 @@ export function UpscalerControls({
               ) : null}
             </div>
           ) : null}
+        </div>
+
+        <Field label="Quality">
+          <Pick
+            label="Quality"
+            value={settings.tier}
+            options={(["free", "pro"] as const).map((tier) => ({
+              value: tier,
+              label: tier === "pro" ? "Best detail" : "Fast",
+              note: CREDITS_LIVE ? creditsLabel(upscaleCredits(tier, settings.factor, targetDims.width, targetDims.height)) : undefined,
+            }))}
+            onChange={(tier) => selectTier(tier as UpscaleTier)}
+          />
+          <RailHint>
+            {settings.tier === "pro" ? "Rebuilds faces and fine texture. Slower." : "Sharp and clean in a few seconds."}
+            {settings.tier === "pro" && !proUpscalerReady ? " The first run needs a short warm-up." : null}
+          </RailHint>
         </Field>
 
         <Field label="Image type">
@@ -274,7 +273,29 @@ export function UpscalerControls({
         </Field>
       </div>
 
-      <div className="-mx-4 border-t border-line px-4 pt-3 sm:-mx-5 sm:px-5">
+      <div>
+        <RailSection
+          title="Size limit"
+          aside={settings.targetPreset === "exact" ? "Off" : CAP_LABELS[settings.targetPreset]}
+          defaultOpen={false}
+        >
+          <Field label="Limit the longest side" hint={`Up to ${UPSCALE_MAX_OUTPUT_LONG_EDGE} px`}>
+            <Segmented
+              label="Limit the longest side"
+              options={UPSCALE_TARGET_PRESETS.map((preset) => ({
+                value: preset.value,
+                label: CAP_LABELS[preset.value],
+                title: preset.hint,
+                // A limit the image already reaches wouldn't make it any bigger, so there is nothing to pay for.
+                disabled: hasImage && !presetEnlarges(sourceWidth, sourceHeight, preset.value),
+              }))}
+              value={settings.targetPreset}
+              onChange={(targetPreset) => onPatch({ targetPreset })}
+            />
+            {outgrown && !(validation && !validation.ok) ? <RailHint>{outgrown}</RailHint> : null}
+          </Field>
+        </RailSection>
+
         <RailSection
           title="Clean-up"
           aside={activeCleanup ? (CLEANUP_LABELS[activeCleanup.id] ?? activeCleanup.label) : "Custom"}

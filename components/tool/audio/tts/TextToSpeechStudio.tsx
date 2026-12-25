@@ -1,45 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import {
-  AudioLines,
-  ChevronRight,
-  Download,
-  Loader2,
-  Lock,
-  Play,
-  RotateCcw,
-  Trash2,
-} from "lucide-react";
+import { AudioLines, Lock } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthContext";
-import { AudioPlayer } from "@/components/tool/audio/AudioPlayer";
-import { HISTORY_CARDS, SOUND_COLUMN, VoiceFace } from "@/components/tool/audio/SoundStage";
+import { RoomNote, RoomSwitch, VoiceFace } from "@/components/tool/audio/SoundStage";
 import { formatBytes, formatTime } from "@/components/tool/audio/format";
-import { GenerationExpiryBadge } from "@/components/tool/GenerationRetentionBadge";
 import {
   ActionRow,
   DownloadAction,
-  Note,
   PrimaryAction,
   STUDIO_GRID,
-  STUDIO_HEIGHT,
+  STAGE_HEIGHT,
   SecondaryAction,
-  StageFoot,
   StudioFrame,
   StudioStage,
-  ToolIcon,
-  ToolText,
 } from "@/components/tool/kit";
-import {
-  HistoryButton,
-  HistoryEmpty,
-  HistoryList,
-  HistoryPager,
-  HistoryRow,
-  HistorySection,
-  HistorySkeleton,
-  JobBar,
-} from "@/components/tool/kit/History";
+import { HistoryPager, HistorySkeleton } from "@/components/tool/kit/History";
+import { Outcome } from "@/components/tool/kit/Outcome";
 import { CreditGate } from "@/components/tool/paid/CreditGate";
 import { AiLabel } from "@/components/tool/paid/AiLabel";
 import { VoiceConsent, consentFor } from "@/components/tool/paid/VoiceConsent";
@@ -47,7 +24,6 @@ import { useCredits } from "@/components/billing/CreditsProvider";
 import {
   CreditShortNotice,
   FREE_FOR_NOW,
-  PaidText,
   RunCost,
   againLabel,
   ceilingFor,
@@ -62,30 +38,36 @@ import { CREDITS_LIVE } from "@/lib/site/business";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import type { PoolStatusSnapshot, TtsJobSnapshot } from "@/lib/audio/tts-manager";
 import type { GenerationStorageStats } from "@/lib/storage/generation-store";
-import {
-  CueBar,
-  MoodPanel,
-  OutputPanel,
-  SettingsTabs,
-  TabPanel,
-  VoicePanel,
-  type SettingsTab,
-} from "./TtsControls";
+import { Reader } from "./Reader";
+import { ScriptPage } from "./ScriptPage";
+import { TakeRow } from "./TakeRow";
+import { TakeStage } from "./TakeStage";
+import { MoreSettings, VoicePanel } from "./TtsControls";
 import { VoiceClonePanel } from "./VoiceClonePanel";
+import { loadSavedClonedVoices, persistSavedClonedVoices } from "./voice-clone-utils";
 import {
   DEFAULT_TTS_SETTINGS,
   SAMPLE_SCRIPT,
-  TTS_LANGUAGES,
   TTS_MAX_CHARS,
-  TTS_STYLES,
   VOICES,
   estimateSpeechSeconds,
-  formatElapsedClock,
   voiceMeta,
   type SavedCustomVoice,
   type TtsSettings,
   type VoiceId,
 } from "./model";
+
+import { apiFetch, newIdempotencyKey } from "@/lib/worker/client";
+import {
+  VOICE_CONSENT_MESSAGE,
+  creditShortfall,
+  errorText,
+  isAuthRequired,
+  readWorkerJson,
+  type CreditShortfall,
+} from "@/lib/worker/errors";
+import { ttsJobRequest, ttsRetryRequest } from "@/lib/worker/paid-requests";
+import "./say.css";
 
 const PRESET_VOICE_NAMES = new Set(VOICES.map((voice) => voice.name));
 
@@ -101,17 +83,6 @@ function ttsJobCredits(job: TtsJobSnapshot): number | null {
   if (!job.charCount) return null;
   return ttsCost({ characters: job.charCount, customVoice: !PRESET_VOICE_NAMES.has(job.voiceName) });
 }
-import { loadSavedClonedVoices, persistSavedClonedVoices } from "./voice-clone-utils";
-import { apiFetch, newIdempotencyKey } from "@/lib/worker/client";
-import {
-  VOICE_CONSENT_MESSAGE,
-  creditShortfall,
-  errorText,
-  isAuthRequired,
-  readWorkerJson,
-  type CreditShortfall,
-} from "@/lib/worker/errors";
-import { ttsJobRequest, ttsRetryRequest } from "@/lib/worker/paid-requests";
 
 /** How the server prices a voiceover, for the "new price" question. */
 const PRICE_REASON = "The server counted your script";
@@ -122,11 +93,6 @@ const ACTIVE_STATUSES = new Set([
   "synthesizing",
   "processing_audio",
 ]);
-
-function countWords(text: string): number {
-  const trimmed = text.trim();
-  return trimmed ? trimmed.split(/\s+/).length : 0;
-}
 
 function friendlyJobStage(job: TtsJobSnapshot): string {
   switch (job.status) {
@@ -141,7 +107,7 @@ function friendlyJobStage(job: TtsJobSnapshot): string {
         ? `Generating part ${Math.min(job.chunksTotal, job.chunksDone + 1)} of ${job.chunksTotal}…`
         : "Generating your audio…";
     case "processing_audio":
-      return `Finishing ${job.format.toUpperCase()} audio file…`;
+      return `Writing the ${job.format.toUpperCase()} file…`;
     case "completed":
       return "Ready to play and download";
     case "failed":
@@ -168,9 +134,6 @@ function friendlyJobError(raw: string | null | undefined): string {
 }
 
 const DRAFT_SCRIPT_STORAGE_KEY = "frebies.tts.draftScript.v1";
-
-/** The script keeps a readable line length on wide screens, and everything under it lines up with it. */
-const WRITING_PAD = "px-[max(clamp(16px,3.2vw,44px),calc((100%-760px)/2))]";
 
 /** Both left-hand blocks (script, history) share the column beside the sticky rail. */
 const LEFT_COLUMN = "lg:col-start-1 lg:self-stretch";
@@ -203,8 +166,8 @@ export function TextToSpeechStudio() {
   const copiesVoice = Boolean(customVoice);
   const voiceConsented = consentFor(consentGivenFor, customVoice?.id ?? null);
 
-  // Settings panel
-  const [activeTab, setActiveTab] = useState<SettingsTab>("voice");
+  /** What the stage shows: the script to write, or the voiceover made from it. */
+  const [view, setView] = useState<"script" | "take">("script");
 
   const [pool, setPool] = useState<PoolStatus | null>(null);
   const [jobs, setJobs] = useState<TtsJobSnapshot[]>([]);
@@ -221,6 +184,7 @@ export function TextToSpeechStudio() {
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
+  const talkRef = useRef<((share: number, level: number) => void) | null>(null);
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
   const prevOwnerIdRef = useRef<string | null | undefined>(undefined);
@@ -465,7 +429,6 @@ export function TextToSpeechStudio() {
 
   const trimmed = text.trim();
   const charCount = text.length;
-  const wordCount = countWords(text);
   const hasText = trimmed.length > 0;
   const overLimit = charCount > TTS_MAX_CHARS;
   const estSeconds = estimateSpeechSeconds(text, settings.speed);
@@ -473,9 +436,6 @@ export function TextToSpeechStudio() {
   const readyCount = pool?.readyCount ?? (poolState === "ready" ? 1 : 0);
 
   const voiceLabel = customVoice ? customVoice.name : voiceMeta(settings.voice).name;
-  const langLabel =
-    TTS_LANGUAGES.find((l) => l.value === settings.language)?.label ?? settings.language;
-  const styleLabel = TTS_STYLES.find((s) => s.value === settings.style)?.label ?? settings.style;
 
   const insertExpressionTag = useCallback((tag: string) => {
     const el = textareaRef.current;
@@ -499,12 +459,11 @@ export function TextToSpeechStudio() {
     });
   }, []);
 
-  const openSettings = useCallback((tab: SettingsTab) => {
-    setActiveTab(tab);
+  const openSettings = useCallback(() => {
     requestAnimationFrame(() => {
       document.getElementById("tts-settings-panel")?.scrollIntoView({
         behavior: "smooth",
-        block: "nearest",
+        block: "start",
       });
     });
   }, []);
@@ -581,6 +540,7 @@ export function TextToSpeechStudio() {
 
       setCurrentPage(1);
       setLastRun({ id: job.id, key: runKey });
+      setView("take");
       const nextJobs = [job, ...jobs.filter((j) => j.id !== job.id)];
       if (data.pool) {
         applySync(data.pool, nextJobs, data.storage);
@@ -626,6 +586,9 @@ export function TextToSpeechStudio() {
       }>(res);
       const job = data.job;
       if (!job) throw new Error("Retry failed.");
+      // The new try takes the place of the one that failed, on the stage too.
+      setLastRun((last) => ({ id: job.id, key: last?.id === jobId ? last.key : "" }));
+      setView("take");
       const nextJobs = [job, ...jobs.filter((j) => j.id !== job.id)];
       if (data.pool) {
         applySync(data.pool, nextJobs, data.storage);
@@ -703,6 +666,20 @@ export function TextToSpeechStudio() {
   useRefreshWhenJobsEnd(jobs, (job) => ACTIVE_STATUSES.has(job.status));
   const ttlHours = storage?.ttlHours ?? 24;
 
+  /** The voiceover on the stage: the one started here, or one that is still going from before. */
+  const stageJob =
+    latestJob && (ACTIVE_STATUSES.has(latestJob.status) || latestJob.id === lastRun?.id) ? latestJob : null;
+  const showTake = view === "take" && stageJob !== null;
+  const stageRunning = stageJob !== null && ACTIVE_STATUSES.has(stageJob.status);
+  // Someone who comes back while a voiceover is still being made finds it on the stage.
+  const wasRunning = useRef<string | null>(null);
+  const runningId = stageRunning ? stageJob.id : null;
+  useEffect(() => {
+    if (runningId && !wasRunning.current && !text) setView("take");
+    wasRunning.current = runningId;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runningId]);
+
   const pageSize = 5;
   const totalPages = Math.max(1, Math.ceil(jobs.length / pageSize));
   const safePage = Math.min(currentPage, totalPages);
@@ -720,138 +697,122 @@ export function TextToSpeechStudio() {
         {/* ============================================================ */}
         {/* 1 · Script                                                    */}
         {/* ============================================================ */}
-        <StudioStage flush className={`!bg-panel lg:row-start-1 ${LEFT_COLUMN} ${STUDIO_HEIGHT}`}>
+        <StudioStage flush className={`!bg-transparent lg:row-start-1 ${LEFT_COLUMN} ${STAGE_HEIGHT}`}>
           {/* Scroll target: the newest clip and any error show up right here. */}
           <div ref={resultsRef} aria-hidden className="h-0 scroll-mt-24" />
 
           {/* Drives the finished / problem sounds */}
           <span aria-hidden className="hidden" data-success={finishedJob?.id} data-error={submitError ?? undefined} />
-          {pool && (pool.configured === false || poolState === "unconfigured") && (
-            <Note tone="error" className="m-3 shrink-0">
-              Voice generation is temporarily unavailable. Please try again shortly.
-            </Note>
-          )}
 
-          {pool && pool.configured !== false && poolState !== "unconfigured" && queueing && (
-            <Note tone="warn" className="m-3 shrink-0">
-              Getting things ready… You can submit your script now and it will begin automatically.
-            </Note>
-          )}
-
-          {submitError && (
-            <Note tone="error" className="m-3 shrink-0">
-              {submitError}
-            </Note>
-          )}
-
-          {latestJob && (latestJob.status !== "completed" || latestJob.id === lastRun?.id) && (
-            <div className={`shrink-0 pt-3 sm:pt-6 ${WRITING_PAD}`}>
-            <LatestJob
-              job={latestJob}
-              elapsedMs={
-                ACTIVE_STATUSES.has(latestJob.status)
-                  ? latestJob.elapsedMs + driftMs
-                  : latestJob.elapsedMs
-              }
-              retrying={retryingId === latestJob.id}
-              retryCost={ttsJobCredits(latestJob)}
-              retryBack={creditsBackFor(latestJob)}
-              onRetry={() => handleRetry(latestJob.id, ceilingFor(ttsJobCredits(latestJob)))}
+          <div data-room="audio" data-clay-area className="snd-room in-room say-room">
+            <Reader
+              place={showTake ? (stageJob.status === "completed" ? "sound" : "work") : hasText ? "corner" : "empty"}
+              job={showTake ? (stageJob.status === "completed" ? 1 : stageRunning ? stageJob.progress / 100 : 0) : 0}
+              talk={talkRef}
             />
-            </div>
-          )}
 
-          <div className="relative flex min-h-[260px] flex-1 flex-col lg:min-h-0">
-            <textarea
-              id="tts-script-input"
-              ref={textareaRef}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={handleEditorKeyDown}
-              placeholder="Type or paste what you want spoken…"
-              rows={8}
-              aria-label="Script to turn into speech"
-              aria-invalid={overLimit || undefined}
-              className={`studio-main block w-full flex-1 resize-none bg-transparent pb-4 pt-6 text-[17px] leading-[1.7] outline-none placeholder:text-faint focus-visible:!outline-none sm:pt-10 lg:text-[18px] ${WRITING_PAD}`}
-            />
-            {/* The next step sits under the empty line, where the eye already is. */}
-            {hasText ? null : (
-              <div className={`pointer-events-none absolute inset-x-0 top-[68px] sm:top-[86px] ${WRITING_PAD}`}>
-                <ToolText
-                  className="pointer-events-auto"
-                  icon={<Play size={14} aria-hidden />}
-                  onClick={() => {
-                    setText(SAMPLE_SCRIPT);
-                    setSubmitError(null);
-                  }}
-                >
-                  Try a sample
-                </ToolText>
-              </div>
-            )}
-            <div className={`shrink-0 pb-3 pt-1 ${WRITING_PAD}`}>
-              <CueBar onInsertTag={insertExpressionTag} />
-            </div>
-          </div>
-
-          {overLimit && (
-            <Note tone="error" className="m-3 mt-1 shrink-0">
-              Keep your script under {TTS_MAX_CHARS.toLocaleString()} characters.
-            </Note>
-          )}
-
-          <StageFoot className={`flex min-h-[56px] items-center justify-between gap-3 py-2 ${WRITING_PAD}`}>
-            <span className="fb-num flex min-w-0 flex-wrap items-baseline gap-x-2.5 text-[13px] text-muted">
-              <span className={overLimit ? "font-semibold text-danger" : "font-medium text-ink"}>
-                {charCount.toLocaleString()} / {TTS_MAX_CHARS.toLocaleString()}
-              </span>
-              {wordCount > 0 ? (
-                <span>
-                  {wordCount.toLocaleString()} {wordCount === 1 ? "word" : "words"}, about {formatTime(estSeconds)} of
-                  audio
-                </span>
+            <div className="say-head">
+              {showTake && stageJob.status === "completed" ? (
+                <div className="say-who">
+                  <VoiceFace name={stageJob.voiceName} className="h-12 w-12 text-[17px]">
+                    {stageJob.voiceName.slice(0, 1).toUpperCase()}
+                  </VoiceFace>
+                  <span className="snd-name truncate">{stageJob.voiceName}</span>
+                  {/* Speech the AI made says so, here and in the file's details. */}
+                  <AiLabel className="say-ai" />
+                </div>
               ) : (
-                <span>characters</span>
+                <span className="max-sm:hidden" />
               )}
-            </span>
-            {hasText ? (
-              <span className="flex shrink-0 items-center gap-3">
-                <span className="hidden text-[13px] text-faint xl:block">Ctrl + Enter to generate</span>
-                <ToolText
-                  quiet
-                  className="-mr-2.5"
+              {stageJob ? (
+                <RoomSwitch
+                  label="What the stage shows"
+                  options={[
+                    { value: "script", label: "Script" },
+                    { value: "take", label: stageRunning ? `Voiceover ${Math.round(stageJob.progress)}%` : "Voiceover" },
+                  ]}
+                  value={showTake ? "take" : "script"}
+                  onChange={setView}
+                />
+              ) : (
+                <span />
+              )}
+              {hasText && !showTake ? (
+                <button
+                  type="button"
                   onClick={() => {
                     setText("");
                     setSubmitError(null);
+                    textareaRef.current?.focus();
                   }}
+                  className="snd-key is-pill"
                 >
                   Clear
-                </ToolText>
-              </span>
-            ) : null}
-          </StageFoot>
+                </button>
+              ) : (
+                <span className="max-sm:hidden" />
+              )}
+            </div>
 
-          {/* Phones: the settings sit below the script, so offer a jump to them. */}
-          <button
-            type="button"
-            onClick={() => openSettings("voice")}
-            className="flex min-h-[60px] shrink-0 items-center gap-3 border-t border-line bg-panel px-4 py-2.5 text-left transition-colors hover:bg-hover lg:hidden"
-          >
-            <VoiceFace name={voiceLabel} className="h-10 w-10 text-[14px]">
-              {voiceLabel.slice(0, 1).toUpperCase()}
-            </VoiceFace>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[14px] font-semibold">
+            {pool && (pool.configured === false || poolState === "unconfigured") ? (
+              <RoomNote>Voices are taking a short break. Please try again in a few minutes.</RoomNote>
+            ) : queueing && !showTake ? (
+              <RoomNote>The voices are waking up. Send your script now and it starts by itself.</RoomNote>
+            ) : null}
+            {submitError ? <RoomNote onClose={() => setSubmitError(null)}>{submitError}</RoomNote> : null}
+            {!showTake && stageJob?.status === "failed" ? (
+              <RoomNote
+                action={
+                  <button type="button" onClick={() => setView("take")} className="snd-key">
+                    See why
+                  </button>
+                }
+              >
+                Your voiceover didn&rsquo;t work.
+              </RoomNote>
+            ) : null}
+
+            {showTake ? (
+              <TakeStage
+                job={stageJob}
+                stage={friendlyJobStage(stageJob)}
+                elapsedMs={stageRunning ? stageJob.elapsedMs + driftMs : stageJob.elapsedMs}
+                problem={friendlyJobError(stageJob.error)}
+                retrying={retryingId === stageJob.id}
+                retryCost={ttsJobCredits(stageJob)}
+                retryBack={creditsBackFor(stageJob)}
+                onRetry={() => handleRetry(stageJob.id, ceilingFor(ttsJobCredits(stageJob)))}
+                onEdit={() => setView("script")}
+                onTalk={(share, level) => talkRef.current?.(share, level)}
+              />
+            ) : (
+              <ScriptPage
+                text={text}
+                onText={setText}
+                onKeyDown={handleEditorKeyDown}
+                onCue={insertExpressionTag}
+                onSample={() => {
+                  setText(SAMPLE_SCRIPT);
+                  setSubmitError(null);
+                }}
+                inputRef={textareaRef}
+                seconds={estSeconds}
+                cost={runCost}
+              />
+            )}
+
+            {/* Phones: the voices are further down, so offer a jump to them. */}
+            <button type="button" onClick={openSettings} className="say-voice-key">
+              <VoiceFace name={voiceLabel} className="h-11 w-11 text-[15px]">
+                {voiceLabel.slice(0, 1).toUpperCase()}
+              </VoiceFace>
+              <span className="min-w-0 flex-1 truncate text-[16px] font-medium">
                 {voiceLabel}
                 {customVoice ? " (cloned)" : ""}
               </span>
-              <span className="block truncate text-[13px] text-muted">
-                {langLabel} · {styleLabel} · {settings.speed.toFixed(2)}× · {settings.format.toUpperCase()}
-              </span>
-            </span>
-            <span className="shrink-0 text-[13px] font-medium text-muted">Change</span>
-            <ChevronRight size={16} className="-ml-2 shrink-0 text-muted" aria-hidden />
-          </button>
+              <span className="shrink-0 text-[14.5px] font-medium">Change</span>
+            </button>
+          </div>
         </StudioStage>
 
         {/* ============================================================ */}
@@ -868,13 +829,16 @@ export function TextToSpeechStudio() {
                   label={`Download ${finishedJob.format.toUpperCase()}`}
                   href={finishedJob.downloadUrl ?? undefined}
                   filename={finishedJob.fileName}
-                  hint={[
-                    finishedJob.voiceName,
-                    finishedJob.durationSeconds ? formatTime(finishedJob.durationSeconds) : null,
-                    finishedJob.byteLength ? formatBytes(finishedJob.byteLength) : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  hint={
+                    <Outcome
+                      value={finishedJob.durationSeconds ?? 0}
+                      figure={formatTime(finishedJob.durationSeconds ?? 0)}
+                      word="of speech"
+                      line={[finishedJob.voiceName, finishedJob.byteLength ? formatBytes(finishedJob.byteLength) : null]
+                        .filter(Boolean)
+                        .join(", ")}
+                    />
+                  }
                 />
                 <ActionRow>
                   {/* A new paid run of the same script: its price is on the key, not in a tooltip phones never show. */}
@@ -921,13 +885,7 @@ export function TextToSpeechStudio() {
                       {(charCount - TTS_MAX_CHARS).toLocaleString()} characters over the limit
                     </span>
                   ) : hasText ? (
-                    <>
-                      <span className="max-lg:hidden">{voiceLabel}</span>
-                      <span aria-hidden className="max-lg:hidden">·</span>
-                      <span className="tabular-nums">{trimmed.length.toLocaleString()} characters</span>
-                      <span aria-hidden>·</span>
-                      <RunCost cost={runCost} />
-                    </>
+                    <RunCost cost={runCost} />
                   ) : CREDITS_LIVE ? (
                     `${ttsCost({ characters: 1, customVoice: false })} credit per 500 characters`
                   ) : (
@@ -949,10 +907,7 @@ export function TextToSpeechStudio() {
             )
           }
         >
-          <div id="tts-settings-panel" className="scroll-mt-20 space-y-6">
-            <SettingsTabs value={activeTab} onChange={setActiveTab} />
-
-            <TabPanel tab="voice" active={activeTab}>
+          <div id="tts-settings-panel" className="scroll-mt-20 space-y-4">
               <VoicePanel
                 settings={settings}
                 activeCloneId={activeCloneId}
@@ -976,7 +931,6 @@ export function TextToSpeechStudio() {
                   }
                   setClonerOpen((v) => !v);
                 }}
-                onPatch={patch}
                 cloner={
                   <VoiceClonePanel
                     open={clonerOpen}
@@ -993,147 +947,71 @@ export function TextToSpeechStudio() {
                   />
                 }
               />
-            </TabPanel>
-
-            <TabPanel tab="mood" active={activeTab}>
-              <MoodPanel settings={settings} onPatch={patch} />
-            </TabPanel>
-
-            <TabPanel tab="output" active={activeTab}>
-              <OutputPanel settings={settings} onPatch={patch} />
-            </TabPanel>
+              <MoreSettings settings={settings} onPatch={patch} />
           </div>
         </StudioRail>
 
         {/* ============================================================ */}
         {/* 3 · Everything generated so far                               */}
         {/* ============================================================ */}
-        <div className={`min-w-0 border-t border-line lg:row-start-2 ${LEFT_COLUMN}`}>
-          <HistorySection
-            className={`${SOUND_COLUMN} ${HISTORY_CARDS}`}
-            title="Your audio"
-            label="Your generated audio"
-            count={jobs.length}
-            note={`Kept for ${ttlHours} hours. Older clips can be cleared sooner if space runs out.`}
-            pager={totalPages > 1 ? <HistoryPager page={safePage} pages={totalPages} onPage={setCurrentPage} /> : null}
-          >
-            {jobsLoading && jobs.length === 0 && isSignedIn ? (
-              <HistorySkeleton rows={3} />
-            ) : jobs.length === 0 ? (
-              signedOut ? (
-                <HistoryEmpty>
-                  <span>
-                    Sign in to generate speech. Your clips and cloned voices stay private to your account.{" "}
-                    <button
-                      type="button"
-                      onClick={() => setGateOpen(true)}
-                      className="font-semibold text-ink underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-ink"
-                    >
-                      Sign in or create a free account
-                    </button>
-                  </span>
-                </HistoryEmpty>
+        <section
+          aria-label="Your generated audio"
+          className={`say-shelf min-w-0 lg:row-start-2 ${LEFT_COLUMN} ${jobs.length === 0 && !signedOut ? "max-lg:hidden" : ""}`}
+        >
+          <div className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1 px-1.5">
+            <h2 className="app-h2">Your voiceovers</h2>
+            {jobs.length ? <span className="text-[14px] text-muted">Kept for {ttlHours} hours, or less if space runs out</span> : null}
+          </div>
+          {jobsLoading && jobs.length === 0 && isSignedIn ? (
+            <HistorySkeleton rows={3} />
+          ) : jobs.length === 0 ? (
+            <p className="px-1.5 text-[15.5px] text-muted">
+              {signedOut ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setGateOpen(true)}
+                    className="font-medium text-ink underline decoration-line-strong underline-offset-4 transition-colors hover:decoration-ink"
+                  >
+                    Sign in or create a free account
+                  </button>{" "}
+                  to make one. Your clips and cloned voices stay private to you.
+                </>
               ) : (
-                <HistoryEmpty>
-                  Nothing generated yet. Clips you make appear here with a player and a download button.
-                </HistoryEmpty>
-              )
-            ) : (
-              <HistoryList>
-                {visibleJobs.map((job) => {
-                  const isActive = ACTIVE_STATUSES.has(job.status);
-                  const canDelete = job.status !== "synthesizing" && job.status !== "processing_audio";
-                  const liveJobElapsed = isActive ? job.elapsedMs + driftMs : job.elapsedMs;
-                  const format = job.format.toUpperCase();
-                  const facts = [
-                    job.voiceName,
-                    format,
-                    job.status === "completed" && job.durationSeconds ? formatTime(job.durationSeconds, true) : null,
-                    job.status === "completed" && job.byteLength ? formatBytes(job.byteLength) : null,
-                    isActive ? formatElapsedClock(liveJobElapsed) : null,
-                  ].filter(Boolean);
-
-                  return (
-                    <HistoryRow
-                      key={job.id}
-                      thumb={
-                        <VoiceFace name={job.voiceName} className="h-9 w-9 self-start text-[13px]">
-                          {job.voiceName.slice(0, 1).toUpperCase()}
-                        </VoiceFace>
-                      }
-                      title={job.textPreview}
-                      badge={
-                        <>
-                          {job.status === "failed" ? (
-                            <span className="inline-flex h-6 items-center rounded-full bg-danger-soft px-2.5 text-[12px] font-medium text-danger">
-                              Failed
-                            </span>
-                          ) : null}
-                          {job.status === "completed" && job.expiresAt ? (
-                            <GenerationExpiryBadge expiresAt={job.expiresAt} nowMs={nowMs} />
-                          ) : null}
-                          {job.status === "completed" ? <AiLabel /> : null}
-                        </>
-                      }
-                      meta={facts.join(" · ")}
-                      progress={isActive ? job.progress : undefined}
-                      progressLabel={friendlyJobStage(job)}
-                      actions={
-                        <>
-                          {/* The clip on the stage already has the big download key in view. */}
-                          {job.status === "completed" && job.downloadUrl && job.id !== finishedJob?.id ? (
-                            <HistoryButton
-                              href={job.downloadUrl}
-                              filename={job.fileName}
-                              icon={<Download size={14} aria-hidden />}
-                            >
-                              {format}
-                            </HistoryButton>
-                          ) : null}
-                          {canDelete ? (
-                            <ToolIcon
-                              label="Remove audio item"
-                              slot="history-remove"
-                              disabled={deletingId === job.id}
-                              onClick={() => handleDeleteJob(job.id)}
-                            >
-                              <Trash2 size={15} aria-hidden />
-                            </ToolIcon>
-                          ) : null}
-                        </>
-                      }
-                    >
-                      {job.status === "completed" && job.audioUrl ? (
-                        <div className="-mt-2 px-1.5 pb-1.5">
-                          <AudioPlayer
-                            src={job.audioUrl}
-                            duration={Math.max(1, job.durationSeconds ?? 1)}
-                            peaks={job.peaks}
-                            fileName={job.fileName}
-                            compact
-                            flush
-                            quiet
-                          />
-                        </div>
-                      ) : null}
-                      {job.status === "failed" ? (
-                        <div className="px-4 pb-4">
-                          <FailedNote
-                            message={friendlyJobError(job.error)}
-                            retrying={retryingId === job.id}
-                            retryCost={ttsJobCredits(job)}
-                            retryBack={creditsBackFor(job)}
-                            onRetry={() => handleRetry(job.id, ceilingFor(ttsJobCredits(job)))}
-                          />
-                        </div>
-                      ) : null}
-                    </HistoryRow>
-                  );
-                })}
-              </HistoryList>
-            )}
-          </HistorySection>
-        </div>
+                "The ones you make are kept here to play and download."
+              )}
+            </p>
+          ) : (
+            <ul className="space-y-2.5">
+              {visibleJobs.map((job) => {
+                const active = ACTIVE_STATUSES.has(job.status);
+                return (
+                  <TakeRow
+                    key={job.id}
+                    job={job}
+                    active={active}
+                    stage={friendlyJobStage(job)}
+                    problem={friendlyJobError(job.error)}
+                    elapsedMs={active ? job.elapsedMs + driftMs : job.elapsedMs}
+                    nowMs={nowMs}
+                    onStage={job.id === finishedJob?.id}
+                    deleting={deletingId === job.id}
+                    retrying={retryingId === job.id}
+                    retryCost={ttsJobCredits(job)}
+                    retryBack={creditsBackFor(job)}
+                    onRetry={() => handleRetry(job.id, ceilingFor(ttsJobCredits(job)))}
+                    onDelete={() => handleDeleteJob(job.id)}
+                  />
+                );
+              })}
+            </ul>
+          )}
+          {totalPages > 1 ? (
+            <div className="mt-4">
+              <HistoryPager page={safePage} pages={totalPages} onPage={setCurrentPage} />
+            </div>
+          ) : null}
+        </section>
       </StudioFrame>
 
       <CreditGate
@@ -1155,131 +1033,5 @@ export function TextToSpeechStudio() {
         cost={hasText ? runCost : null}
       />
     </>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Presentational pieces                                               */
-/* ------------------------------------------------------------------ */
-
-/** Why a voiceover failed, with the key that tries it again. */
-function FailedNote({
-  message,
-  retrying,
-  retryCost,
-  retryBack = 0,
-  onRetry,
-  className = "",
-}: {
-  message: string;
-  retrying: boolean;
-  /** What trying again costs (a new run), shown on the key. */
-  retryCost: number | null;
-  /** Credits this failed run is giving back that the balance doesn't show yet. */
-  retryBack?: number;
-  onRetry: () => void;
-  className?: string;
-}) {
-  return (
-    <Note tone="error" className={className}>
-      <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <span className="min-w-0 flex-1 basis-[200px] break-words">{message}</span>
-        <PaidText
-          label="Try again"
-          cost={retryCost}
-          back={retryBack}
-          onRun={onRetry}
-          disabled={retrying}
-          icon={
-            retrying ? <Loader2 size={14} className="animate-spin" aria-hidden /> : <RotateCcw size={14} aria-hidden />
-          }
-        />
-      </span>
-    </Note>
-  );
-}
-
-/** The newest job, pinned above the script: progress, then the clip itself. */
-function LatestJob({
-  job,
-  elapsedMs,
-  retrying,
-  retryCost,
-  retryBack = 0,
-  onRetry,
-}: {
-  job: TtsJobSnapshot;
-  elapsedMs: number;
-  retrying: boolean;
-  retryCost: number | null;
-  retryBack?: number;
-  onRetry: () => void;
-}) {
-  if (job.status === "failed") {
-    return (
-      <FailedNote
-        className="shrink-0"
-        message={friendlyJobError(job.error)}
-        retrying={retrying}
-        retryCost={retryCost}
-        retryBack={retryBack}
-        onRetry={onRetry}
-      />
-    );
-  }
-
-  if (job.status === "completed") {
-    if (!job.audioUrl) return null;
-    return (
-      <div className="fb-unfold rounded-2xl border border-line-strong bg-raised">
-        <div className="flex items-center gap-3 pl-3 pr-3.5 pt-3">
-          <VoiceFace name={job.voiceName} className="h-9 w-9 text-[13px]">
-            {job.voiceName.slice(0, 1).toUpperCase()}
-          </VoiceFace>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[14px] font-semibold">{job.voiceName}</p>
-            <p className="fb-num truncate text-[13px] text-muted">
-              {[
-                job.format.toUpperCase(),
-                job.durationSeconds ? formatTime(job.durationSeconds) : null,
-                job.byteLength ? formatBytes(job.byteLength) : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </p>
-          </div>
-          {/* Speech the AI made says so, here and in the file's details. */}
-          <AiLabel />
-        </div>
-        <AudioPlayer
-          src={job.audioUrl}
-          duration={Math.max(1, job.durationSeconds ?? 1)}
-          peaks={job.peaks}
-          fileName={job.fileName}
-          compact
-          flush
-          className="pb-1"
-        />
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex items-start gap-3 rounded-2xl border border-line-strong bg-raised p-3 pr-4">
-      <VoiceFace name={job.voiceName} className="h-9 w-9 text-[13px] motion-safe:animate-pulse">
-        {job.voiceName.slice(0, 1).toUpperCase()}
-      </VoiceFace>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-baseline justify-between gap-3">
-          <p className="min-w-0 truncate text-[14px] font-medium">{job.textPreview}</p>
-          <span className="fb-num shrink-0 text-[13px] text-faint">{formatElapsedClock(elapsedMs)}</span>
-        </div>
-        <div className="mb-2 mt-0.5 flex items-baseline justify-between gap-3 text-[13px] text-muted">
-          <span className="min-w-0 truncate">{friendlyJobStage(job)}</span>
-          <span className="fb-num shrink-0">{Math.round(job.progress)}%</span>
-        </div>
-        <JobBar value={job.progress} label={friendlyJobStage(job)} />
-      </div>
-    </div>
   );
 }

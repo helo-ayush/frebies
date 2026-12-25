@@ -112,7 +112,7 @@ function SignInView({
                   placeholder="you@domain.com"
                   value={email}
                   onChange={(e) => onEmailChange(e.target.value)}
-                  className="fb-input !h-11 !text-[16px]"
+                  className="au-field"
                 />
               </AuthField>
 

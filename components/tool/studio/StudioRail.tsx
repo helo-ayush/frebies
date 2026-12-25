@@ -1,7 +1,9 @@
 "use client";
 
 import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import { PanelRightOpen } from "lucide-react";
+import { roomOf } from "@/components/clay/rooms";
 import { dragRail, fitRail, foldRail, resetRail, resizeRail, useRail } from "@/components/shell/panels";
 import { RAIL_MAX, RAIL_MIN } from "@/components/shell/sizes";
 import { ActionDock } from "@/components/tool/kit";
@@ -37,6 +39,8 @@ export function StudioRail({
   pinActionOnMobile?: boolean;
 }) {
   const asideRef = useRef<HTMLElement>(null);
+  // What is picked in the rail wears the colour of the tool's room.
+  const room = roomOf(usePathname());
   const { folded, width: saved } = useRail();
   /** The last press on the strip was a drag, so its click must not open the rail again. */
   const dragged = useRef(false);
@@ -86,6 +90,7 @@ export function StudioRail({
     <aside
       ref={asideRef}
       aria-label={label}
+      data-room={room}
       className={`relative flex min-h-0 min-w-0 flex-col bg-canvas ${
         sticky ? "" : "lg:h-full"
       } ${className}`}

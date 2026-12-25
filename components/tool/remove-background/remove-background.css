@@ -1,0 +1,25 @@
+/* Background Remover, until it works: one room, its clay object and a few words. */
+:root[data-app] .rb-stage { container: rb / inline-size; }
+:root[data-app] .rb-room { position: relative; isolation: isolate; overflow: hidden; display: flex; flex: 1; align-items: center; margin: 0; border-radius: var(--r-room); color: var(--on-room); background: radial-gradient(90% 100% at 72% 20%, color-mix(in srgb, var(--room) 86%, #ffd9b0), var(--room) 55%, var(--room-2)); }
+:root[data-app] .rb-room > .clay { z-index: -1; left: 43%; }
+:root[data-app] .rb-words { width: 47%; min-width: 0; padding: 40px 20px 40px clamp(32px, 5vw, 72px); animation: rb-in 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
+:root[data-app] .rb-words > .app-h1 { max-width: 9.5em; }
+:root[data-app] .rb-line { margin-top: 14px; max-width: 34ch; font-size: 17px; line-height: 1.45; color: var(--on-room-2); text-wrap: balance; }
+:root[data-app] .rb-jobs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+:root[data-app] .rb-room :focus-visible { outline-color: var(--on-room); }
+:root[data-app] .rb-file { display: flex; align-items: center; gap: 10px; max-width: 100%; margin-bottom: 14px; font-size: 15px; color: var(--on-room-2); }
+:root[data-app] .rb-file > :first-child { font-weight: 500; color: var(--on-room); }
+:root[data-app] .rb-file > button { display: grid; flex: none; place-items: center; width: 40px; height: 40px; margin: -8px 0; border-radius: 99px; color: var(--on-room); transition: background-color 0.18s; }
+:root[data-app] .rb-file > button:hover { background: color-mix(in srgb, var(--on-room) 12%, transparent); }
+@keyframes rb-in { from { opacity: 0; transform: translateY(14px); } }
+@media (max-width: 1023px) {
+  :root[data-app] .rb-room { margin: 8px; min-height: max(520px, calc(100svh - var(--fb-bar) - 84px)); }
+}
+@container rb (max-width: 880px) {
+  :root[data-app] .rb-room { align-items: flex-end; }
+  :root[data-app] .rb-room > .clay { left: 0; }
+  :root[data-app] .rb-words { width: 100%; padding: 0 22px 26px; text-align: center; }
+  :root[data-app] :is(.rb-line, .rb-words > .app-h1) { margin-inline: auto; }
+  :root[data-app] .rb-jobs, :root[data-app] .rb-file { justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) { :root[data-app] .rb-words { animation: none; } }

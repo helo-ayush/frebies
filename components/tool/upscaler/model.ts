@@ -480,7 +480,7 @@ export function validateUpscaleRequest(params: {
   if (typeof params.byteLength === "number" && params.byteLength > UPSCALE_MAX_FILE_BYTES) {
     return {
       ok: false,
-      reason: `File is ${formatBytes(params.byteLength)} — maximum upload size is 25 MB.`,
+      reason: `This file is ${formatBytes(params.byteLength)}, and 25 MB is the most this tool takes.`,
       outputWidth: target.width,
       outputHeight: target.height,
       outputMegapixels,
@@ -506,7 +506,7 @@ export function validateUpscaleRequest(params: {
     if (aspect > UPSCALE_MAX_ASPECT_RATIO) {
       return {
         ok: false,
-        reason: `Image aspect ratio (${aspect.toFixed(1)}:1) is too extreme to upscale cleanly. Maximum is ${UPSCALE_MAX_ASPECT_RATIO}:1.`,
+        reason: `This image is too long and narrow. One side can be up to ${UPSCALE_MAX_ASPECT_RATIO} times the other.`,
         outputWidth: target.width,
         outputHeight: target.height,
         outputMegapixels,
@@ -516,7 +516,7 @@ export function validateUpscaleRequest(params: {
     if (maxEdge > UPSCALE_MAX_INPUT_LONG_EDGE || inputPixels > UPSCALE_MAX_INPUT_PIXELS) {
       return {
         ok: false,
-        reason: `Source image (${width} × ${height}) is too large. Resize it below ${UPSCALE_MAX_INPUT_LONG_EDGE} px (36 MP) first.`,
+        reason: `This image is already very large (${width} × ${height}). Make it smaller first: up to ${UPSCALE_MAX_INPUT_LONG_EDGE} px a side and 36 megapixels.`,
         outputWidth: target.width,
         outputHeight: target.height,
         outputMegapixels,
@@ -555,13 +555,13 @@ export function validateUpscaleRequest(params: {
         exceeds4kCap: true,
         canCapTo4k,
         canSwitchTo2x,
-        reason: `Output ${target.width} × ${target.height} exceeds the ~4K maximum (${UPSCALE_MAX_OUTPUT_LONG_EDGE} px / 19.5 MP). ${
+        reason: `${target.width} × ${target.height} is larger than this tool can make. ${
           canSwitchTo2x && canCapTo4k
             ? "Switch to 2× or set the 4K size limit."
             : canSwitchTo2x
               ? "Switch to 2×."
               : canCapTo4k
-                ? "Enable the 4K size limit to stay within bounds."
+                ? "Turn on the 4K size limit."
                 : "This image is already close to 4K, so it can't be made larger here."
         }`,
         outputWidth: target.width,

@@ -225,6 +225,67 @@ export function cropPixels(
   };
 }
 
+/** The crop carried along when its picture is turned by a quarter or more, so it stays on the same part. */
+export function turnCrop(crop: CropRect, degrees: number): CropRect {
+  const { x, y, width, height } = crop;
+  switch (((degrees % 360) + 360) % 360) {
+    case 90:
+      return { x: 1 - y - height, y: x, width: height, height: width };
+    case 180:
+      return { x: 1 - x - width, y: 1 - y - height, width, height };
+    case 270:
+      return { x: y, y: 1 - x - width, width: height, height: width };
+    default:
+      return crop;
+  }
+}
+
+/** A ratio on a picture of some shape: both as width over height. */
+type Fit = { ratio: number; aspect: number };
+
+/**
+ * The crop after its ratio or its picture's shape changed. It takes the same share of the largest crop that fits, so
+ * trying one ratio after the other, or turning the picture round, never wears it down.
+ */
+export function keepShare(crop: CropRect, from: Fit, to: Fit): CropRect {
+  const share = crop.width / Math.min(1, from.ratio / from.aspect);
+  const width = Math.min(1, share * Math.min(1, to.ratio / to.aspect));
+  const height = Math.min(1, width / (to.ratio / to.aspect));
+  return {
+    x: Math.min(1 - width, Math.max(0, crop.x + crop.width / 2 - width / 2)),
+    y: Math.min(1 - height, Math.max(0, crop.y + crop.height / 2 - height / 2)),
+    width,
+    height,
+  };
+}
+
+/** The crop set to a size in pixels, kept around its middle and inside the picture. A fixed ratio sets the other side. */
+export function cropToSize(
+  crop: CropRect,
+  size: { width?: number; height?: number },
+  sourceWidth: number,
+  sourceHeight: number,
+  ratio: number | null,
+): CropRect {
+  let width = size.width ?? crop.width * sourceWidth;
+  let height = size.height ?? crop.height * sourceHeight;
+  if (ratio) {
+    if (size.width !== undefined) height = width / ratio;
+    else width = height * ratio;
+    const shrink = Math.min(1, sourceWidth / width, sourceHeight / height);
+    width *= shrink;
+    height *= shrink;
+  }
+  const w = Math.min(1, Math.max(1, width) / sourceWidth);
+  const h = Math.min(1, Math.max(1, height) / sourceHeight);
+  return {
+    x: Math.min(1 - w, Math.max(0, crop.x + crop.width / 2 - w / 2)),
+    y: Math.min(1 - h, Math.max(0, crop.y + crop.height / 2 - h / 2)),
+    width: w,
+    height: h,
+  };
+}
+
 export function computeResizeOutput(
   settings: ResizeSettings,
   originalWidth: number,

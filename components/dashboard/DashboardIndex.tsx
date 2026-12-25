@@ -9,7 +9,7 @@ import { Desk } from "@/components/dashboard/Desk";
 import { ToolCards } from "@/components/dashboard/ToolCards";
 import { recentTools } from "@/components/dashboard/recent";
 import { tools, toolsForCategory, type CategorySlug, type Tool } from "@/lib/registry/tools";
-import { searchTools } from "@/lib/search/tools";
+import { findTools } from "@/components/dashboard/find";
 
 type Tab = "all" | CategorySlug | "free";
 
@@ -46,7 +46,7 @@ function Tabs({ value, onChange }: { value: Tab; onChange: (tab: Tab) => void })
   }, []);
 
   return (
-    <div className="-mx-[var(--fb-pad)] overflow-x-auto px-[var(--fb-pad)] [scrollbar-width:none] sm:mx-0 sm:px-0">
+    <div className="-mx-3 overflow-x-auto px-3 [scrollbar-width:none] sm:mx-0 sm:px-0">
       <div ref={rowRef} role="tablist" aria-label="Kinds of tools" className="app-tabs">
         {pill ? <span aria-hidden className="app-tabs-pill" style={{ width: pill.width, transform: `translateX(${pill.left}px)` }} /> : null}
         {TABS.map((option) => (
@@ -69,7 +69,7 @@ export function DashboardIndex() {
   useEffect(() => setRecent(recentTools()), []);
 
   const text = query.trim();
-  const found = useMemo(() => (text ? searchTools(text, tools.length) : []), [text]);
+  const found = useMemo(() => (text ? findTools(text, tools.length) : []), [text]);
   const picked = tab === "all" ? [] : tab === "free" ? tools.filter((tool) => tool.tier === "free") : toolsForCategory(tab);
 
   const search = (
@@ -100,7 +100,7 @@ export function DashboardIndex() {
   );
 
   return (
-    <div className="mx-auto max-w-[1240px] px-[var(--fb-pad)] pb-24 pt-1 lg:pt-2">
+    <div className="mx-auto max-w-[1500px] px-3 pb-20 max-lg:pt-1">
       <Desk search={search} />
 
       <div id="tools" className="mt-[clamp(28px,5vh,44px)] scroll-mt-[calc(var(--fb-bar)+16px)]">

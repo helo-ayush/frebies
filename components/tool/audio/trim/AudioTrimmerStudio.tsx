@@ -1,27 +1,29 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, Scissors, X } from "lucide-react";
+import { Scissors, X } from "lucide-react";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import { RailSlider } from "@/components/tool/studio/RailSlider";
 import {
   ActionRow,
   DownloadAction,
   Field,
-  Note,
   PrimaryAction,
   SecondaryAction,
   Segmented,
   StudioFrame,
   StudioStage,
-  ToolIcon,
 } from "@/components/tool/kit";
+import { Outcome } from "@/components/tool/kit/Outcome";
+import { Working } from "@/components/tool/kit/Working";
+import { useHeldFile } from "@/components/tool/paid/useHeldFile";
+import { RailSection } from "@/components/tool/studio/RailSection";
 import { RailHint, RailLabel, RailPick, RailReset } from "@/components/tool/studio/RailControls";
 import { RailSwitch } from "@/components/tool/studio/RailSwitch";
 import { AudioDropzone } from "@/components/tool/audio/AudioDropzone";
 import { AudioFileMeta } from "@/components/tool/audio/AudioFileMeta";
 import { AudioPlayer, type AudioSelection } from "@/components/tool/audio/AudioPlayer";
-import { SOUND_CARD, SoundStage } from "@/components/tool/audio/SoundStage";
+import { RoomFailure, RoomNote, RoomSwitch, SoundStage, useLater } from "@/components/tool/audio/SoundStage";
 import {
   estimateEncodedBytes,
   estimatePcmBytes,
@@ -30,6 +32,7 @@ import {
   formatTime,
   parseTimeInput,
 } from "@/components/tool/audio/format";
+import { asFileList } from "@/lib/held-file";
 import {
   DEFAULT_TRIM_SETTINGS,
   TRIM_BITRATES,
@@ -48,7 +51,8 @@ type TrimOutcome = {
   url: string;
   size: number;
   duration: number;
-  peaks: number[];
+  /** Where it was in the original, 0 to 1. */
+  view: [number, number];
   format: TrimFormat;
   bitrate: number;
   baseName: string;
@@ -70,6 +74,8 @@ const FORMAT_NOTES: Record<TrimFormat, string> = {
   ogg: "Open format. Good for the web and games.",
 };
 
+const BITRATE_NOTES: Record<number, string> = { 128: "speech", 192: "music", 320: "best" };
+
 const FORMAT_OPTIONS = TRIM_FORMATS.map((format) => ({
   value: format.value,
   label: format.label,
@@ -77,8 +83,9 @@ const FORMAT_OPTIONS = TRIM_FORMATS.map((format) => ({
 }));
 
 export function AudioTrimmerStudio() {
-  const { item, error, dragging, inputRef, openPicker, onPick, onDragOver, onDragLeave, onDrop, clear, engine } =
+  const { item, error, setError, dragging, inputRef, accept, openPicker, onPick, onDragOver, onDragLeave, onDrop, clear, engine } =
     useAudioSource();
+  useHeldFile(item?.file ?? null, (file, _settings, more) => accept(asFileList(file, more)));
   const [settings, setSettings] = useState<TrimSettings>(DEFAULT_TRIM_SETTINGS);
   const [selection, setSelection] = useState<AudioSelection | null>(null);
   const [phase, setPhase] = useState<Phase>("idle");
@@ -86,6 +93,7 @@ export function AudioTrimmerStudio() {
   const [runError, setRunError] = useState<string | null>(null);
   const [result, setResult] = useState<TrimOutcome | null>(null);
   const [stale, setStale] = useState(false);
+  const [listen, setListen] = useState<"before" | "after">("before");
   const initializedRef = useRef<string | null>(null);
 
   const resultRef = useRef<TrimOutcome | null>(null);
@@ -198,15 +206,12 @@ export function AudioTrimmerStudio() {
         output.release();
         return;
       }
-      // The waveform of the kept part is the matching slice of the one already drawn.
       const total = item.duration || 1;
-      const from = Math.floor((usedSelection.start / total) * item.peaks.length);
-      const to = Math.ceil((usedSelection.end / total) * item.peaks.length);
       const outcome: TrimOutcome = {
         url: output.url,
         size: output.size,
         duration: usedSelection.end - usedSelection.start,
-        peaks: item.peaks.slice(from, Math.max(from + 1, to)),
+        view: [usedSelection.start / total, usedSelection.end / total],
         format: usedSettings.format,
         bitrate: usedSettings.bitrate,
         baseName: item.name.replace(/\.[^.]+$/, ""),
@@ -215,6 +220,7 @@ export function AudioTrimmerStudio() {
       revokeResult();
       resultRef.current = outcome;
       setResult(outcome);
+      setListen("after");
       setPhase("done");
       setProgress({ value: 1, label: "Done" });
     } catch (trimError) {
@@ -234,10 +240,12 @@ export function AudioTrimmerStudio() {
     setProgress({ value: 0, label: "Preparing…" });
   }
 
+  /** Back to the handles, without the file that was made. */
   function discardResult() {
     revokeResult();
     setPhase("idle");
     setStale(false);
+    setListen("before");
   }
 
   function startOver() {
@@ -250,7 +258,6 @@ export function AudioTrimmerStudio() {
     item && estimated > 0
       ? `About ${formatBytes(estimated)} · ${lossless ? "lossless" : `${settings.bitrate} kbps`}`
       : null;
-  const resultDelta = item && result ? sizeDeltaLabel(item.size, result.size) : "—";
   const showDownload = Boolean(result && !stale && !busy);
 
   const problem =
@@ -260,15 +267,13 @@ export function AudioTrimmerStudio() {
         ? (item?.problem ?? "This file could not be read in your browser. Try an MP3, WAV, M4A or OGG file.")
         : null;
 
-  function notices(className: string) {
-    if (!problem && !error) return null;
-    return (
-      <div className={`shrink-0 space-y-2 ${className}`}>
-        {problem ? <Note tone="error">{problem}</Note> : null}
-        {error ? <Note tone="error">{error}</Note> : null}
-      </div>
-    );
-  }
+  // Only what takes longer than a moment is shown at work.
+  const stage = busy ? progress.label : reading ? (item?.stage ?? "") : "";
+  const gettingEngine = /engine/i.test(stage);
+  const showEngine = useLater(gettingEngine);
+  const showJob = useLater((busy || reading) && !gettingEngine);
+  const share = busy ? progress.value : (item?.progress ?? 0);
+  const after = listen === "after" ? result : null;
 
   return (
     <StudioFrame id="audio-trim" className="max-lg:bg-panel" label="Audio trimming studio">
@@ -280,13 +285,13 @@ export function AudioTrimmerStudio() {
           data-error={runError ?? (decodeFailed ? "decode-failed" : error ?? undefined)}
         />
 
-        {!item ? notices("px-3 pt-3 sm:px-5 sm:pt-5") : null}
         {!item ? (
           <AudioDropzone
             title="Drop audio to trim"
-            description="Drag two handles across the waveform, loop the selection to check it, then export."
+            description="Slide the two handles, listen, and save the part between them."
             buttonLabel="Choose audio"
             limits="MP3, WAV, M4A or OGG · no size limit"
+            problem={error}
             onChoose={() => openPicker()}
             dragging={dragging}
             onDragOver={onDragOver}
@@ -294,55 +299,72 @@ export function AudioTrimmerStudio() {
             onDrop={onDrop}
           />
         ) : (
-          <SoundStage dragging={dragging} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
-            {notices("")}
-            <div className={SOUND_CARD}>
-              <AudioFileMeta
-                item={item}
-                formatLabel={sourceFormat}
-                onReplace={() => openPicker()}
-                onRemove={startOver}
-              />
-              <AudioPlayer
-                src={item.url}
-                duration={item.duration}
-                peaks={item.peaks}
-                fileName={item.name}
-                selection={selection ?? undefined}
-                onSelectionChange={updateSelection}
-                loopSelection
-              />
-            </div>
-
-            {result ? (
-              <section aria-label="Trimmed file" className={`fb-unfold pb-1 ${SOUND_CARD}`}>
-                <div className="flex items-center gap-3 pl-4 pr-2 pt-3 sm:pl-5 sm:pr-3">
-                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-success-soft text-success">
-                    <Check size={16} strokeWidth={2.4} aria-hidden />
-                  </span>
-                  <p className="fb-num min-w-0 flex-1 truncate text-[14px] font-medium">
-                    Trimmed to {formatTime(result.duration, true)}
-                    <span className="font-normal text-muted">
-                      {" "}
-                      · {trimFormatName(result.format)} · {formatBytes(result.size)}
-                    </span>
-                  </p>
-                  <ToolIcon label="Discard the trimmed file" slot="file-remove" onClick={discardResult}>
-                    <X size={16} aria-hidden />
-                  </ToolIcon>
-                </div>
-                <AudioPlayer
-                  src={result.url}
-                  duration={result.duration}
-                  peaks={result.peaks}
-                  fileName="Trimmed audio"
-                  compact
-                  flush
-                  quiet
-                  className="sm:px-1.5"
+          <SoundStage
+            dragging={dragging}
+            onDragOver={onDragOver}
+            onDragLeave={onDragLeave}
+            onDrop={onDrop}
+            head={
+              <AudioFileMeta item={item} formatLabel={sourceFormat} onReplace={() => openPicker()} onRemove={startOver}>
+                {result ? (
+                  <RoomSwitch
+                    label="Listen to"
+                    options={[
+                      { value: "before", label: "Original" },
+                      { value: "after", label: "Trimmed" },
+                    ]}
+                    value={listen}
+                    onChange={setListen}
+                  />
+                ) : null}
+              </AudioFileMeta>
+            }
+            note={
+              error ? (
+                <RoomNote onClose={() => setError(null)}>{error}</RoomNote>
+              ) : runError ? (
+                <RoomNote onClose={() => setRunError(null)}>{runError}</RoomNote>
+              ) : null
+            }
+            cover={
+              decodeFailed ? (
+                <RoomFailure
+                  title="That file won’t open."
+                  action={
+                    <>
+                      <button type="button" onClick={() => openPicker()} className="fb-run !w-auto">
+                        Choose another
+                      </button>
+                      <button type="button" onClick={() => accept(asFileList(item.file))} className="snd-key is-pill !h-[46px]">
+                        Try again
+                      </button>
+                    </>
+                  }
+                >
+                  {item.problem ?? "This file could not be read in your browser. Try an MP3, WAV, M4A or OGG file."}
+                </RoomFailure>
+              ) : showEngine ? (
+                <Working
+                  label="Getting the audio engine"
+                  detail="It comes once, about 32 MB. Your audio stays on this device."
+                  progress={share}
                 />
-              </section>
-            ) : null}
+              ) : null
+            }
+          >
+            <AudioPlayer
+              src={after ? after.url : item.url}
+              duration={after ? after.duration : item.duration}
+              peaks={item.peaks}
+              view={after?.view}
+              fileName={after ? "Trimmed audio" : item.name}
+              selection={after ? undefined : (selection ?? undefined)}
+              onSelectionChange={after ? undefined : updateSelection}
+              loopSelection={!after}
+              fades={after ? undefined : { in: settings.fadeIn, out: settings.fadeOut }}
+              job={showJob ? { value: share, label: busy ? stageLabel(progress.label) : "Reading audio" } : null}
+              cheer={result?.url}
+            />
           </SoundStage>
         )}
 
@@ -366,8 +388,21 @@ export function AudioTrimmerStudio() {
                 href={result.url}
                 filename={downloadName}
                 label={`Download ${result.format.toUpperCase()}`}
-                hint={`${formatTime(result.duration, true)} · ${formatBytes(result.size)}${resultDelta === "—" ? "" : ` · ${resultDelta}`}`}
+                hint={
+                  <Outcome
+                    value={result.duration}
+                    figure={formatTime(result.duration, true)}
+                    word="kept"
+                    line={`${formatBytes(result.size)} · ${formatTime(Math.max(0, item!.duration - result.duration), true)} cut away`}
+                    share={result.view[1] - result.view[0]}
+                  />
+                }
               />
+              <ActionRow className="max-lg:hidden">
+                <SecondaryAction onClick={discardResult} icon={<Scissors size={14} aria-hidden />}>
+                  Change the cut
+                </SecondaryAction>
+              </ActionRow>
             </>
           ) : (
             <>
@@ -389,7 +424,7 @@ export function AudioTrimmerStudio() {
                     : decodeFailed
                       ? "This file can't be read. Try another one."
                       : stale && result
-                        ? "Selection or settings changed. Trim again to update."
+                        ? "Changed. Trim again to update the file."
                         : (estimateLine ?? "Reading audio…")
                 }
               />
@@ -404,13 +439,13 @@ export function AudioTrimmerStudio() {
           )
         }
       >
-        <div className="space-y-6">
-          {item ? (
+        <div className="space-y-7">
+          {item && !decodeFailed ? (
             <div>
-              <RailLabel value={item.duration ? `of ${formatTime(item.duration, true)}` : undefined}>
-                Keep <span className="fb-num">{selection ? formatTime(trimDuration, true) : ""}</span>
+              <RailLabel value={`${selection ? formatTime(trimDuration, true) : "0:00.0"} of ${formatTime(item.duration, true)}`}>
+                Keep
               </RailLabel>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-2 gap-2">
                 <TimeField
                   label="Start"
                   value={selection?.start ?? 0}
@@ -433,7 +468,7 @@ export function AudioTrimmerStudio() {
                 />
               </div>
               {item.duration ? (
-                <div className="-mb-2 mt-1">
+                <div className="-mb-3 mt-1.5">
                   <RailReset label="Reset the handles" onClick={resetSelection} />
                 </div>
               ) : null}
@@ -451,7 +486,7 @@ export function AudioTrimmerStudio() {
           </Field>
 
           {!lossless ? (
-            <Field label="Bitrate" hint={`${settings.bitrate} kbps`}>
+            <Field label="Bitrate" hint="kbps">
               <RailPick
                 label="Bitrate"
                 columns={3}
@@ -459,33 +494,30 @@ export function AudioTrimmerStudio() {
                 options={TRIM_BITRATES.map((bitrate) => ({
                   value: bitrate,
                   label: bitrate,
-                  ariaLabel: `${bitrate} kbps`,
+                  note: BITRATE_NOTES[bitrate],
+                  ariaLabel: `${bitrate} kbps, ${BITRATE_NOTES[bitrate]}`,
                 }))}
                 onChange={(bitrate) => patch({ bitrate })}
               />
-              <RailHint>128 is fine for speech, 192 for music, 320 keeps the most detail.</RailHint>
             </Field>
           ) : null}
 
-          <div className="space-y-2">
+          <div className="space-y-3">
             <FadeSlider label="Fade in" value={settings.fadeIn} onChange={(fadeIn) => patch({ fadeIn })} />
-            <FadeSlider
-              label="Fade out"
-              value={settings.fadeOut}
-              onChange={(fadeOut) => patch({ fadeOut })}
-            />
+            <FadeSlider label="Fade out" value={settings.fadeOut} onChange={(fadeOut) => patch({ fadeOut })} />
           </div>
 
-          <RailSwitch
-            label="Keep metadata"
-            description="Save the file name as the track title."
-            checked={settings.metadata}
-            onChange={(metadata) => patch({ metadata })}
-          />
-
-          <p className="text-[13px] leading-[1.5] text-faint">
-            The audio engine downloads once, about 32 MB.
-          </p>
+          <div>
+            <RailSection title="More options" defaultOpen={false}>
+              <RailSwitch
+                label="Name the track"
+                description="Saves the file name as its title."
+                checked={settings.metadata}
+                onChange={(metadata) => patch({ metadata })}
+              />
+            </RailSection>
+            <p className="mt-3 text-[13.5px] leading-[1.5] text-faint">The audio engine comes once, about 32 MB.</p>
+          </div>
         </div>
       </StudioRail>
     </StudioFrame>
@@ -494,7 +526,7 @@ export function AudioTrimmerStudio() {
 
 /** "Trimming to MP3 · 40%" → "Trimming to MP3": the button shows the percentage itself. */
 function stageLabel(label: string): string {
-  if (label.startsWith("Downloading")) return "Getting audio engine";
+  if (/engine/i.test(label)) return "Getting ready";
   return label.replace(/\s*·\s*\d+%$/, "").replace(/…$/, "") || "Working";
 }
 
@@ -504,19 +536,6 @@ function parseClock(text: string): number | null {
   if (!match) return parseTimeInput(text);
   const [, hours, minutes, secs, fraction] = match;
   return Number(hours) * 3600 + Number(minutes) * 60 + Number(secs) + (fraction ? Number(`0.${fraction}`) : 0);
-}
-
-function trimSummary(outcome: TrimOutcome): string {
-  return `${trimFormatName(outcome.format)} · ${
-    outcome.format === "wav" ? "lossless" : `${outcome.bitrate} kbps`
-  }`;
-}
-
-function sizeDeltaLabel(sourceBytes: number, targetBytes: number): string {
-  if (sourceBytes <= 0 || targetBytes <= 0) return "—";
-  const delta = Math.round(((targetBytes - sourceBytes) / sourceBytes) * 100);
-  if (delta <= 0) return `${Math.abs(delta)}% smaller`;
-  return `${delta}% larger`;
 }
 
 /** One editable edge of the part to keep. */
@@ -552,9 +571,14 @@ function TimeField({
     onCommit(next);
   }
 
+  /** The up and down keys move it like the handle: 0.1 s, or 1 s with Shift. */
+  function nudge(by: number) {
+    onCommit(Math.min(Math.max(min, value + by), max));
+  }
+
   return (
-    <label className="block min-w-0">
-      <span className="block text-[13px] text-muted">{label}</span>
+    <label className="block min-w-0 cursor-text rounded-[18px] bg-hover px-4 pb-2 pt-3 transition-shadow focus-within:shadow-[inset_0_0_0_1.5px_rgb(var(--c-ink))]">
+      <span className="block text-[13.5px] text-muted">{label}</span>
       <input
         type="text"
         inputMode="decimal"
@@ -563,12 +587,13 @@ function TimeField({
         onChange={(event) => setText(event.target.value)}
         onBlur={commit}
         onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.currentTarget.blur();
-          }
+          if (event.key === "Enter") event.currentTarget.blur();
+          if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+          event.preventDefault();
+          nudge((event.shiftKey ? 1 : 0.1) * (event.key === "ArrowUp" ? 1 : -1));
         }}
         aria-label={`${label} time`}
-        className="fb-num mt-1.5 h-10 w-full min-w-0 px-3 text-[15px] font-medium disabled:opacity-50"
+        className="fb-bare app-count fb-num h-11 w-full min-w-0 !bg-transparent !text-[28px] outline-none disabled:opacity-50"
       />
     </label>
   );

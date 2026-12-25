@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from "react";
+import { useKeyTurn } from "./AuthShell";
 import { AuthSubmit } from "./AuthSubmit";
 
 const OTP_LENGTH = 6;
@@ -50,6 +51,9 @@ export function AuthCodeVerification({
     }, 1000);
     return () => window.clearInterval(timer);
   }, [cooldown]);
+
+  // Each digit turns the key in the room a little further. The lock itself only opens once they are signed in.
+  useKeyTurn((code.length / OTP_LENGTH) * 0.66);
 
   const digits = Array.from({ length: OTP_LENGTH }, (_, idx) => code[idx] ?? "");
 
@@ -125,15 +129,15 @@ export function AuthCodeVerification({
 
   return (
     <form ref={formRef} onSubmit={onSubmit} className="space-y-5">
-      <div className="flex items-center gap-2 rounded-lg bg-hover py-2 pl-3.5 pr-2">
+      <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
-          <p className="text-[13px] text-muted">{title}</p>
-          <p className="truncate text-[14.5px] font-medium">{email}</p>
+          <p className="text-[14.5px] text-muted">{title}</p>
+          <p className="truncate text-[16px] font-medium">{email}</p>
         </div>
         <button
           type="button"
           onClick={onChangeEmail}
-          className="h-10 shrink-0 rounded-md px-3 text-[14px] font-medium text-muted transition-colors hover:bg-active hover:text-ink"
+          className="h-10 shrink-0 rounded-full bg-hover px-4 text-[14.5px] font-medium transition-colors hover:bg-active"
         >
           Change
         </button>
@@ -155,7 +159,7 @@ export function AuthCodeVerification({
             onChange={(e) => setDigit(index, e.target.value)}
             onKeyDown={(e) => handleKeyDown(index, e)}
             onPaste={handlePaste}
-            className={`fb-input fb-num !h-[52px] w-full !px-0 text-center !text-[21px] font-semibold ${index === OTP_LENGTH / 2 ? "col-start-5" : ""}`}
+            className={`au-field au-digit ${index === OTP_LENGTH / 2 ? "col-start-5" : ""}`}
           />
         ))}
       </div>
@@ -167,13 +171,13 @@ export function AuthCodeVerification({
         disabled={code.length < OTP_LENGTH}
       />
 
-      <div className="flex items-center justify-center gap-1 text-[14px]">
+      <div className="flex items-center justify-center gap-1 text-[15px]">
         <span className="text-muted">No email yet?</span>
         <button
           type="button"
           onClick={handleResend}
           disabled={cooldown > 0 || resending || busy}
-          className="fb-num h-10 rounded-md px-2 font-medium transition-colors hover:bg-hover disabled:pointer-events-none disabled:text-faint"
+          className="fb-num h-11 rounded-full px-3 font-medium transition-colors hover:bg-hover disabled:pointer-events-none disabled:text-faint"
         >
           {resending ? "Sending…" : cooldown > 0 ? `Resend in ${cooldown}s` : "Resend code"}
         </button>

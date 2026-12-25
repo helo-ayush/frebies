@@ -26,8 +26,10 @@ const LINE: Record<string, string> = {
   "/video/dubbing": "Your video in a new language",
 };
 
+export const lineOf = (tool: Tool) => LINE[tool.path] || tool.tagline;
+
 /** One line more for the big card of a shelf. */
-const LEAD_LINE: Record<string, string> = {
+export const LEAD_LINE: Record<string, string> = {
   "/image/compress": "Name a size, like 100 KB, and it gets there. The picture stays sharp.",
   "/document/edit-pdf": "Click any text and type. Sign, draw, fill in forms and move pages.",
   "/video/dubbing": "Hear a video in another language, in the speaker's own voice.",
@@ -48,7 +50,7 @@ export function ToolCard({ tool, lead = false, className = "" }: { tool: Tool; l
       <span className="tool-words">
         <span className="tool-name">{tool.name}</span>
         <span className="tool-price">{price}</span>
-        <span className="tool-line">{(lead && LEAD_LINE[tool.path]) || LINE[tool.path] || tool.tagline}</span>
+        <span className="tool-line">{(lead && LEAD_LINE[tool.path]) || lineOf(tool)}</span>
       </span>
     </Link>
   );

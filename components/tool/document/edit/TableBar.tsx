@@ -58,7 +58,7 @@ function LookArt({ id }: { id: string }) {
   const table = { ...newTable(3, 3, 54, { ...DEFAULT_STYLE, size: 6 }), id: "look", x: 0, y: 0 } as TableObject;
   const look = applyLook(table, id);
   return (
-    <svg width="54" height="36" viewBox="0 0 54 36" aria-hidden className="rounded-[4px] bg-white">
+    <svg width="54" height="36" viewBox="0 0 54 36" aria-hidden className="ped-lookart rounded-[3px] bg-white">
       {look.cells.map((row, r) =>
         row.map((cell, c) =>
           cell.fill ? <rect key={`${r}${c}`} x={c * 18} y={r * 12} width="18" height="12" fill={cell.fill} /> : null,
@@ -193,7 +193,7 @@ function TableControls({ store, table }: { store: EditorStore; table: TableObjec
                 </BarButton>
               ))}
             </div>
-            <div className="-mx-2 mt-2 flex items-center gap-1.5 border-t border-line px-2.5 pt-2.5">
+            <div className="mt-3 flex items-center gap-1.5 px-1">
               <ColorPick label="Line colour" value={edge.color} onChange={(color) => setEdge({ ...edge, color })} />
               <NumberBox
                 label="Line thickness"
@@ -214,7 +214,7 @@ function TableControls({ store, table }: { store: EditorStore; table: TableObjec
                 <span className="block w-4 border-t-2 border-dashed border-current" />
               </BarButton>
             </div>
-            <p className="px-2 pt-2.5 text-[12.5px] leading-snug text-faint">Set the line, then where it goes.</p>
+            <p className="px-2 pt-2.5 text-[13px] leading-snug text-faint">Set the line, then where it goes.</p>
           </div>
         )}
       </Drop>
@@ -230,15 +230,15 @@ function TableControls({ store, table }: { store: EditorStore; table: TableObjec
           label={label}
           active={(first.valign ?? "top") === valign}
           onClick={() => cellValign(store, valign)}
-          className="!px-1 [@media(pointer:fine)]:!min-w-8"
+          className="!px-0"
         >
           <Icon {...ICON} />
         </BarButton>
       ))}
       <Rule />
-      <Drop label="Table looks" head="Looks" text="Looks" width={348}>
+      <Drop label="Table looks" head="Looks" text="Looks" width={392}>
         {(close) => (
-          <div className="grid grid-cols-4 gap-0.5 px-2 pb-2">
+          <div className="grid grid-cols-4 gap-0.5 px-3 pb-3">
             {LOOKS.map((look) => (
               <button
                 key={look.id}
@@ -247,10 +247,10 @@ function TableControls({ store, table }: { store: EditorStore; table: TableObjec
                 data-sound="select"
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => (tableLook(store, look.id), close())}
-                className="grid place-items-center gap-1.5 rounded-lg p-2 transition-colors hover:bg-hover"
+                className="ped-look"
               >
                 <LookArt id={look.id} />
-                <span className="max-w-full truncate text-[12px] leading-none">{look.label}</span>
+                <span className="max-w-full text-center text-[12.5px] leading-[1.2]">{look.label}</span>
               </button>
             ))}
           </div>
@@ -272,7 +272,7 @@ function TableControls({ store, table }: { store: EditorStore; table: TableObjec
       <BarButton label="Write the total of the numbers above" disabled={!view.cell} onClick={() => tableTotal(store)}>
         <Sigma {...ICON} />
       </BarButton>
-      <span className="flex shrink-0 items-center gap-1.5 pl-1 text-[13px] text-muted">
+      <span className="flex shrink-0 items-center gap-1.5 pl-1 text-[13.5px] text-muted">
         Padding
         <NumberBox
           label="Room around the words in a cell"

@@ -5,7 +5,7 @@ export type ButtonSize = "sm" | "md" | "lg" | "xl";
 
 const variants: Record<ButtonVariant, string> = {
   primary: "fb-btn",
-  secondary: "border border-line-strong bg-raised text-ink hover:bg-hover",
+  secondary: "bg-hover text-ink hover:bg-active active:scale-[0.97]",
   ghost: "text-muted hover:bg-hover hover:text-ink",
   /** Run something. */
   accent: "fb-btn",
@@ -20,14 +20,14 @@ const sizes: Record<ButtonSize, string> = {
   xl: "!h-12 !px-5 !text-[14.5px]",
 };
 
-/** Plain rounded buttons. The one main run / download button is `.fb-run` in the tool kit. */
+/** Soft round buttons. The one main run / download button is `.fb-run` in the tool kit. */
 export function buttonClasses(
   variant: ButtonVariant = "primary",
   size: ButtonSize = "md",
   extra = "",
 ): string {
   return [
-    "inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-md font-semibold leading-none transition-colors duration-150 disabled:pointer-events-none",
+    "inline-flex select-none items-center justify-center gap-2 whitespace-nowrap rounded-full font-medium leading-none transition-[background-color,color,transform] duration-150 disabled:pointer-events-none",
     variant === "accent" ? "" : "disabled:opacity-45",
     variants[variant],
     sizes[size],

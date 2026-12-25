@@ -4,8 +4,10 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type DragEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -14,6 +16,7 @@ import { Copy, Download, FilePlus2, GripVertical, Plus, RotateCw, Trash2, X } fr
 import { ObjectArt, placeCss } from "./Art";
 import { DecorLayer } from "./Backdrop";
 import { renderClear } from "./engine/render";
+import { pickUp, settle, type Hand } from "./hand";
 import { shownCss, track } from "./interact";
 import { mixes, pageBox, shownSize, type EditObject, type Page } from "./model";
 import { useEditor, type EditorStore } from "./store";
@@ -101,7 +104,8 @@ function ThumbArt({
   return (
     <span
       ref={holder}
-      className="fb-ed-paper relative block overflow-hidden rounded-[3px] shadow-[0_0_0_1px_rgb(0_0_0/0.07),0_1px_2px_rgb(0_0_0/0.08),0_6px_14px_-6px_rgb(0_0_0/0.2)]"
+      data-paper
+      className="ped-thumb fb-ed-paper overflow-hidden"
       style={{ width: size.w * scale, height: size.h * scale, background: paper ?? "#ffffff" }}
     >
       <span
@@ -170,7 +174,7 @@ const Tiny = ({
       onClick();
     }}
     onPointerDown={(event) => event.stopPropagation()}
-    className={`grid h-7 w-7 place-items-center rounded-sm text-ink transition-colors disabled:opacity-30 ${danger ? "hover:bg-danger-soft hover:text-danger" : "hover:bg-hover"}`}
+    className={`ped-round !h-[30px] !min-w-[30px] !px-0 [@media(pointer:coarse)]:!h-9 [@media(pointer:coarse)]:!min-w-9 ${danger ? "hover:!bg-danger-soft hover:!text-danger" : ""}`}
   >
     {children}
   </button>
@@ -191,11 +195,11 @@ function Between({
   className?: string;
 }) {
   const key =
-    "flex h-7 flex-1 items-center justify-center gap-1 rounded-sm border border-line-strong bg-raised text-[12px] font-medium leading-none transition-colors hover:bg-hover";
+    "flex h-7 flex-1 items-center justify-center gap-1 rounded-full text-[12.5px] font-medium leading-none text-ink transition-colors hover:bg-hover";
   return (
     <div data-between={at} className={`group/gap relative flex items-center ${className}`} style={{ width: WIDTH }}>
       {children}
-      <div className="absolute inset-x-0 top-1/2 z-[2] flex -translate-y-1/2 gap-1 bg-side opacity-0 transition-opacity focus-within:opacity-100 group-hover/gap:opacity-100">
+      <div className="ped-pill ped-between">
         <button
           type="button"
           data-sound="page"
@@ -228,9 +232,9 @@ function Between({
               aria-label="Add here"
               aria-expanded={open}
               onClick={toggle}
-              className="relative z-[3] grid h-8 w-8 place-items-center"
+              className="ped-bare relative z-[3] !px-0"
             >
-              <Plus size={15} aria-hidden />
+              <Plus size={16} aria-hidden />
             </button>
           )}
         >
@@ -261,8 +265,8 @@ const Thumb = memo(function Thumb({
   index: i,
   count,
   queue,
-  lit,
-  faded,
+  near,
+  held,
   onGrab,
   onPick,
   onAddFiles,
@@ -272,8 +276,9 @@ const Thumb = memo(function Thumb({
   index: number;
   count: number;
   queue: RenderQueue;
-  lit: boolean;
-  faded: boolean;
+  /** Pages are about to go in right above or right below this one, which moves out of the way. */
+  near: "above" | "below" | null;
+  held: boolean;
   onGrab: (event: ReactPointerEvent, id: string) => void;
   onPick: (id: string, event: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) => void;
   onAddFiles: (at: number) => void;
@@ -282,10 +287,17 @@ const Thumb = memo(function Thumb({
   const marked = useEditor(store, (s) => s.view.marked.includes(page.id));
   const many = useEditor(store, (s) => s.view.marked.length > 1);
   return (
-    <li data-thumb={page.id} className={`group relative ${faded ? "opacity-40" : ""}`}>
-      {lit ? (
-        <span aria-hidden className="pointer-events-none absolute inset-x-0 -top-[8px] z-[3] h-[3px] rounded-full bg-accent" />
-      ) : null}
+    <li
+      data-thumb={page.id}
+      data-here={active || undefined}
+      data-marked={(many && marked) || undefined}
+      data-held={held || undefined}
+      data-near={near ?? undefined}
+      className="ped-cell group"
+      style={{ "--ped-lean": `${i % 2 ? 1.1 : -1.3}deg` } as CSSProperties}
+    >
+      {near === "below" ? <span aria-hidden className="ped-slot inset-x-1 -top-[17px] h-1" /> : null}
+      {near === "above" && i === count - 1 ? <span aria-hidden className="ped-slot inset-x-1 bottom-[9px] h-1" /> : null}
       <div className="relative" style={{ width: WIDTH }}>
         <button
           type="button"
@@ -312,27 +324,22 @@ const Thumb = memo(function Thumb({
               onPick(page.id, event);
             }
           }}
-          className={`relative block cursor-grab rounded-[3px] outline-offset-4 transition-shadow duration-150 ${
-            active || (many && marked)
-              ? "ring-2 ring-ink ring-offset-[3px] ring-offset-side"
-              : "hover:ring-2 hover:ring-line-strong hover:ring-offset-[3px] hover:ring-offset-side"
-          }`}
+          className="relative block cursor-grab rounded-[4px] outline-offset-[9px] active:cursor-grabbing"
         >
           <ThumbArt store={store} page={page} index={i} count={count} queue={queue} />
-          {many && marked ? <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[3px] bg-[rgb(23_23_23/0.14)]" /> : null}
         </button>
         <div
-          className={`absolute right-1 top-1 flex flex-col rounded-md bg-raised p-0.5 shadow-pop transition-opacity ${
+          className={`ped-pill ped-beside ${
             many
-              ? "hidden"
-              : `opacity-0 focus-within:opacity-100 group-hover:opacity-100 ${active ? "[@media(hover:none)]:opacity-100" : "[@media(hover:none)]:hidden"}`
+              ? "!hidden"
+              : `opacity-0 focus-within:opacity-100 group-hover:opacity-100 ${active ? "[@media(hover:none)]:opacity-100" : "[@media(hover:none)]:!hidden"}`
           }`}
         >
           <Tiny label={`Turn page ${i + 1}`} onClick={() => store.rotatePages([page.id], 90)}>
-            <RotateCw size={14} strokeWidth={1.9} aria-hidden />
+            <RotateCw size={15} strokeWidth={1.9} aria-hidden />
           </Tiny>
           <Tiny label={`Duplicate page ${i + 1}`} onClick={() => store.duplicatePages([page.id])}>
-            <Copy size={14} strokeWidth={1.9} aria-hidden />
+            <Copy size={15} strokeWidth={1.9} aria-hidden />
           </Tiny>
           <Tiny
             label={`Delete page ${i + 1}`}
@@ -341,24 +348,16 @@ const Thumb = memo(function Thumb({
             slot="page-remove"
             onClick={() => store.deletePages([page.id])}
           >
-            <Trash2 size={14} strokeWidth={1.9} aria-hidden />
+            <Trash2 size={15} strokeWidth={1.9} aria-hidden />
           </Tiny>
         </div>
       </div>
-      <Between store={store} at={i + 1} onAddFiles={onAddFiles} className="h-[42px]">
-        <span
-          className="flex w-full justify-center [@media(hover:none)]:w-auto"
-        >
-          <span
-            className={`fb-num min-w-[24px] rounded-full px-2 text-center text-[12px] leading-5 transition-colors ${active ? "bg-active font-semibold text-ink" : "text-muted"}`}
-          >
-            {i + 1}
-          </span>
-        </span>
+      <Between store={store} at={i + 1} onAddFiles={onAddFiles} className="h-[52px]">
+        <span className="ped-number flex w-full justify-center [@media(hover:none)]:w-auto">{i + 1}</span>
         <span
           aria-hidden
           onPointerDown={(event) => onGrab(event, page.id)}
-          className="relative z-[3] grid h-8 w-8 cursor-grab touch-none place-items-center text-muted [@media(hover:hover)]:hidden"
+          className="ped-bare relative z-[3] cursor-grab touch-none !px-0 [@media(hover:hover)]:!hidden"
         >
           <GripVertical size={15} />
         </span>
@@ -392,6 +391,15 @@ export function PageRail({
   const list = useRef<HTMLDivElement>(null);
   const [drop, setDrop] = useState<number | null>(null);
   const [dragged, setDragged] = useState<string[]>([]);
+
+  // Pages glide to a new place, and new ones are dealt onto the table.
+  const places = useRef(new Map<string, number>());
+  const hand = useRef<Hand | null>(null);
+  const inHand = useRef<string[]>([]);
+  useLayoutEffect(() => {
+    settle([...(list.current?.querySelectorAll<HTMLElement>("[data-thumb]") ?? [])], places.current, inHand.current);
+  }, [pages]);
+  useEffect(() => () => hand.current?.away(), []);
 
   // Follow the page being worked on.
   useEffect(() => {
@@ -464,7 +472,11 @@ export function PageRail({
               ? store.doc.pages.filter((page) => now.includes(page.id)).map((page) => page.id)
               : [id];
             setDragged(ids);
+            inHand.current = ids;
+            const paper = list.current?.querySelector<HTMLElement>(`[data-thumb="${id}"] [data-paper]`);
+            hand.current = paper ? pickUp(paper, ids.length, event.clientX, from) : null;
           }
+          hand.current?.to(next.clientX, next.clientY);
           const box = list.current?.getBoundingClientRect();
           if (box && list.current) {
             if (next.clientY < box.top + 46) list.current.scrollTop -= 14;
@@ -474,13 +486,22 @@ export function PageRail({
           setDrop(slot);
         },
         (_, cancelled) => {
-          setDragged([]);
           setDrop(null);
           if (!moving) {
             if (!cancelled) pick(id, keys);
             return;
           }
           if (slot !== null && !cancelled) store.movePages(ids, slot);
+          const held = hand.current;
+          hand.current = null;
+          // The paper is laid down on its new place first, then the place shows it.
+          requestAnimationFrame(() => {
+            const paper = list.current?.querySelector<HTMLElement>(`[data-thumb="${id}"] [data-paper]`);
+            void Promise.resolve(held?.drop(paper?.getBoundingClientRect() ?? null)).then(() => {
+              inHand.current = [];
+              setDragged([]);
+            });
+          });
         },
       );
     },
@@ -494,7 +515,7 @@ export function PageRail({
   return (
     <aside
       aria-label="Pages"
-      className={`flex min-h-0 w-[176px] shrink-0 flex-col border-r border-line bg-side ${className}`}
+      className={`ped-rail ped-fade ${className}`}
       onDragOver={(event) => {
         if (!carries(event)) return;
         event.preventDefault();
@@ -512,20 +533,20 @@ export function PageRail({
         onDropFiles(files, at);
       }}
     >
-      <div className="flex h-12 shrink-0 items-center justify-between border-b border-line pl-4 pr-1 lg:hidden">
-        <span className="text-[14px] font-semibold">Pages</span>
+      <div className="flex h-14 shrink-0 items-center justify-between pl-5 pr-2 lg:hidden">
+        <span className="app-h2 !text-[23px]">Pages</span>
         <button
           type="button"
           aria-label="Close pages"
           data-slot="viewer-close"
           onClick={onClose}
-          className="grid h-10 w-10 place-items-center rounded-md text-muted hover:bg-hover hover:text-ink"
+          className="ped-bare"
         >
-          <X size={17} aria-hidden />
+          <X size={18} strokeWidth={1.9} aria-hidden />
         </button>
       </div>
-      <div ref={list} className="studio-main relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-8 pb-3">
-        <Between store={store} at={0} onAddFiles={onAddFiles} className="h-[30px]" />
+      <div ref={list} className="ped-pages">
+        <Between store={store} at={0} onAddFiles={onAddFiles} className="h-[34px]" />
         <ol className="flex flex-col">
           {pages.map((page, i) => (
             <Thumb
@@ -535,26 +556,23 @@ export function PageRail({
               index={i}
               count={pages.length}
               queue={queue}
-              lit={drop === i}
-              faded={dragged.includes(page.id)}
+              near={drop === i ? "below" : drop === i + 1 ? "above" : null}
+              held={dragged.includes(page.id)}
               onGrab={startDrag}
               onPick={pick}
               onAddFiles={onAddFiles}
             />
           ))}
         </ol>
-        <div className="relative h-1">
-          {drop === pages.length ? <span aria-hidden className="absolute inset-x-0 -top-1 h-[3px] rounded-full bg-accent" /> : null}
-        </div>
       </div>
       {many ? (
-        <div className="shrink-0 border-t border-line p-2">
-          <p className="flex items-center justify-between pl-2 text-[13px]">
+        <div className="ped-pill ped-in mx-2 mt-1 shrink-0 !block !rounded-[24px] p-1.5">
+          <p className="flex items-center justify-between pl-3 text-[14px]">
             <span className="fb-num font-medium">{marked.length} pages</span>
             <button
               type="button"
               onClick={() => store.setView({ marked: [] })}
-              className="h-8 rounded-md px-2 text-muted hover:bg-hover hover:text-ink"
+              className="ped-text !h-8 text-muted hover:text-ink"
             >
               Clear
             </button>
@@ -580,7 +598,7 @@ export function PageRail({
           </div>
         </div>
       ) : null}
-      <div className="shrink-0 border-t border-line p-2">
+      <div className="flex shrink-0 justify-center px-2 pb-3.5 pt-1">
         <Pop
           label="Add pages"
           width={220}
@@ -590,7 +608,7 @@ export function PageRail({
               type="button"
               aria-expanded={open}
               onClick={toggle}
-              className="flex h-9 w-full items-center justify-center gap-2 rounded-md text-[13px] font-medium transition-colors hover:bg-active [@media(pointer:coarse)]:h-10"
+              className="ped-bare !h-[38px] !px-4 !text-[14px] !text-[var(--ped-on)]"
             >
               <Plus size={16} aria-hidden />
               Add pages

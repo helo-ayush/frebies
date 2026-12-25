@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { X } from "lucide-react";
-import { BarButton, TRACK, segment } from "../ui";
+import { TRACK, segment } from "../ui";
 
 /** The frame of every panel of the editor. */
 export function Sheet({
@@ -22,9 +22,12 @@ export function Sheet({
   foot?: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  /** False once it was closed from outside: the browser reports that late, maybe when it is open again. */
+  const wanted = useRef(false);
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
+    wanted.current = open;
     if (open && !dialog.open) {
       dialog.showModal();
       // The first thing in it is the close key: no ring around that before a key was pressed.
@@ -37,33 +40,42 @@ export function Sheet({
       ref={ref}
       tabIndex={-1}
       aria-label={title}
-      onClose={onClose}
+      onClose={(event) => {
+        if (wanted.current && !event.currentTarget.open) onClose();
+      }}
       onPointerDown={(event) => {
         if (event.target === event.currentTarget) event.currentTarget.close();
       }}
-      className="m-auto max-h-[calc(100dvh-24px)] max-w-none overflow-hidden rounded-2xl bg-panel p-0 text-ink shadow-pop outline-none focus-visible:outline-none"
-      style={{ width: `min(${width}px, calc(100vw - 24px))` }}
+      className="ped-dialog"
+      style={{ "--ped-wide": `${width}px` } as CSSProperties}
     >
       {open ? (
-        <div className="flex max-h-[calc(100dvh-26px)] flex-col">
-          <div className="flex h-14 shrink-0 items-center justify-between pl-6 pr-3">
-            <p className="text-[16px] font-semibold tracking-[-0.015em]">{title}</p>
-            <BarButton label="Close" slot="viewer-close" onClick={() => ref.current?.close()} >
-              <X size={17} aria-hidden />
-            </BarButton>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
-          {foot ? <div className="shrink-0 border-t border-line px-6 py-3.5">{foot}</div> : null}
-        </div>
+        <>
+          <SheetHead title={title} onClose={() => ref.current?.close()} />
+          <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain pt-1 ${foot ? "" : "ped-long"}`}>{children}</div>
+          {foot ? <div className="ped-foot">{foot}</div> : null}
+        </>
       ) : null}
     </dialog>
   );
 }
 
+/** The name of a dialog, big and thin, and the key that closes it. */
+export function SheetHead({ title, onClose }: { title: string; onClose: () => void }) {
+  return (
+    <div className="flex shrink-0 items-center justify-between gap-4 pb-4 pl-8 pr-5 pt-6 max-sm:pb-4 max-sm:pl-5 max-sm:pr-3 max-sm:pt-4">
+      <p className="app-h2 !text-[clamp(24px,2.4vw,31px)]">{title}</p>
+      <button type="button" aria-label="Close" title="Close" data-slot="viewer-close" onClick={onClose} className="ped-round !h-10 !min-w-10 !px-0">
+        <X size={20} strokeWidth={1.6} aria-hidden />
+      </button>
+    </div>
+  );
+}
+
 export function Part({ title, children, className = "" }: { title?: string; children: ReactNode; className?: string }) {
   return (
-    <div className={`px-6 pb-6 first:pt-1 ${className}`}>
-      {title ? <p className="mb-2.5 text-[13.5px] font-semibold">{title}</p> : null}
+    <div className={`px-8 pb-6 max-sm:px-5 ${className}`}>
+      {title ? <p className="mb-3 text-[14px] font-medium text-muted">{title}</p> : null}
       {children}
     </div>
   );
@@ -101,9 +113,7 @@ export function Choice<T extends string>({
           onClick={() => onChange(option.value)}
           className={
             many
-              ? `min-h-9 rounded-md border px-3 text-[13.5px] transition-colors ${
-                  value === option.value ? "fb-ed-tile-on font-medium" : "border-line-strong bg-raised hover:bg-hover"
-                }`
+              ? "ped-tile min-h-10 !rounded-full px-4 text-[14px] font-medium"
               : segment(value === option.value)
           }
         >
@@ -124,12 +134,12 @@ export function Tick({
   children: ReactNode;
 }) {
   return (
-    <label className="flex items-start gap-2.5 py-1 text-[13.5px] leading-snug">
+    <label className="flex cursor-pointer items-start gap-3 py-1.5 text-[14px] leading-snug">
       <input
         type="checkbox"
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
-        className="mt-[2px] h-4 w-4 shrink-0 accent-ink"
+        className="ped-check"
       />
       <span>{children}</span>
     </label>

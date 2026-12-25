@@ -1,161 +1,39 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Plus, Search, Trash2, X } from "lucide-react";
-import { Field, Note, Segmented, ToolIcon } from "@/components/tool/kit";
-import { PaidSlider, PaidToggle } from "@/components/tool/paid/PaidControls";
-import { RailCards, RailReset } from "@/components/tool/studio/RailControls";
-import { buttonClasses } from "@/components/ui/Button";
+import { Segmented, ToolIcon } from "@/components/tool/kit";
+import { RailPick, RailReset } from "@/components/tool/studio/RailControls";
+import { RailSection } from "@/components/tool/studio/RailSection";
+import { RailSlider } from "@/components/tool/studio/RailSlider";
+import { RailSwitch } from "@/components/tool/studio/RailSwitch";
 import { VoiceFace } from "@/components/tool/audio/SoundStage";
 import { SampleKey, VoiceRow } from "./VoiceRow";
 import { savedVoiceSampleUrl } from "./voice-clone-utils";
 import {
   DEFAULT_TTS_SETTINGS,
-  DRAMA_EXPRESSION_TAGS,
   TTS_BITRATES,
   TTS_LANGUAGES,
   TTS_STYLES,
   VOICES,
   type SavedCustomVoice,
   type TtsFormat,
-  type TtsLanguage,
   type TtsSettings,
   type TtsStyle,
   type VoiceCategory,
   type VoiceId,
 } from "./model";
 import { voiceSampleUrl } from "@/lib/worker/client";
-
-/* ------------------------------------------------------------------ */
-/* Shared bits                                                         */
-/* ------------------------------------------------------------------ */
-
-export type SettingsTab = "voice" | "mood" | "output";
+import "./say.css";
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
-/* ------------------------------------------------------------------ */
-/* Tab bar                                                             */
-/* ------------------------------------------------------------------ */
-
-const TAB_META: { id: SettingsTab; label: string }[] = [
-  { id: "voice", label: "Voice" },
-  { id: "mood", label: "Delivery" },
-  { id: "output", label: "Output" },
-];
-
-/** The kit's Segmented look, with tab roles: each key opens a panel. */
-export function SettingsTabs({
-  value,
-  onChange,
-}: {
-  value: SettingsTab;
-  onChange: (tab: SettingsTab) => void;
-}) {
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
-    event.preventDefault();
-    const index = TAB_META.findIndex((tab) => tab.id === value);
-    const step = event.key === "ArrowRight" ? 1 : -1;
-    const next = TAB_META[(index + step + TAB_META.length) % TAB_META.length];
-    onChange(next.id);
-    document.getElementById(`tts-tab-${next.id}`)?.focus();
-  }
-
-  return (
-    <div
-      role="tablist"
-      aria-label="Voice settings"
-      onKeyDown={onKeyDown}
-      className="relative isolate grid auto-cols-fr grid-flow-col rounded-lg bg-active p-[3px]"
-    >
-      <span
-        aria-hidden
-        className="absolute inset-y-[3px] left-[3px] -z-[1] rounded-md bg-key transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
-        style={{
-          width: `calc((100% - 6px) / ${TAB_META.length})`,
-          transform: `translateX(${TAB_META.findIndex((tab) => tab.id === value) * 100}%)`,
-        }}
-      />
-      {TAB_META.map((tab) => {
-        const selected = value === tab.id;
-        return (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            id={`tts-tab-${tab.id}`}
-            aria-selected={selected}
-            aria-controls={`tts-panel-${tab.id}`}
-            tabIndex={selected ? 0 : -1}
-            onClick={() => onChange(tab.id)}
-            className={`h-8 min-w-0 truncate rounded-md px-1.5 text-[13.5px] font-medium transition-colors max-lg:h-10 ${
-              selected ? "text-ink" : "text-muted hover:text-ink"
-            }`}
-          >
-            {tab.label}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-export function TabPanel({
-  tab,
-  active,
-  children,
-}: {
-  tab: SettingsTab;
-  active: SettingsTab;
-  children: ReactNode;
-}) {
-  if (tab !== active) return null;
-  return (
-    <div
-      role="tabpanel"
-      id={`tts-panel-${tab}`}
-      aria-labelledby={`tts-tab-${tab}`}
-      className="space-y-6"
-    >
-      {children}
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Emotion cue bar (sits directly under the script)                     */
-/* ------------------------------------------------------------------ */
-
-/** Small pill that drops a delivery cue into the text. */
+/** Small pill that drops a delivery cue into the text (the dubbing script uses it too). */
 export const CUE_PILL =
-  "inline-flex h-8 shrink-0 items-center rounded-full bg-hover px-3 text-[13px] text-muted transition-colors hover:bg-active hover:text-ink active:bg-line-strong max-lg:h-10 max-lg:px-3.5";
-
-export function CueBar({ onInsertTag }: { onInsertTag: (tag: string) => void }) {
-  return (
-    <div
-      role="group"
-      aria-label="Insert an emotion cue"
-      className="flex items-center gap-1.5 max-lg:-mx-4 max-lg:overflow-x-auto max-lg:px-4 max-lg:[scrollbar-width:none] lg:flex-wrap"
-    >
-      <span className="mr-1.5 shrink-0 text-[13px] text-muted">Add a cue</span>
-      {DRAMA_EXPRESSION_TAGS.map((item) => (
-        <button
-          key={item.tag}
-          type="button"
-          title={`Insert ${item.tag} at the cursor`}
-          onClick={() => onInsertTag(item.tag)}
-          className={CUE_PILL}
-        >
-          {item.label}
-        </button>
-      ))}
-    </div>
-  );
-}
+  "inline-flex h-9 shrink-0 items-center rounded-full bg-hover px-3.5 text-[14px] text-muted transition-[background-color,color,transform] duration-200 hover:bg-active hover:text-ink active:scale-90 max-lg:h-10";
 
 /* ------------------------------------------------------------------ */
-/* Voice tab                                                           */
+/* Voices                                                              */
 /* ------------------------------------------------------------------ */
 
 const VOICE_CATEGORY_TABS: { id: VoiceCategory; label: string }[] = [
@@ -176,7 +54,6 @@ export function VoicePanel({
   onPickClone,
   onDeleteClone,
   onToggleCloner,
-  onPatch,
 }: {
   settings: TtsSettings;
   activeCloneId: string | null;
@@ -187,9 +64,10 @@ export function VoicePanel({
   onPickClone: (id: string) => void;
   onDeleteClone: (id: string) => void;
   onToggleCloner: () => void;
-  onPatch: (patch: Partial<TtsSettings>) => void;
 }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  /** The sample asked for last: a slower one that gives up later must not stop it. */
+  const wanted = useRef<string | null>(null);
   const [category, setCategory] = useState<VoiceCategory>("all");
   const [query, setQuery] = useState("");
   const [playingKey, setPlayingKey] = useState<string | null>(null);
@@ -198,6 +76,7 @@ export function VoicePanel({
   const [sampleError, setSampleError] = useState<string | null>(null);
 
   const stopPreview = () => {
+    wanted.current = null;
     const audio = audioRef.current;
     if (audio) {
       audio.pause();
@@ -225,6 +104,7 @@ export function VoicePanel({
     }
 
     stopPreview();
+    wanted.current = key;
     setLoadingKey(key);
 
     const audio = audioRef.current ?? new Audio();
@@ -244,29 +124,22 @@ export function VoicePanel({
       setLoadingKey(null);
       setSampleProgress(0);
     };
-    audio.onerror = () => {
-      setPlayingKey(null);
-      setLoadingKey(null);
-      setSampleProgress(0);
-      setSampleError("Could not play voice sample.");
+    const giveUp = () => {
+      if (wanted.current !== key) return;
+      stopPreview();
+      setSampleError("This sample would not play. Try again in a moment.");
     };
+    audio.onerror = giveUp;
 
     audio.src = src;
     audio.load();
-    void audio.play().catch(() => {
-      setPlayingKey(null);
-      setLoadingKey(null);
-      setSampleProgress(0);
-      setSampleError("Could not play voice sample.");
-    });
+    void audio.play().catch(giveUp);
   };
 
   const visibleVoices = useMemo(() => {
     const q = query.trim().toLowerCase();
     return VOICES.filter((entry) => {
-      if (VOICES.length > 6 && category !== "all" && entry.category !== category) {
-        return false;
-      }
+      if (category !== "all" && entry.category !== category) return false;
       if (!q) return true;
       return (
         entry.name.toLowerCase().includes(q) ||
@@ -276,260 +149,152 @@ export function VoicePanel({
     });
   }, [category, query]);
 
-  return (
-    <>
-      <div>
-        {VOICES.length > 6 && (
-          <div className="mb-3 space-y-2.5">
-            <div className="relative">
-              <Search
-                size={16}
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-faint"
-                aria-hidden
-              />
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={`Search ${VOICES.length} voices`}
-                aria-label="Search voices"
-                className="fb-input !pl-9 !pr-10"
-              />
-              {query && (
-                <button
-                  type="button"
-                  aria-label="Clear voice search"
-                  onClick={() => setQuery("")}
-                  className="absolute right-0.5 top-0.5 grid h-9 w-9 place-items-center rounded-md text-muted transition-colors hover:text-ink"
-                >
-                  <X size={16} aria-hidden />
-                </button>
-              )}
-            </div>
+  // The soft seat under the picked voice slides to the next one.
+  const seat = activeCloneId ? -1 : visibleVoices.findIndex((entry) => entry.id === settings.voice);
+  const lastSeat = useRef(0);
+  if (seat >= 0) lastSeat.current = seat;
 
-            <div
-              className="-mx-1 flex gap-0.5 overflow-x-auto px-1 [scrollbar-width:none]"
-              role="group"
-              aria-label="Filter voices by type"
-            >
-              {VOICE_CATEGORY_TABS.map((tab) => {
-                const selected = category === tab.id;
+  return (
+    <div>
+      <div className="app-search say-find">
+        <Search size={17} className="shrink-0 text-faint" aria-hidden />
+        <input
+          type="text"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={`Search ${VOICES.length} voices`}
+          aria-label="Search voices"
+          className="fb-bare"
+        />
+        {query ? (
+          <button type="button" aria-label="Clear voice search" onClick={() => setQuery("")}>
+            <X size={17} aria-hidden />
+          </button>
+        ) : null}
+      </div>
+
+      <div className="say-kinds mt-2" role="group" aria-label="Filter voices by type">
+        {VOICE_CATEGORY_TABS.map((tab) => (
+          <button key={tab.id} type="button" aria-pressed={category === tab.id} onClick={() => setCategory(tab.id)}>
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="say-people mt-1.5">
+        <div className="say-list" role="group" aria-label="Built-in voices">
+          {visibleVoices.length === 0 ? (
+            <p className="px-3 py-8 text-center text-[15px] text-muted">
+              No voice called &ldquo;{query.trim()}&rdquo;.{" "}
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery("");
+                  setCategory("all");
+                }}
+                className="font-medium text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink"
+              >
+                Show all
+              </button>
+            </p>
+          ) : (
+            <div className="relative isolate">
+              <span aria-hidden className="say-seat" style={{ transform: `translateY(${lastSeat.current * 64}px)`, opacity: seat >= 0 ? 1 : 0 }} />
+              {visibleVoices.map((entry) => {
+                const sampleKey = `preset:${entry.id}`;
+                const isPlaying = playingKey === sampleKey;
                 return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => setCategory(tab.id)}
-                    className={`h-8 shrink-0 rounded-full px-2.5 text-[13px] font-medium transition-colors max-lg:h-10 max-lg:px-3.5 ${
-                      selected ? "bg-active text-ink" : "text-muted hover:bg-hover hover:text-ink"
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
+                  <VoiceRow
+                    key={entry.id}
+                    name={entry.name}
+                    detail={entry.descriptor}
+                    title={entry.hint}
+                    selected={!activeCloneId && settings.voice === entry.id}
+                    onPick={() => onPickPreset(entry.id)}
+                    alone={false}
+                    sample={
+                      <SampleKey
+                        voice={entry.name}
+                        progress={isPlaying ? sampleProgress : null}
+                        label={isPlaying ? `Stop ${entry.name} sample` : `Play ${entry.name} sample`}
+                        title={isPlaying ? "Stop" : `Hear ${entry.name}`}
+                        playing={isPlaying}
+                        loading={loadingKey === sampleKey}
+                        onToggle={() => toggleSample(sampleKey, voiceSampleUrl(entry.id))}
+                      />
+                    }
+                  />
                 );
               })}
             </div>
-          </div>
-        )}
-
-        <div
-          // The last row fades, so the list reads as longer than its box.
-          className="studio-main -mx-2 max-h-[clamp(240px,40vh,420px)] space-y-0.5 overflow-y-auto pb-5 pt-1 [mask-image:linear-gradient(#000_calc(100%-36px),transparent)]"
-          role="group"
-          aria-label="Built-in voices"
-        >
-          {visibleVoices.length === 0 ? (
-            <p className="px-4 py-8 text-center text-[14px] text-muted">
-              No voices match &ldquo;{query.trim()}&rdquo;.
-            </p>
-          ) : (
-            visibleVoices.map((entry) => {
-              const sampleKey = `preset:${entry.id}`;
-              const isPlaying = playingKey === sampleKey;
-              return (
-                <VoiceRow
-                  key={entry.id}
-                  name={entry.name}
-                  detail={entry.descriptor}
-                  title={entry.hint}
-                  selected={!activeCloneId && settings.voice === entry.id}
-                  onPick={() => onPickPreset(entry.id)}
-                  sample={
-                    <SampleKey
-                      voice={entry.name}
-                      progress={isPlaying ? sampleProgress : null}
-                      label={isPlaying ? `Stop ${entry.name} sample` : `Play ${entry.name} sample`}
-                      title={isPlaying ? "Stop sample" : `Hear ${entry.name}`}
-                      playing={isPlaying}
-                      loading={loadingKey === sampleKey}
-                      onToggle={() => toggleSample(sampleKey, voiceSampleUrl(entry.id))}
-                    />
-                  }
-                />
-              );
-            })
           )}
         </div>
 
-        {sampleError && (
-          <Note tone="error" className="mt-2">
+        {sampleError ? (
+          <p role="alert" className="px-2 pb-2 text-[14px] leading-[1.45] text-danger">
             {sampleError}
-          </Note>
+          </p>
+        ) : null}
+
+        {savedClones.map((entry) => {
+          const cloneSampleKey = `clone:${entry.id}`;
+          const isClonePlaying = playingKey === cloneSampleKey;
+          return (
+            <VoiceRow
+              key={entry.id}
+              name={entry.name}
+              detail={`Cloned${entry.durationLabel ? ` from ${entry.durationLabel}` : ""}`}
+              selected={activeCloneId === entry.id}
+              onPick={() => onPickClone(entry.id)}
+              sample={
+                entry.audioBase64 ? (
+                  <SampleKey
+                    voice={entry.name}
+                    progress={isClonePlaying ? sampleProgress : null}
+                    label={isClonePlaying ? `Stop ${entry.name} sample` : `Play ${entry.name} sample`}
+                    title={isClonePlaying ? "Stop" : `Hear ${entry.name}`}
+                    playing={isClonePlaying}
+                    loading={loadingKey === cloneSampleKey}
+                    onToggle={() => toggleSample(cloneSampleKey, savedVoiceSampleUrl(entry))}
+                  />
+                ) : (
+                  <VoiceFace name={entry.name} className="h-12 w-12 text-[17px]">
+                    {entry.name.slice(0, 1).toUpperCase()}
+                  </VoiceFace>
+                )
+              }
+              end={
+                <ToolIcon label={`Delete cloned voice ${entry.name}`} slot="clone-remove" onClick={() => onDeleteClone(entry.id)} className="!h-10 !w-10">
+                  <Trash2 size={16} aria-hidden />
+                </ToolIcon>
+              }
+            />
+          );
+        })}
+
+        {/* The next person in the list is yours to add. Open, the cloner has its own close key. */}
+        {clonerOpen ? null : (
+          <button type="button" aria-expanded={false} aria-label="Clone a voice" onClick={onToggleCloner} className="say-person say-add">
+            <span className="say-new">
+              <Plus size={20} aria-hidden />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="say-name">Clone a voice</span>
+              <span className="say-how">
+                {savedClones.length ? `${savedClones.length} of 4 saved` : "Yours, from a short recording"}
+              </span>
+            </span>
+          </button>
         )}
       </div>
 
-      <Field label="Your own voice" hint={savedClones.length ? `${savedClones.length} of 4 saved` : undefined}>
-        {savedClones.length > 0 && (
-          <ul className="-mx-2 mb-3 space-y-0.5">
-            {savedClones.map((entry) => {
-              const cloneSampleKey = `clone:${entry.id}`;
-              const isClonePlaying = playingKey === cloneSampleKey;
-
-              return (
-                <li key={entry.id}>
-                  <VoiceRow
-                    name={entry.name}
-                    detail={`Cloned${entry.durationLabel ? ` · ${entry.durationLabel} sample` : ""}`}
-                    selected={activeCloneId === entry.id}
-                    onPick={() => onPickClone(entry.id)}
-                    sample={
-                      entry.audioBase64 ? (
-                        <SampleKey
-                          voice={entry.name}
-                          progress={isClonePlaying ? sampleProgress : null}
-                          label={isClonePlaying ? `Stop ${entry.name} sample` : `Play ${entry.name} sample`}
-                          title={isClonePlaying ? "Stop sample" : `Hear ${entry.name}`}
-                          playing={isClonePlaying}
-                          loading={loadingKey === cloneSampleKey}
-                          onToggle={() => toggleSample(cloneSampleKey, savedVoiceSampleUrl(entry))}
-                        />
-                      ) : (
-                        <VoiceFace name={entry.name}>{entry.name.slice(0, 1).toUpperCase()}</VoiceFace>
-                      )
-                    }
-                    end={
-                      <ToolIcon
-                        label={`Delete cloned voice ${entry.name}`}
-                        slot="clone-remove"
-                        onClick={() => onDeleteClone(entry.id)}
-                      >
-                        <Trash2 size={15} aria-hidden />
-                      </ToolIcon>
-                    }
-                  />
-                </li>
-              );
-            })}
-          </ul>
-        )}
-
-        {/* Open, the cloner has its own close key. */}
-        {clonerOpen ? null : (
-          <button
-            type="button"
-            aria-expanded={false}
-            onClick={onToggleCloner}
-            className={buttonClasses("secondary", "md", "!h-10 w-full")}
-          >
-            <Plus size={15} aria-hidden />
-            Clone a voice
-          </button>
-        )}
-
-        {cloner}
-      </Field>
-
-      <Field label="Language">
-        <select
-          value={settings.language}
-          aria-label="Language"
-          onChange={(e) => onPatch({ language: e.target.value as TtsLanguage })}
-          className="fb-input cursor-pointer"
-        >
-          {TTS_LANGUAGES.map((language) => (
-            <option key={language.value} value={language.value}>
-              {language.label}
-            </option>
-          ))}
-        </select>
-      </Field>
-    </>
+      {cloner}
+    </div>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* Delivery tab                                                        */
-/* ------------------------------------------------------------------ */
-
-const STYLE_HINTS: Record<TtsStyle, string> = {
-  neutral: "Even and clear",
-  conversational: "Like a chat",
-  narration: "Calm and steady",
-  cheerful: "Upbeat and warm",
-};
-
-export function MoodPanel({
-  settings,
-  onPatch,
-}: {
-  settings: TtsSettings;
-  onPatch: (patch: Partial<TtsSettings>) => void;
-}) {
-  return (
-    <>
-      <Field label="Speaking style">
-        <RailCards
-          label="Speaking style"
-          value={settings.style}
-          options={TTS_STYLES.map((style) => ({
-            value: style.value as TtsStyle,
-            label: style.label,
-            note: STYLE_HINTS[style.value as TtsStyle],
-          }))}
-          onChange={(style) => onPatch({ style })}
-        />
-      </Field>
-
-      <PaidSlider
-        label="Speed"
-        value={settings.speed}
-        min={0.75}
-        max={1.5}
-        step={0.05}
-        suffix="×"
-        onChange={(speed) => onPatch({ speed: round2(speed) })}
-        left="Slower"
-        right="Faster"
-      />
-
-      <PaidSlider
-        label="Pitch"
-        value={settings.pitch}
-        min={0.75}
-        max={1.5}
-        step={0.05}
-        suffix="×"
-        onChange={(pitch) => onPatch({ pitch: round2(pitch) })}
-        left="Deeper"
-        right="Brighter"
-      />
-
-      <RailReset
-        label="Reset style, speed and pitch"
-        onClick={() =>
-          onPatch({
-            speed: DEFAULT_TTS_SETTINGS.speed,
-            pitch: DEFAULT_TTS_SETTINGS.pitch,
-            style: DEFAULT_TTS_SETTINGS.style,
-          })
-        }
-      />
-    </>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Output tab                                                          */
+/* Language, delivery and the file: folded until they are needed       */
 /* ------------------------------------------------------------------ */
 
 const FORMAT_OPTIONS: { value: TtsFormat; label: string }[] = [
@@ -537,58 +302,96 @@ const FORMAT_OPTIONS: { value: TtsFormat; label: string }[] = [
   { value: "wav", label: "WAV" },
 ];
 
-export function OutputPanel({
+export function MoreSettings({
   settings,
   onPatch,
 }: {
   settings: TtsSettings;
   onPatch: (patch: Partial<TtsSettings>) => void;
 }) {
+  const language = TTS_LANGUAGES.find((item) => item.value === settings.language)?.label ?? settings.language;
+  const style = TTS_STYLES.find((item) => item.value === settings.style)?.label ?? settings.style;
+  const mp3 = settings.format === "mp3";
+
   return (
-    <>
-      <Field label="File format" hint={settings.format === "mp3" ? "Smaller files" : "Lossless, larger files"}>
-        <Segmented
-          label="File format"
-          options={FORMAT_OPTIONS}
-          value={settings.format}
-          onChange={(format) => onPatch({ format })}
+    <div>
+      <RailSection title="Language" aside={language} defaultOpen={false}>
+        <RailPick
+          label="Language"
+          columns={2}
+          options={TTS_LANGUAGES}
+          value={settings.language}
+          onChange={(value) => onPatch({ language: value })}
         />
-      </Field>
+      </RailSection>
 
-      {settings.format === "mp3" && (
-        <Field label="MP3 quality">
-          <Segmented
-            label="MP3 quality"
-            options={TTS_BITRATES.map((bitrate) => ({
-              value: String(bitrate),
-              label: `${bitrate} kbps`,
-            }))}
-            value={String(settings.bitrate)}
-            onChange={(bitrate) => onPatch({ bitrate: Number(bitrate) })}
+      <RailSection title="Delivery" aside={settings.speed === 1 ? style : `${style}, ${settings.speed}×`} defaultOpen={false}>
+        <RailPick
+          label="Speaking style"
+          columns={2}
+          options={TTS_STYLES}
+          value={settings.style}
+          onChange={(value: TtsStyle) => onPatch({ style: value })}
+        />
+        <Dial label="Speed" value={settings.speed} onChange={(speed) => onPatch({ speed })} />
+        <Dial label="Pitch" value={settings.pitch} onChange={(pitch) => onPatch({ pitch })} />
+        <RailReset
+          label="Reset style, speed and pitch"
+          onClick={() =>
+            onPatch({
+              speed: DEFAULT_TTS_SETTINGS.speed,
+              pitch: DEFAULT_TTS_SETTINGS.pitch,
+              style: DEFAULT_TTS_SETTINGS.style,
+            })
+          }
+        />
+      </RailSection>
+
+      <RailSection title="Output" aside={mp3 ? `MP3, ${settings.bitrate} kbps` : "WAV"} defaultOpen={false}>
+        <Segmented label="File format" options={FORMAT_OPTIONS} value={settings.format} onChange={(format) => onPatch({ format })} />
+        {mp3 ? (
+          <RailPick
+            label="MP3 quality in kbps"
+            className="mt-2"
+            options={TTS_BITRATES.map((bitrate) => ({ value: bitrate, label: bitrate, note: "kbps" }))}
+            value={settings.bitrate}
+            onChange={(bitrate) => onPatch({ bitrate })}
           />
-        </Field>
-      )}
+        ) : null}
+        <div className="mt-5 space-y-4">
+          <RailSwitch
+            label="Pause between paragraphs"
+            checked={settings.paragraphPauses}
+            onChange={(paragraphPauses) => onPatch({ paragraphPauses })}
+          />
+          <RailSwitch
+            label="Say numbers and dates in full"
+            checked={settings.emphasizeNumbers}
+            onChange={(emphasizeNumbers) => onPatch({ emphasizeNumbers })}
+          />
+          <RailSwitch
+            label="Voice and title in the file info"
+            checked={settings.metadata}
+            onChange={(metadata) => onPatch({ metadata })}
+          />
+        </div>
+      </RailSection>
+    </div>
+  );
+}
 
-      <div className="space-y-5 border-t border-line pt-5">
-        <PaidToggle
-          title="Pause between paragraphs"
-          description="Adds a natural breath when a paragraph ends."
-          checked={settings.paragraphPauses}
-          onChange={(paragraphPauses) => onPatch({ paragraphPauses })}
-        />
-        <PaidToggle
-          title="Read numbers and dates clearly"
-          description="Expands percentages, currency and dates."
-          checked={settings.emphasizeNumbers}
-          onChange={(emphasizeNumbers) => onPatch({ emphasizeNumbers })}
-        />
-        <PaidToggle
-          title="Embed file info"
-          description="Stores the voice name and script title in the file."
-          checked={settings.metadata}
-          onChange={(metadata) => onPatch({ metadata })}
-        />
+/** Speed or pitch: a big thin number over its slider. */
+function Dial({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
+  return (
+    <div className="mt-4">
+      <div className="flex items-end justify-between">
+        <span className="pb-1 text-[15px]">{label}</span>
+        <span aria-hidden className="app-big !text-[32px]">
+          {value.toFixed(2)}
+          <span className="text-[20px]">×</span>
+        </span>
       </div>
-    </>
+      <RailSlider label={label} value={value} min={0.75} max={1.5} step={0.05} onValueChange={(next) => onChange(round2(next))} />
+    </div>
   );
 }

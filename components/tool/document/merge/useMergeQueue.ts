@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
+import { useHeldFile } from "@/components/tool/paid/useHeldFile";
 import { useFileIntake } from "@/components/tool/studio/useFileIntake";
 import { parseRanges } from "../model";
 import { describePdf, openPdfBlob } from "../pdf-open";
@@ -78,9 +79,13 @@ export function useMergeQueue() {
     );
   }, []);
 
-  /** Draws page 1 of the file, from `open` when it is already open, else opened again just for this. */
+  /** The page each file's picture shows. */
+  const pictured = useRef(new Map<string, number>());
+
+  /** Draws the first page that goes into the merge, from `open` when the file is open already, else opened again just for this. */
   const loadThumbnail = useCallback(
-    async (id: string, file: File, rotation: number, open?: PDFDocumentProxy) => {
+    async (id: string, file: File, page: number, open?: PDFDocumentProxy) => {
+      pictured.current.set(id, page);
       const token = (thumbTokens.current.get(id) ?? 0) + 1;
       thumbTokens.current.set(id, token);
       patchItem(id, { thumbnailState: "loading" });
@@ -88,7 +93,7 @@ export function useMergeQueue() {
       let pdf: PDFDocumentProxy | null = open ?? null;
       try {
         pdf ??= await openPdfBlob(file);
-        const thumbnail = await renderPdfPage(pdf, 1, 150, rotation);
+        const thumbnail = await renderPdfPage(pdf, page, 300);
         if (!mounted.current || thumbTokens.current.get(id) !== token) return;
         patchItem(id, { thumbnail, thumbnailState: "ready" });
       } catch {
@@ -186,7 +191,7 @@ export function useMergeQueue() {
             status: "ready",
             info,
           });
-          await loadThumbnail(placeholder.id, placeholder.file, 0, pdf);
+          await loadThumbnail(placeholder.id, placeholder.file, 1, pdf);
         } catch (error) {
           const name = (error as { name?: string } | null)?.name;
           readIssues.push(
@@ -207,28 +212,23 @@ export function useMergeQueue() {
     [loadThumbnail, patchItem],
   );
 
+  // Files dropped on the home page or the dashboard, on their way here.
+  useHeldFile(items[0]?.file ?? null, (file, _settings, more) => void addFiles([file, ...more]));
   useFileIntake((files) => void addFiles(files), setDragging);
 
-  const setRange = useCallback((id: string, value: string) => {
-    setItems((current) =>
-      current.map((item) => {
-        if (item.id !== id) return item;
-        const pages = parseRanges(value, item.pageCount);
-        return { ...item, range: value, pages: pages.length > 0 ? pages : item.pages };
-      }),
-    );
-  }, []);
-
-  const setRotation = useCallback(
-    (id: string, rotation: number) => {
+  const setRange = useCallback(
+    (id: string, value: string) => {
       const item = itemsRef.current.find((entry) => entry.id === id);
-      patchItem(id, { rotation });
-      if (item && item.status === "ready") {
-        void loadThumbnail(id, item.file, rotation);
-      }
+      if (!item) return;
+      const pages = parseRanges(value, item.pageCount);
+      patchItem(id, { range: value, pages: pages.length > 0 ? pages : item.pages });
+      if (pages.length > 0 && pages[0] !== pictured.current.get(id)) void loadThumbnail(id, item.file, pages[0]);
     },
     [loadThumbnail, patchItem],
   );
+
+  /** The page's picture stays as it is: the paper itself is turned on the desk. */
+  const setRotation = useCallback((id: string, rotation: number) => patchItem(id, { rotation }), [patchItem]);
 
   const reorder = useCallback((next: MergeQueueItem[]) => {
     setItems(next);

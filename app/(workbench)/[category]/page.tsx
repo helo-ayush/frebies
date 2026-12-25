@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Clay } from "@/components/clay/Clay";
-import { ToolCards } from "@/components/dashboard/ToolCards";
+import { CategoryRoom } from "@/components/dashboard/CategoryRoom";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { categories, getCategory, toolsForCategory } from "@/lib/registry/tools";
 import { categoryMetadata } from "@/lib/seo/metadata";
@@ -27,21 +26,10 @@ export default async function CategoryPage({ params }: CategoryParams) {
   if (!category) notFound();
 
   return (
-    <div className="mx-auto max-w-[1240px] px-[var(--fb-pad)] pb-20 pt-1 lg:pt-2">
+    <div className="px-3 pb-3 max-lg:pt-1">
       <JsonLd data={categoryJsonLd(category)} />
-      <header data-room={category.slug} data-clay-area data-light className="desk is-short">
-        <Clay name={SIGN[category.slug]} eager lively playable className="desk-clay" />
-        <div className="desk-words">
-          <h1 className="app-h1">{category.title}</h1>
-          <p className="mt-4 max-w-[46ch] text-[16px] leading-[1.5] text-[color:var(--on-room-2)] [text-wrap:pretty]">{category.description}</p>
-        </div>
-      </header>
-      <div className="mt-6">
-        <ToolCards tools={toolsForCategory(category.slug)} />
-      </div>
+      <CategoryRoom category={category} tools={toolsForCategory(category.slug)} />
     </div>
   );
 }
 
-/** The object at the top of each kind's page. */
-const SIGN = { image: "/image/convert", document: "/document/merge-pdf", audio: "/audio/vocal-remover", video: "/video/dubbing" } as const;

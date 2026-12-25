@@ -9,7 +9,7 @@ import {
   type DragEvent,
 } from "react";
 
-import { useFileIntake } from "@/components/tool/studio/useFileIntake";
+import { ONE_FILE_NOTE, useFileIntake } from "@/components/tool/studio/useFileIntake";
 
 export type AudioItem = {
   id: string;
@@ -18,6 +18,7 @@ export type AudioItem = {
   name: string;
   size: number;
   duration: number;
+  /** 0 when it is not known. */
   sampleRate: number;
   channels: number;
   peaks: number[];
@@ -66,7 +67,8 @@ function computePeaks(data: Float32Array, bars = BARS): number[] {
     }
     peaks.push(max);
   }
-  const loudest = Math.max(...peaks, 0.0001);
+  // About -50 dBFS, so hiss in a silent file is not stretched into tall bars.
+  const loudest = Math.max(...peaks, 0.00316);
   return peaks.map((peak) =>
     Math.max(0.06, Math.min(1, Math.pow(peak / loudest, 0.72))),
   );
@@ -109,7 +111,7 @@ export function useAudioFile({
     (fileList: FileList | null) => {
       const files = Array.from(fileList ?? []);
       if (files.length === 0) return;
-      const file = files[0];
+      const file = files.find(isAudioFile) ?? files[0];
 
       if (!isAudioFile(file)) {
         setError("Choose an MP3, WAV, M4A or OGG audio file.");
@@ -126,7 +128,7 @@ export function useAudioFile({
       const url = URL.createObjectURL(file);
       const peaks = fallbackPeaks(file);
 
-      setError(null);
+      setError(files.length > 1 ? ONE_FILE_NOTE : null);
       setItem({
         id,
         file,
@@ -150,7 +152,7 @@ export function useAudioFile({
           if (maxDurationMin && duration > maxDurationMin * 60) {
             clear();
             setError(
-              `That clip runs ${Math.round(duration / 60)} minutes — the limit is ${maxDurationMin} minutes.`,
+              `That clip runs ${Math.round(duration / 60)} minutes. The limit is ${maxDurationMin} minutes.`,
             );
             return;
           }
@@ -184,7 +186,8 @@ export function useAudioFile({
                   peaks: decodedPeaks,
                   channelPeaks,
                   duration: decoded.duration || current.duration,
-                  sampleRate: decoded.sampleRate,
+                  // `decoded.sampleRate` is this device's rate, not the file's, so nothing is claimed.
+                  sampleRate: 0,
                   channels: decoded.numberOfChannels,
                   decoding: false,
                   buffer: decoded,

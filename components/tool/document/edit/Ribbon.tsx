@@ -65,7 +65,7 @@ import { useEditor, type EditorStore } from "./store";
 import { BarButton, Caret, Head, MenuRow, NumberBox, Pop, PopHead, QUIET } from "./ui";
 
 const ICON = { size: 18, strokeWidth: 1.9, "aria-hidden": true } as const;
-const SMALL = { size: 16, strokeWidth: 1.9, "aria-hidden": true } as const;
+const SMALL = { size: 17, strokeWidth: 1.9, "aria-hidden": true } as const;
 
 export type DialogName =
   | "new"
@@ -151,19 +151,17 @@ function Key({
       data-slot={slot}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onClick}
-      className={`fb-ed-key flex h-12 shrink-0 flex-col items-center justify-center gap-1.5 self-center transition-colors duration-150 focus-visible:-outline-offset-2 disabled:pointer-events-none disabled:opacity-30 ${
-        active ? "bg-active text-ink" : expanded ? "bg-hover text-ink" : "text-muted hover:bg-hover hover:text-ink"
-      }`}
+      className="ped-key"
     >
       <span className="relative grid place-items-center">
         {icon}
         {caret ? (
-          <span className="fb-ed-caret absolute left-full top-1/2 ml-[3px] -translate-y-1/2">
+          <span className="ped-caret absolute left-full top-1/2 ml-[2px] -translate-y-1/2">
             <Caret open={expanded} size={10} />
           </span>
         ) : null}
       </span>
-      <span className="fb-ed-word whitespace-nowrap text-[12px] font-medium leading-none">{label}</span>
+      <span className="ped-word">{label}</span>
     </button>
   );
 }
@@ -236,8 +234,8 @@ function TablePick({ onPick }: { onPick: (rows: number, cols: number) => void })
   return (
     <>
       <PopHead aside={over ? `${over.r + 1} rows, ${over.c + 1} columns` : "Choose a size"}>Table</PopHead>
-      <div className="px-4 pb-4">
-      <div className="grid grid-cols-10 gap-1" onPointerLeave={() => setOver(null)}>
+      <div data-room="document" className="px-5 pb-5">
+      <div className="grid grid-cols-10 gap-[5px]" onPointerLeave={() => setOver(null)}>
         {Array.from({ length: 80 }, (_, i) => {
           const r = Math.floor(i / 10);
           const c = i % 10;
@@ -251,12 +249,12 @@ function TablePick({ onPick }: { onPick: (rows: number, cols: number) => void })
               onPointerEnter={() => setOver({ r, c })}
               onFocus={() => setOver({ r, c })}
               onClick={() => onPick(r + 1, c + 1)}
-              className={`h-[21px] rounded-[5px] border transition-colors duration-75 ${on ? "border-ink bg-active" : "border-line-strong bg-raised"}`}
+              className={`h-[22px] rounded-[6px] transition-colors duration-100 ${on ? "bg-[var(--room,rgb(var(--c-ink)))]" : "bg-hover"}`}
             />
           );
         })}
       </div>
-      <div className="mt-3.5 flex items-center gap-1.5 text-[13px] text-muted">
+      <div className="mt-4 flex items-center gap-2 text-[13.5px] text-muted">
         <NumberBox label="Rows" value={rows} min={1} max={200} width={36} onChange={setRows} />
         rows
         <NumberBox label="Columns" value={cols} min={1} max={40} width={34} onChange={setCols} />
@@ -270,7 +268,7 @@ function TablePick({ onPick }: { onPick: (rows: number, cols: number) => void })
           Add
         </button>
       </div>
-      <p className="mt-3 text-[12.5px] leading-snug text-faint">You can also paste cells from Excel or Sheets.</p>
+      <p className="mt-4 text-[13px] leading-snug text-faint">You can also paste cells from Excel or Sheets.</p>
       </div>
     </>
   );
@@ -314,7 +312,7 @@ export function Ribbon({
   const find = useEditor(store, (s) => s.view.find.open);
   const dirty = useEditor(store, (s) => s.view.dirty);
   const prefs = useEditor(store, (s) => s.view.prefs);
-  const line = <span aria-hidden className="fb-ed-gap w-px shrink-0 bg-line-strong/70" />;
+  const gap = <span aria-hidden className="ped-gap" />;
   const on = (list: Choice[]) => list.find((choice) => choice.tool === tool);
   const drawing = on(DRAWING);
   const marking = on(MARKS);
@@ -322,9 +320,48 @@ export function Ribbon({
   const filling = on([...TICKS, ...FIELDS]);
 
   return (
-    <div data-slot="ribbon" className="fb-ed-bar flex h-[60px] shrink-0 items-stretch bg-panel">
-      <div className="fb-ed-file flex min-w-0 shrink-0 items-center gap-0.5 pl-2">
+    <div data-slot="ribbon" className="ped-top">
+      {/* The file. */}
+      <div className="ped-pill ped-file">
         <NameBox store={store} />
+        <Menu label="File" icon={<FileText {...ICON} />} width={250}>
+          {(close) => {
+            const go = (work: () => void) => () => {
+              close();
+              work();
+            };
+            return (
+              <>
+                <MenuRow label="New document" icon={<Plus {...SMALL} />} onClick={go(() => onDialog("new"))} />
+                <MenuRow
+                  label="Open another file"
+                  icon={<FolderOpen {...SMALL} />}
+                  hint="Ctrl O"
+                  onClick={go(onOpen)}
+                />
+                <MenuRow label="Add a file to this one" icon={<FilePlus2 {...SMALL} />} onClick={go(onAddFiles)} />
+                <MenuRow label="Print" icon={<Printer {...SMALL} />} hint="Ctrl P" onClick={go(onPrint)} />
+                <MenuRow
+                  label="Bookmarks"
+                  icon={<BookMarked {...SMALL} />}
+                  onClick={go(() => onDialog("bookmarks"))}
+                />
+                <MenuRow
+                  label="Title, author and keywords"
+                  icon={<Info {...SMALL} />}
+                  onClick={go(() => onDialog("properties"))}
+                />
+                <MenuRow
+                  label="Keyboard shortcuts"
+                  icon={<Keyboard {...SMALL} />}
+                  hint="?"
+                  onClick={go(() => onDialog("shortcuts"))}
+                />
+              </>
+            );
+          }}
+        </Menu>
+        <Key label="Pages" icon={<PanelLeft {...ICON} />} active={rail} onClick={onRail} />
         <CloseFile dirty={dirty} onClose={onClose}>
           {(open, press, ref) => (
             <button
@@ -335,280 +372,242 @@ export function Ribbon({
               aria-expanded={open}
               data-slot="file-close"
               onClick={press}
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-md text-faint transition-colors hover:bg-hover hover:text-ink"
+              className="ped-round ped-wide mx-0.5"
             >
-              <X size={16} aria-hidden />
+              <X size={17} strokeWidth={1.9} aria-hidden />
             </button>
           )}
         </CloseFile>
       </div>
 
-      <div className="flex min-w-0 flex-1 items-stretch overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div className="mx-auto flex shrink-0 items-stretch px-1.5">
-          <Menu label="File" icon={<FileText {...ICON} />} width={250}>
-            {(close) => {
-              const go = (work: () => void) => () => {
+      {/* The tools. */}
+      <div className="ped-pill ped-tools">
+        <Key
+          label="Edit"
+          hint="V"
+          icon={<MousePointer2 {...ICON} />}
+          active={tool === "select"}
+          onClick={() => store.setTool("select")}
+        />
+        <Key
+          label="Text"
+          hint="T"
+          icon={<Type {...ICON} />}
+          active={tool === "text"}
+          onClick={() => store.setTool("text")}
+        />
+        {gap}
+        <Menu label="Table" icon={<Table2 {...ICON} />} width={326}>
+          {(close) => (
+            <TablePick
+              onPick={(rows, cols) => {
                 close();
-                work();
-              };
-              return (
-                <>
-                  <MenuRow label="New document" icon={<Plus {...SMALL} />} onClick={go(() => onDialog("new"))} />
-                  <MenuRow
-                    label="Open another file"
-                    icon={<FolderOpen {...SMALL} />}
-                    hint="Ctrl O"
-                    onClick={go(onOpen)}
-                  />
-                  <MenuRow label="Add a file to this one" icon={<FilePlus2 {...SMALL} />} onClick={go(onAddFiles)} />
-                  <MenuRow label="Print" icon={<Printer {...SMALL} />} hint="Ctrl P" onClick={go(onPrint)} />
-                  <MenuRow
-                    label="Bookmarks"
-                    icon={<BookMarked {...SMALL} />}
-                    onClick={go(() => onDialog("bookmarks"))}
-                  />
-                  <MenuRow
-                    label="Title, author and keywords"
-                    icon={<Info {...SMALL} />}
-                    onClick={go(() => onDialog("properties"))}
-                  />
-                  <MenuRow
-                    label="Keyboard shortcuts"
-                    icon={<Keyboard {...SMALL} />}
-                    hint="?"
-                    onClick={go(() => onDialog("shortcuts"))}
-                  />
-                </>
-              );
-            }}
-          </Menu>
-          <Key label="Pages" icon={<PanelLeft {...ICON} />} active={rail} onClick={onRail} />
-          {line}
-          <Key
-            label="Edit"
-            hint="V"
-            icon={<MousePointer2 {...ICON} />}
-            active={tool === "select"}
-            onClick={() => store.setTool("select")}
-          />
-          <Key
-            label="Text"
-            hint="T"
-            icon={<Type {...ICON} />}
-            active={tool === "text"}
-            onClick={() => store.setTool("text")}
-          />
-          {line}
-          <Menu label="Table" icon={<Table2 {...ICON} />} width={300}>
-            {(close) => (
-              <TablePick
-                onPick={(rows, cols) => {
-                  close();
-                  insertTable(store, rows, cols, spot());
-                }}
-              />
-            )}
-          </Menu>
-          <Key label="Image" icon={<ImagePlus {...ICON} />} onClick={onImage} />
-          <Menu label="Shapes" icon={<Shapes {...ICON} />} width={330} active={tool.startsWith("shape:")}>
-            {(close) => (
-              <ShapeGrid
-                active={tool.startsWith("shape:") ? tool.slice(6) : undefined}
-                onPick={(kind) => {
-                  store.setTool(`shape:${kind}`);
-                  close();
-                }}
-              />
-            )}
-          </Menu>
-          <Menu label="Insert" icon={<Plus {...ICON} />} active={tool === "link"} width={226}>
-            {(close) => {
-              const go = (work: () => void) => () => {
+                insertTable(store, rows, cols, spot());
+              }}
+            />
+          )}
+        </Menu>
+        <Key label="Image" icon={<ImagePlus {...ICON} />} onClick={onImage} />
+        <Menu label="Shapes" icon={<Shapes {...ICON} />} width={348} active={tool.startsWith("shape:")}>
+          {(close) => (
+            <ShapeGrid
+              active={tool.startsWith("shape:") ? tool.slice(6) : undefined}
+              onPick={(kind) => {
+                store.setTool(`shape:${kind}`);
                 close();
-                work();
-              };
-              return (
-                <>
-                  <MenuRow
-                    label="Link"
-                    icon={<Link2 {...SMALL} />}
-                    hint="Ctrl K"
-                    onClick={go(() => store.setTool("link"))}
-                  />
-                  <MenuRow
-                    label="Comment"
-                    icon={<MessageSquare {...SMALL} />}
-                    hint="N"
-                    onClick={go(() => store.setTool("note"))}
-                  />
-                  <MenuRow label="Symbol" icon={<Omega {...SMALL} />} onClick={go(() => onDialog("symbols"))} />
-                  <MenuRow label="QR code" icon={<QrCode {...SMALL} />} onClick={go(() => onDialog("qr"))} />
-                  <MenuRow label="Barcode" icon={<Barcode {...SMALL} />} onClick={go(() => onDialog("barcode"))} />
-                  <MenuRow
-                    label="Today’s date"
-                    icon={<CalendarDays {...SMALL} />}
-                    onClick={go(() => addDate(store, spot()))}
-                  />
-                  <MenuRow
-                    label="Blank page"
-                    icon={<Plus {...SMALL} />}
-                    sound="page"
-                    onClick={go(() => store.addBlank())}
-                  />
-                  <MenuRow label="Document" icon={<FilePlus2 {...SMALL} />} onClick={go(onAddFiles)} />
-                </>
-              );
-            }}
-          </Menu>
-          {line}
-          <Menu
-            label="Draw"
-            icon={drawing ? big(drawing.icon) : <Pencil {...ICON} />}
-            active={Boolean(drawing)}
-            width={210}
-          >
-            {(close) => <Choices store={store} list={DRAWING} close={close} />}
-          </Menu>
-          <Menu
-            label="Mark"
-            icon={marking ? big(marking.icon) : <Highlighter {...ICON} />}
-            active={Boolean(marking)}
-            width={210}
-          >
-            {(close) => <Choices store={store} list={MARKS} close={close} />}
-          </Menu>
-          <Menu
-            label="Erase"
-            icon={erasing ? big(erasing.icon) : <Eraser {...ICON} />}
-            active={Boolean(erasing)}
-            width={220}
-          >
-            {(close) => <Choices store={store} list={ERASING} close={close} />}
-          </Menu>
-          {line}
-          <Menu label="Sign" icon={<Signature {...ICON} />} width={234}>
-            {(close) => (
+              }}
+            />
+          )}
+        </Menu>
+        <Menu label="Insert" icon={<Plus {...ICON} />} active={tool === "link"} width={226}>
+          {(close) => {
+            const go = (work: () => void) => () => {
+              close();
+              work();
+            };
+            return (
               <>
                 <MenuRow
-                  label="Signature"
-                  icon={<Signature {...SMALL} />}
-                  onClick={() => {
-                    close();
-                    onDialog("sign");
-                  }}
+                  label="Link"
+                  icon={<Link2 {...SMALL} />}
+                  hint="Ctrl K"
+                  onClick={go(() => store.setTool("link"))}
                 />
+                <MenuRow
+                  label="Comment"
+                  icon={<MessageSquare {...SMALL} />}
+                  hint="N"
+                  onClick={go(() => store.setTool("note"))}
+                />
+                <MenuRow label="Symbol" icon={<Omega {...SMALL} />} onClick={go(() => onDialog("symbols"))} />
+                <MenuRow label="QR code" icon={<QrCode {...SMALL} />} onClick={go(() => onDialog("qr"))} />
+                <MenuRow label="Barcode" icon={<Barcode {...SMALL} />} onClick={go(() => onDialog("barcode"))} />
                 <MenuRow
                   label="Today’s date"
                   icon={<CalendarDays {...SMALL} />}
-                  onClick={() => {
-                    close();
-                    addDate(store, spot());
-                  }}
+                  onClick={go(() => addDate(store, spot()))}
                 />
-                <Head>Stamps</Head>
-                <div className="grid grid-cols-2 gap-2 px-4 pb-4 pt-1.5">
-                  {STAMPS.map((stamp) => (
-                    <button
-                      key={stamp.text}
-                      type="button"
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => {
-                        close();
-                        addStamp(store, stamp, spot());
-                      }}
-                      className="truncate rounded-md border-[1.5px] bg-white px-1.5 py-2 text-[11.5px] tracking-[0.02em] transition-colors font-bold leading-none hover:bg-[#f3f3f3]"
-                      style={{ color: stamp.color, borderColor: stamp.color }}
-                    >
-                      {stamp.text}
-                    </button>
-                  ))}
-                </div>
+                <MenuRow
+                  label="Blank page"
+                  icon={<Plus {...SMALL} />}
+                  sound="page"
+                  onClick={go(() => store.addBlank())}
+                />
+                <MenuRow label="Document" icon={<FilePlus2 {...SMALL} />} onClick={go(onAddFiles)} />
               </>
-            )}
-          </Menu>
-          <Menu label="Forms" icon={filling ? big(filling.icon) : <CheckSquare {...ICON} />} active={Boolean(filling)}>
-            {(close) => (
+            );
+          }}
+        </Menu>
+        {gap}
+        <Menu
+          label="Draw"
+          icon={drawing ? big(drawing.icon) : <Pencil {...ICON} />}
+          active={Boolean(drawing)}
+          width={210}
+        >
+          {(close) => <Choices store={store} list={DRAWING} close={close} />}
+        </Menu>
+        <Menu
+          label="Mark"
+          icon={marking ? big(marking.icon) : <Highlighter {...ICON} />}
+          active={Boolean(marking)}
+          width={210}
+        >
+          {(close) => <Choices store={store} list={MARKS} close={close} />}
+        </Menu>
+        <Menu
+          label="Erase"
+          icon={erasing ? big(erasing.icon) : <Eraser {...ICON} />}
+          active={Boolean(erasing)}
+          width={220}
+        >
+          {(close) => <Choices store={store} list={ERASING} close={close} />}
+        </Menu>
+        {gap}
+        <Menu label="Sign" icon={<Signature {...ICON} />} width={268}>
+          {(close) => (
+            <>
+              <MenuRow
+                label="Signature"
+                icon={<Signature {...SMALL} />}
+                onClick={() => {
+                  close();
+                  onDialog("sign");
+                }}
+              />
+              <MenuRow
+                label="Today’s date"
+                icon={<CalendarDays {...SMALL} />}
+                onClick={() => {
+                  close();
+                  addDate(store, spot());
+                }}
+              />
+              <Head>Stamps</Head>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 px-5 pb-5 pt-1.5">
+                {STAMPS.map((stamp) => (
+                  <button
+                    key={stamp.text}
+                    type="button"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      close();
+                      addStamp(store, stamp, spot());
+                    }}
+                    className="ped-stamp"
+                    style={{ color: stamp.color, borderColor: stamp.color }}
+                  >
+                    {stamp.text}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </Menu>
+        <Menu label="Forms" icon={filling ? big(filling.icon) : <CheckSquare {...ICON} />} active={Boolean(filling)}>
+          {(close) => (
+            <>
+              <Choices store={store} list={TICKS} close={close} />
+              <Head>Fields to fill in</Head>
+              <Choices store={store} list={FIELDS} close={close} />
+            </>
+          )}
+        </Menu>
+        {gap}
+        <Menu label="Page" icon={<PanelTop {...ICON} />} active={tool === "crop"} width={276}>
+          {(close) => {
+            const go = (work: () => void) => () => {
+              close();
+              work();
+            };
+            return (
               <>
-                <Choices store={store} list={TICKS} close={close} />
-                <Head>Fields to fill in</Head>
-                <Choices store={store} list={FIELDS} close={close} />
-              </>
-            )}
-          </Menu>
-          {line}
-          <Menu label="Page" icon={<PanelTop {...ICON} />} active={tool === "crop"} width={276}>
-            {(close) => {
-              const go = (work: () => void) => () => {
-                close();
-                work();
-              };
-              return (
-                <>
-                  <MenuRow
-                    label="Size and margins"
-                    icon={<Scaling {...SMALL} />}
-                    hint={store.here ? `${sizeLabel(store.here)} pt` : undefined}
-                    onClick={go(() => onDialog("size"))}
-                  />
-                  <MenuRow label="Crop" icon={<Crop {...SMALL} />} onClick={go(() => store.setTool("crop"))} />
-                  <MenuRow
-                    label="Header, footer, page numbers"
-                    icon={<PanelTop {...SMALL} />}
-                    onClick={go(() => onDialog("bands"))}
-                  />
-                  <MenuRow label="Watermark" icon={<Droplets {...SMALL} />} onClick={go(() => onDialog("watermark"))} />
-                  <MenuRow label="Paper colour" icon={<Palette {...SMALL} />} onClick={go(() => onDialog("paper"))} />
-                  <Head>On screen</Head>
-                  <MenuRow
-                    label="Margin lines"
-                    icon={<SquareDashed {...SMALL} />}
-                    on={prefs.margins}
-                    onClick={() => store.setPrefs({ margins: !prefs.margins })}
-                  />
-                  <MenuRow
-                    label="Rulers"
-                    icon={<Ruler {...SMALL} />}
-                    on={prefs.rulers}
-                    onClick={() => store.setPrefs({ rulers: !prefs.rulers })}
-                  />
-                  <MenuRow
-                    label="Grid"
-                    icon={<Grid3x3 {...SMALL} />}
-                    on={prefs.grid}
-                    onClick={() => store.setPrefs({ grid: !prefs.grid })}
-                  />
-                </>
-              );
-            }}
-          </Menu>
-          <Key label="Find" hint="Ctrl F" icon={<Search {...ICON} />} active={find} onClick={onFind} />
-          <span className="fb-ed-close">
-            <CloseFile dirty={dirty} onClose={onClose}>
-              {(open, press, ref) => (
-                <Key
-                  label="Close"
-                  icon={<X {...ICON} />}
-                  onClick={press}
-                  buttonRef={ref}
-                  expanded={open}
-                  slot="file-close"
+                <MenuRow
+                  label="Size and margins"
+                  icon={<Scaling {...SMALL} />}
+                  hint={store.here ? `${sizeLabel(store.here)} pt` : undefined}
+                  onClick={go(() => onDialog("size"))}
                 />
-              )}
-            </CloseFile>
-          </span>
-        </div>
+                <MenuRow label="Crop" icon={<Crop {...SMALL} />} onClick={go(() => store.setTool("crop"))} />
+                <MenuRow
+                  label="Header, footer, page numbers"
+                  icon={<PanelTop {...SMALL} />}
+                  onClick={go(() => onDialog("bands"))}
+                />
+                <MenuRow label="Watermark" icon={<Droplets {...SMALL} />} onClick={go(() => onDialog("watermark"))} />
+                <MenuRow label="Paper colour" icon={<Palette {...SMALL} />} onClick={go(() => onDialog("paper"))} />
+                <Head>On screen</Head>
+                <MenuRow
+                  label="Margin lines"
+                  icon={<SquareDashed {...SMALL} />}
+                  on={prefs.margins}
+                  onClick={() => store.setPrefs({ margins: !prefs.margins })}
+                />
+                <MenuRow
+                  label="Rulers"
+                  icon={<Ruler {...SMALL} />}
+                  on={prefs.rulers}
+                  onClick={() => store.setPrefs({ rulers: !prefs.rulers })}
+                />
+                <MenuRow
+                  label="Grid"
+                  icon={<Grid3x3 {...SMALL} />}
+                  on={prefs.grid}
+                  onClick={() => store.setPrefs({ grid: !prefs.grid })}
+                />
+              </>
+            );
+          }}
+        </Menu>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2 pl-1 pr-3 max-lg:hidden">
+      {/* The way out. */}
+      <div className="ped-pill ped-out">
+        <Key label="Find" hint="Ctrl F" icon={<Search {...ICON} />} active={find} onClick={onFind} />
+        <span className="ped-phone">
+          <CloseFile dirty={dirty} onClose={onClose}>
+            {(open, press, ref) => (
+              <Key
+                label="Close"
+                icon={<X {...ICON} />}
+                onClick={press}
+                buttonRef={ref}
+                expanded={open}
+                slot="file-close"
+              />
+            )}
+          </CloseFile>
+        </span>
         <BarButton
           label={full ? "Exit full" : "Full screen"}
           active={full}
           onClick={onFull}
           slot={full ? "viewer-close" : "viewer-open"}
+          className="ped-wide mx-0.5"
         >
           {full ? <Minimize2 {...ICON} size={17} /> : <Maximize2 {...ICON} size={17} />}
         </BarButton>
-        <div className="fb-ed-give flex h-9">
+        <div className="ped-wide h-[44px]">
           <SaveKey store={store} onSave={onSave} onMore={() => onDialog("save")} />
         </div>
       </div>
@@ -629,14 +628,14 @@ function CloseFile({
   return (
     <Pop
       label="Close this file"
-      width={272}
+      width={300}
       button={(open, toggle, ref) => children(open, () => (dirty ? toggle() : onClose()), ref)}
     >
       {(close) => (
-        <div className="p-4">
-          <p className="text-[13.5px] font-semibold leading-5">Close without saving?</p>
-          <p className="mt-1 text-[13px] leading-snug text-muted">Your changes are only in this browser.</p>
-          <div className="mt-4 grid grid-cols-2 gap-2">
+        <div className="p-5">
+          <p className="app-h2 !text-[22px]">Close without saving?</p>
+          <p className="mt-2 text-[14px] leading-snug text-muted">Your changes are only in this browser.</p>
+          <div className="mt-5 grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={close}
@@ -651,7 +650,7 @@ function CloseFile({
                 close();
                 onClose();
               }}
-              className="fb-btn"
+              className="fb-btn !h-10"
             >
               Close
             </button>
@@ -668,7 +667,7 @@ function NameBox({ store }: { store: EditorStore }) {
   const saved = useEditor(store, (s) => s.view.saved > 0);
   return (
     <label
-      className="fb-ed-name flex h-11 min-w-0 flex-1 cursor-text flex-col justify-center rounded-md px-2.5 transition-colors hover:bg-hover focus-within:bg-raised focus-within:shadow-[inset_0_0_0_1px_rgb(var(--c-ink))]"
+      className="ped-name"
       title={name}
     >
       <span className="sr-only">File name</span>
@@ -679,9 +678,9 @@ function NameBox({ store }: { store: EditorStore }) {
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === "Escape") event.currentTarget.blur();
         }}
-        className="h-5 w-full min-w-0 truncate border-0 bg-transparent p-0 text-[13.5px] font-semibold leading-5 outline-none focus-visible:outline-none"
+        className="h-[21px] w-full min-w-0 truncate border-0 bg-transparent p-0 text-[15px] font-medium leading-[21px] tracking-[-0.012em] outline-none focus-visible:outline-none"
       />
-      <span aria-hidden className="flex items-center gap-1 whitespace-nowrap text-[12px] leading-4 text-faint">
+      <span aria-hidden className="flex items-center gap-1 whitespace-nowrap text-[12.5px] leading-4 text-faint">
         {dirty ? (
           "Edited, not saved"
         ) : saved ? (

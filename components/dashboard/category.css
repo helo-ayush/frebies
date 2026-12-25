@@ -1,0 +1,60 @@
+/* A kind's page: one room in its colour (components/clay/clay.css) with all of its tools standing in it. */
+.cat-room { position: relative; isolation: isolate; overflow: clip; display: flex; flex-direction: column; min-height: calc(100dvh - var(--fb-bar) - 20px); padding: clamp(22px, 2.6vw, 38px) clamp(14px, 1.7vw, 24px) clamp(14px, 1.6vw, 22px); border-radius: var(--r-room); background: var(--room); color: var(--on-room); --cat-lit: color-mix(in srgb, var(--room) 80%, #fff); }
+.cat-room[data-room="audio"] { --cat-lit: var(--room-2); }
+.cat-room > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 40px; padding: 0 clamp(8px, 1vw, 16px); }
+.cat-says { max-width: 66ch; font-size: 16px; line-height: 1.45; color: var(--on-room-2); text-wrap: pretty; }
+
+.cat-room > ul { display: grid; flex: 1; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-rows: minmax(236px, 1fr); gap: 4px; margin-top: clamp(8px, 1.6vh, 18px); }
+.cat-room > ul > li { grid-column: span 2; min-width: 0; }
+/* Five: two wide ones, then three. */
+.cat-room > ul[data-count="5"] > li:nth-child(-n + 2) { grid-column: span 3; }
+.cat-tool { position: relative; isolation: isolate; display: flex; flex-direction: column; height: 100%; padding: 0 clamp(8px, 1vw, 16px) 16px; border-radius: 20px; }
+/* The floor lights up from the cursor. */
+.cat-tool::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--cat-lit); clip-path: circle(0 at var(--mx, 50%) var(--my, 40%)); transition: clip-path 0.5s cubic-bezier(0.3, 0.7, 0.2, 1); }
+.cat-tool:is(:hover, :focus-visible)::before { clip-path: circle(150% at var(--mx, 50%) var(--my, 40%)); }
+:root[data-app] .cat-tool:focus-visible { outline-color: var(--on-room); outline-offset: -3px; }
+.cat-stage { position: relative; flex: 1; min-height: 140px; }
+/* Wider than its place, so no shadow ends in a straight cut. */
+.cat-stage > .clay { inset: 0 -56px; }
+.cat-top { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; }
+.cat-name { min-width: 0; font-family: var(--font-host), system-ui, sans-serif; font-weight: 350; font-size: clamp(21px, 1.8vw, 26px); line-height: 1.15; letter-spacing: -0.028em; }
+.cat-price { flex: none; font-size: 14px; white-space: nowrap; color: var(--on-room-2); }
+.cat-line { display: block; margin-top: 2px; font-size: 14.5px; line-height: 1.4; color: var(--on-room-2); }
+
+/* One tool alone has the whole room. */
+.cat-room.is-solo { justify-content: space-between; padding: clamp(22px, 3.2vw, 48px); }
+.cat-room.is-solo > header { display: block; padding: 0; max-width: 460px; }
+.cat-room.is-solo .cat-says { margin-top: 14px; max-width: 32ch; }
+.cat-solo { z-index: -1; left: 36%; }
+.cat-lone { max-width: 34%; min-width: 300px; }
+.cat-lone .cat-top { display: block; }
+.cat-lone .cat-price { display: block; margin-top: 6px; font-size: 15px; }
+.cat-lone .cat-name { font-size: clamp(26px, 2.4vw, 34px); }
+.cat-lone .cat-line { margin: 10px 0 24px; font-size: 16px; text-wrap: pretty; }
+
+@media (max-width: 1080px) {
+  .cat-room > ul { grid-auto-rows: minmax(220px, auto); }
+  .cat-room > ul > li { grid-column: span 3; }
+  .cat-room > ul[data-count="5"] > li:last-child { grid-column: span 6; }
+}
+/* An upright tablet: the tool stands in the middle, between the title and its name. */
+@media (max-width: 1080px) and (orientation: portrait) {
+  .cat-solo { left: 0; top: 140px; bottom: 220px; }
+  .cat-lone { max-width: 460px; }
+}
+@media (max-width: 700px) {
+  .cat-room { min-height: 0; border-radius: var(--r-room); padding: 20px 6px 10px; }
+  .cat-room > ul { grid-auto-rows: minmax(198px, auto); gap: 2px; }
+  .cat-tool { padding: 0 10px 12px; border-radius: 16px; }
+  .cat-stage { min-height: 112px; }
+  .cat-stage > .clay { inset: 0 -14px; }
+  .cat-lone { max-width: none; }
+  .cat-tool .cat-top { flex-direction: column; gap: 0; }
+  .cat-tool .cat-name { order: 1; font-size: 19px; }
+  .cat-tool .cat-price { order: 2; margin-top: 2px; font-size: 13.5px; }
+  .cat-tool .cat-line { font-size: 13.5px; line-height: 1.35; }
+  .cat-room.is-solo { min-height: calc(100svh - var(--fb-bar) - 24px); padding: 20px 18px 22px; }
+  .cat-solo { left: 0; top: 150px; bottom: 250px; }
+}
+@media (hover: none) { .cat-tool:active::before { clip-path: circle(150% at 50% 40%); } }
+@media (prefers-reduced-motion: reduce) { .cat-tool::before { transition: none; } }

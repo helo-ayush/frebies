@@ -2,12 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Coins } from "lucide-react";
 import { useCredits } from "@/components/billing/CreditsProvider";
 import { DayMeter } from "@/components/billing/DayMeter";
 import { SUPPORT_HREF, creditWord, dailyLine, dailyNote, dayText } from "@/components/billing/format";
 import { TEXT_LINK } from "@/components/billing/styles";
-import { buttonClasses } from "@/components/ui/Button";
+import "./billing.css";
 
 /**
  * The signed-in person's credits, as a small key in the top bars. Its panel breaks the total down: today's
@@ -69,7 +68,6 @@ export function BalanceBadge({ className = "", size = "md" }: { className?: stri
           : "Your credits couldn't be loaded"
       : `${creditWord(total)} left`;
   const note = dailyNote(daily);
-  const height = size === "lg" ? "h-[44px]" : "h-9";
 
   return (
     <div
@@ -90,43 +88,35 @@ export function BalanceBadge({ className = "", size = "md" }: { className?: stri
         aria-controls={open ? panelId : undefined}
         aria-label={`${label}. Show the breakdown`}
         title={label}
-        className={`group flex ${height} items-center gap-2 rounded-md border border-line-strong px-3 text-[14px] transition-colors ${
-          open ? "bg-active" : "bg-raised hover:bg-hover"
-        }`}
+        className={`bl-pill ${size === "lg" ? "" : "lg:!h-9"}`}
       >
-        <Coins size={16} strokeWidth={1.9} aria-hidden className={`shrink-0 ${frozen ? "text-faint" : "text-muted"}`} />
+        <i aria-hidden data-off={frozen ? "" : undefined} />
         {unread ? (
-          <span className="text-[13.5px] font-medium">Credits</span>
+          "Credits"
         ) : (
           <>
-            <span className="fb-num font-semibold">{shown}</span>
-            <span className="hidden text-[13px] text-muted sm:inline">{total === 1 ? "credit" : "credits"}</span>
+            {shown}
+            <span className="hidden font-normal text-muted sm:inline">{total === 1 ? "credit" : "credits"}</span>
           </>
         )}
       </button>
 
       {open ? (
-        <div
-          id={panelId}
-          className="fb-unfold absolute right-0 top-[calc(100%+8px)] z-[60] w-[min(320px,calc(100vw-24px))] overflow-hidden rounded-xl bg-raised text-ink shadow-pop"
-        >
-          <div className="flex items-baseline justify-between gap-4 px-4 pb-3.5 pt-4">
-            <p className="flex items-baseline gap-2">
-              <span className="fb-num text-[28px] font-semibold leading-none tracking-[-0.03em]">
-                {total === null ? (unread ? "…" : shown) : total.toLocaleString("en-IN")}
-              </span>
-              <span className="text-[13.5px] text-muted">{total === 1 ? "credit" : "credits"} left</span>
-            </p>
-            {frozen ? <span className="text-[13px] font-medium text-danger">On hold</span> : null}
-          </div>
+        <div id={panelId} className="bl-panel fb-unfold shadow-pop">
+          <p className="bl-sum">
+            {total === null ? (unread ? "…" : shown) : total.toLocaleString("en-IN")}
+            <small>
+              {total === 1 ? "credit" : "credits"} left{frozen ? <span className="font-medium text-danger">, on hold</span> : null}
+            </small>
+          </p>
 
           {balance ? (
-            <dl className="divide-y divide-line border-t border-line text-[13.5px]">
+            <dl className="bl-parts">
               <Row
                 term="Daily"
                 value={daily?.eligible ? `${balance.daily} of ${daily.perDay}` : String(balance.daily)}
                 detail={dailyLine(daily, credits.dailyResetsAt, now)}
-                meter={daily?.eligible ? <DayMeter left={balance.daily} perDay={daily.perDay} className="mb-2 mt-2.5 h-1.5" /> : null}
+                meter={daily?.eligible ? <DayMeter left={balance.daily} perDay={daily.perDay} className="mb-1.5 mt-2" /> : null}
               />
               {plan || balance.plan > 0 ? (
                 <Row
@@ -141,7 +131,7 @@ export function BalanceBadge({ className = "", size = "md" }: { className?: stri
               ) : null}
             </dl>
           ) : (
-            <div className="border-t border-line px-4 py-4 text-[14px] text-muted" aria-live="polite">
+            <div className="mt-4 text-[15px] leading-[1.45] text-muted" aria-live="polite">
               {status === "loading" || unread ? (
                 "Loading…"
               ) : (
@@ -150,7 +140,7 @@ export function BalanceBadge({ className = "", size = "md" }: { className?: stri
                   <button
                     type="button"
                     onClick={() => void credits.refresh()}
-                    className={`mt-2 ${TEXT_LINK}`}
+                    className={`mt-1 min-h-10 ${TEXT_LINK}`}
                   >
                     Try again
                   </button>
@@ -159,9 +149,9 @@ export function BalanceBadge({ className = "", size = "md" }: { className?: stri
             </div>
           )}
 
-          {note ? <p className="border-t border-line px-4 py-3 text-[13px] leading-[1.45] text-muted">{note}</p> : null}
+          {note ? <p className="mt-4 text-[14.5px] leading-[1.45] text-muted">{note}</p> : null}
           {frozen ? (
-            <p className="border-t border-line px-4 py-3 text-[13px] leading-[1.45] text-muted">
+            <p className="mt-4 text-[14.5px] leading-[1.45] text-muted">
               This account is on hold, so credits can&apos;t be used or bought right now.{" "}
               <Link
                 href={SUPPORT_HREF}
@@ -173,11 +163,11 @@ export function BalanceBadge({ className = "", size = "md" }: { className?: stri
             </p>
           ) : null}
 
-          <div className="grid grid-cols-2 gap-2 border-t border-line px-4 py-3">
-            <Link href="/pricing" onClick={() => setOpen(false)} className={buttonClasses("primary", "md")}>
+          <div className="mt-5 grid grid-cols-2 gap-2">
+            <Link href="/pricing" onClick={() => setOpen(false)} className={`${WAY} bg-ink text-canvas hover:opacity-85`}>
               Get credits
             </Link>
-            <Link href="/account" onClick={() => setOpen(false)} className={buttonClasses("secondary", "md")}>
+            <Link href="/account" onClick={() => setOpen(false)} className={`${WAY} bg-hover hover:bg-active`}>
               Account
             </Link>
           </div>
@@ -187,15 +177,17 @@ export function BalanceBadge({ className = "", size = "md" }: { className?: stri
   );
 }
 
+const WAY = "flex h-11 items-center justify-center rounded-full text-[15px] font-medium transition";
+
 function Row({ term, value, detail, meter }: { term: string; value: string; detail?: string; meter?: ReactNode }) {
   return (
-    <div className="px-4 py-3">
+    <div>
       <div className="flex items-baseline justify-between gap-3">
-        <dt className="font-medium">{term}</dt>
-        <dd className="fb-num font-semibold">{value}</dd>
+        <dt>{term}</dt>
+        <dd className="text-[16px] font-medium">{value}</dd>
       </div>
-      {meter}
-      {detail ? <p className="fb-num mt-0.5 text-[12.5px] leading-[1.4] text-muted">{detail}</p> : null}
+      {meter ? <dd aria-hidden>{meter}</dd> : null}
+      {detail ? <dd className="text-balance text-[14px] leading-[1.4] text-muted">{detail}</dd> : null}
     </div>
   );
 }

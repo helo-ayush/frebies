@@ -1,11 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import { AlertTriangle, CheckCircle2, Cloud, Download, Film, Loader2, UploadCloud, X } from "lucide-react";
+import { Check, Cloud, Download, Film, Loader2 } from "lucide-react";
 import { formatBytes, formatTime } from "@/components/tool/audio/format";
-import { Note, ResultButton, ResultCard, ToolText } from "@/components/tool/kit";
-import { RailCards } from "@/components/tool/studio/RailControls";
-import { buttonClasses } from "@/components/ui/Button";
+import { Note, Segmented, ToolText } from "@/components/tool/kit";
+import { RailSwitch } from "@/components/tool/studio/RailSwitch";
 import {
   getDubLanguageLabel,
   type DubBindAudioMode,
@@ -21,6 +20,7 @@ import {
 } from "./video-audio-utils";
 import { apiFetch, newIdempotencyKey, withIdempotencyKey } from "@/lib/worker/client";
 import { errorText, isAuthRequired, readWorkerJson } from "@/lib/worker/errors";
+import { DubSheet } from "./DubSheet";
 
 export type BindVideoModalProps = {
   job: DubJobSnapshot | null;
@@ -34,43 +34,24 @@ export type BindVideoModalProps = {
   onSavedToVault?: (updatedJob: DubJobSnapshot) => void;
 };
 
-const AUDIO_MODE_OPTIONS: {
-  id: DubBindAudioMode;
-  title: string;
-  desc: string;
-}[] = [
-  {
-    id: "keep_both",
-    title: "Both tracks",
-    desc: "Switch between dubbed and original in your player.",
-  },
-  {
-    id: "mix_ducked",
-    title: "Dub over original",
-    desc: "The original stays, turned down under the dub.",
-  },
-  {
-    id: "replace",
-    title: "Dub only",
-    desc: "The original audio is removed.",
-  },
+const AUDIO_MODES: { value: DubBindAudioMode; label: string; line: string }[] = [
+  { value: "keep_both", label: "Both, to switch", line: "Two tracks. Your player lets you change between the dub and the original." },
+  { value: "mix_ducked", label: "Mixed", line: "The original plays quietly under the dub." },
+  { value: "replace", label: "Dub only", line: "The original sound is removed." },
 ];
 
-const SUBTITLE_MODE_OPTIONS: {
-  id: DubBindSubtitleMode;
-  title: string;
-  desc: string;
-}[] = [
-  { id: "soft_both", title: "Both languages", desc: "Switchable tracks" },
-  { id: "soft_translated", title: "Translated", desc: "Switchable track" },
-  { id: "soft_original", title: "Original", desc: "Switchable track" },
-  { id: "burn_translated", title: "Translated, burned in", desc: "Always visible · slower" },
-  { id: "burn_original", title: "Original, burned in", desc: "Always visible · slower" },
-  { id: "burn_dual", title: "Both, burned in", desc: "Always visible · slower" },
-  { id: "none", title: "No subtitles", desc: "Audio only" },
+/** Which words, and whether they are part of the picture: together one of the seven subtitle modes. */
+type Words = "both" | "translated" | "original" | "none";
+const WORDS: { value: Words; label: string }[] = [
+  { value: "both", label: "Both" },
+  { value: "translated", label: "Translated" },
+  { value: "original", label: "Original" },
+  { value: "none", label: "None" },
 ];
-
-const SECTION_LABEL = "text-[14px] font-medium";
+const wordsOf = (mode: DubBindSubtitleMode): Words =>
+  mode === "none" ? "none" : mode === "soft_both" || mode === "burn_dual" ? "both" : mode.endsWith("translated") ? "translated" : "original";
+const modeOf = (words: Words, burned: boolean): DubBindSubtitleMode =>
+  words === "none" ? "none" : burned ? (words === "both" ? "burn_dual" : `burn_${words}`) : `soft_${words}`;
 
 export function BindVideoModal({
   job,
@@ -92,6 +73,8 @@ export function BindVideoModal({
   const [subtitleMode, setSubtitleMode] = useState<DubBindSubtitleMode>("soft_both");
   /** All-languages mode: one switchable subtitle track per language, or none. */
   const [withSubs, setWithSubs] = useState<"all" | "none">("all");
+  /** The switch is remembered while "None" is picked. */
+  const [burned, setBurned] = useState(false);
 
   const [binding, setBinding] = useState(false);
   const [bindStage, setBindStage] = useState<string | null>(null);
@@ -141,7 +124,8 @@ export function BindVideoModal({
 
     setBoundResult(null);
     setBindError(null);
-    setAudioMode(job.keepBackground ? "keep_both" : "keep_both");
+    setAudioMode("keep_both");
+    setBurned(false);
     setSubtitleMode(job.sourceSrtText && job.srtText ? "soft_both" : job.srtText ? "soft_translated" : "none");
 
     if (loadedVideoFile) {
@@ -231,280 +215,208 @@ export function BindVideoModal({
     }
   }
 
+  const words = wordsOf(subtitleMode);
+  const hasWords = Boolean(currentJob.srtText || currentJob.sourceSrtText);
+  const facts = `${currentJob.sourceVideoName}, ${formatTime(currentJob.durationSeconds, false)}, ${targetLabel}`;
+
   return (
-    <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 p-3 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="bind-modal-title"
-    >
-      <div className="relative flex max-h-[92dvh] w-full max-w-[720px] flex-col overflow-hidden rounded-2xl bg-panel text-ink shadow-pop">
-        <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
-          <div className="min-w-0">
-            <h3 id="bind-modal-title" className="text-[17px] font-semibold tracking-[-0.01em]">
-              {multi ? `Add all ${multi.length} languages to your video` : "Add the dub to your video"}
-            </h3>
-            <p className="fb-num mt-1 truncate text-[13px] text-muted">
-              {currentJob.sourceVideoName} · {formatTime(currentJob.durationSeconds, false)} · {targetLabel}
-            </p>
+    <DubSheet
+      titleId="bind-modal-title"
+      title={multi ? `Put all ${multi.length} languages in your video` : `Put the ${targetLabel} dub in your video`}
+      facts={facts}
+      closeLabel="Close bind dialog"
+      onClose={onClose}
+      width={680}
+      end={
+        <div className="dub-sheet-end">
+          <div className="min-w-0 flex-1 basis-[220px]">
+            {bindError ? (
+              <Note tone="error">{bindError}</Note>
+            ) : bindStage ? (
+              <p role="status" className="flex items-center gap-2.5 text-[15px] font-medium">
+                <Loader2 size={18} className="shrink-0 animate-spin" aria-hidden />
+                {bindStage}
+              </p>
+            ) : boundResult ? (
+              <p role="status" className="min-w-0">
+                <span className="app-big !text-[34px]">{formatBytes(boundResult.blob.size)}</span>
+                <span className="mt-1 block truncate text-[14px] text-muted">{boundResult.fileName}</span>
+              </p>
+            ) : (
+              <p className="text-[14.5px] leading-[1.45] text-muted">Made on this device. Your video is not uploaded.</p>
+            )}
           </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close bind dialog"
-            data-slot="dialog-close"
-            className="-mr-2 grid h-10 w-10 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink"
-          >
-            <X size={19} aria-hidden />
-          </button>
+          <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
+            {boundResult && boundResult.blob.size <= 45 * 1024 * 1024 ? (
+              <button type="button" onClick={() => void handleSaveToVault()} disabled={savingVault || boundResult.savedToVault} className="dub-go is-calm">
+                {savingVault ? <Loader2 size={18} className="animate-spin" aria-hidden /> : boundResult.savedToVault ? <Check size={18} aria-hidden /> : <Cloud size={18} aria-hidden />}
+                {boundResult.savedToVault ? "Kept 24 hours" : "Keep 24 hours"}
+              </button>
+            ) : null}
+            {boundResult ? (
+              <>
+                <button type="button" onClick={() => void handleRunBind()} disabled={!checkResult?.matches || binding || checking} aria-busy={binding || undefined} className="dub-go is-calm">
+                  Create again
+                </button>
+                <a href={boundResult.url} download={boundResult.fileName} className="dub-go">
+                  <Download size={18} aria-hidden />
+                  Download
+                </a>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void handleRunBind()}
+                disabled={!selectedVideo || !checkResult?.matches || binding || checking}
+                aria-busy={binding || undefined}
+                className="dub-go"
+              >
+                {binding ? <Loader2 size={18} className="animate-spin" aria-hidden /> : <Film size={18} aria-hidden />}
+                {binding ? "Creating video…" : "Create video"}
+              </button>
+            )}
+          </div>
         </div>
-
-        <input
-          ref={inputRef}
-          type="file"
-          accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.mp4,.mov,.webm,.mkv,.m4v"
-          tabIndex={-1}
-          aria-label="Choose the original video"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            e.target.value = "";
+      }
+    >
+      <input
+        ref={inputRef}
+        type="file"
+        accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.mp4,.mov,.webm,.mkv,.m4v"
+        tabIndex={-1}
+        aria-label="Choose the original video"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) void validateAndSelectVideo(f, currentJob.durationSeconds);
+        }}
+        className="sr-only"
+      />
+      <div className="space-y-8">
+        <div
+          data-room="video"
+          data-over={dragging || undefined}
+          className="dub-film in-room"
+          onDragOver={(e: DragEvent) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e: DragEvent) => {
+            e.preventDefault();
+            setDragging(false);
+            const f = e.dataTransfer.files?.[0];
             if (f) void validateAndSelectVideo(f, currentJob.durationSeconds);
           }}
-          className="sr-only"
-        />
-        <div className="studio-main space-y-6 overflow-y-auto p-5 sm:p-6">
-          <div>
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <p className={SECTION_LABEL}>Original video</p>
-              {selectedVideo && (
-                <ToolText onClick={() => inputRef.current?.click()}>Choose another</ToolText>
-              )}
-            </div>
-
-            <div
-              role={selectedVideo ? undefined : "button"}
-              tabIndex={selectedVideo ? undefined : 0}
-              aria-label={selectedVideo ? undefined : "Choose the original video"}
-              onDragOver={(e: DragEvent) => {
-                e.preventDefault();
-                setDragging(true);
-              }}
-              onDragLeave={() => setDragging(false)}
-              onDrop={(e: DragEvent) => {
-                e.preventDefault();
-                setDragging(false);
-                const f = e.dataTransfer.files?.[0];
-                if (f) void validateAndSelectVideo(f, currentJob.durationSeconds);
-              }}
-              onClick={() => {
-                if (!selectedVideo) inputRef.current?.click();
-              }}
-              onKeyDown={(e) => {
-                if (selectedVideo) return;
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  inputRef.current?.click();
-                }
-              }}
-              className={`rounded-xl border px-4 py-3 transition-colors ${
-                dragging
-                  ? "border-dashed border-accent bg-accent-soft"
-                  : checkResult && !checkResult.matches
-                    ? "border-danger bg-danger-soft"
-                    : selectedVideo
-                      ? "border-line-strong bg-raised"
-                      : "cursor-pointer border-dashed border-line-strong hover:bg-hover"
-              }`}
-            >
-              {!selectedVideo ? (
-                <div className="flex flex-col items-center py-3 text-center">
-                  <UploadCloud size={22} strokeWidth={1.7} className="text-muted" aria-hidden />
-                  <p className="mt-2 text-[14px] font-medium">Choose or drop the original video</p>
-                  <p className="mt-0.5 text-[13px] text-muted">
-                    It should be about {formatTime(currentJob.durationSeconds, false)} long.
-                  </p>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <Film size={17} className="shrink-0 text-muted" aria-hidden />
-                    <div className="min-w-0">
-                      <p className="truncate text-[14px] font-medium">{selectedVideo.name}</p>
-                      <p className="fb-num mt-0.5 text-[13px] text-muted">
-                        {formatBytes(selectedVideo.size)}
-                        {checkResult ? ` · ${formatTime(checkResult.videoDuration, false)}` : ""}
-                      </p>
-                    </div>
-                  </div>
-
-                  {checking ? (
-                    <span
-                      role="status"
-                      className="inline-flex items-center gap-2 text-[13.5px] text-muted"
-                    >
-                      <Loader2 size={13} className="animate-spin" aria-hidden />
-                      Checking length…
-                    </span>
-                  ) : checkResult?.matches ? (
-                    <span className="inline-flex items-center gap-2 text-[13px] font-medium text-success">
-                      <CheckCircle2 size={16} aria-hidden />
-                      Length matches
-                    </span>
-                  ) : checkResult && !checkResult.matches ? (
-                    <span className="inline-flex items-center gap-2 text-[13px] font-medium text-danger">
-                      <AlertTriangle size={14} aria-hidden />
-                      Length does not match
-                    </span>
-                  ) : null}
-                </div>
-              )}
-            </div>
-
-            {checkResult && !checkResult.matches && (
-              <Note tone="error" className="mt-2">
-                {checkResult.message}
-              </Note>
-            )}
-
-            {checkError && (
-              <Note tone="error" className="mt-2">
-                {checkError}
-              </Note>
-            )}
+        >
+          {selectedVideo ? <FilmPicture file={selectedVideo} /> : null}
+          <div className="min-w-0 flex-1 basis-[180px]">
+            <p className="truncate text-[16px] font-medium tracking-[-0.012em]">{selectedVideo ? selectedVideo.name : "Choose or drop the original video"}</p>
+            <p className="fb-num mt-0.5 flex items-center gap-2 text-[14.5px]" style={{ color: "var(--on-room-2)" }} role={checking ? "status" : undefined}>
+              {!selectedVideo
+                ? `It should be about ${formatTime(currentJob.durationSeconds, false)} long.`
+                : checking
+                  ? "Checking its length…"
+                  : checkResult
+                    ? `${formatTime(checkResult.videoDuration, false)}, ${checkResult.matches ? "the same length as the dub" : "not as long as the dub"}`
+                    : formatBytes(selectedVideo.size)}
+              {checkResult?.matches && !checking ? <Check size={16} strokeWidth={2.8} aria-hidden /> : null}
+            </p>
           </div>
+          <button type="button" onClick={() => inputRef.current?.click()} className="snd-key is-pill">
+            {selectedVideo ? "Choose another" : "Choose a video"}
+          </button>
+        </div>
+        {checkResult && !checkResult.matches ? (
+          <Note tone="error" className="!mt-3">
+            {checkResult.message}
+          </Note>
+        ) : null}
+        {checkError ? (
+          <Note tone="error" className="!mt-3">
+            {checkError}
+          </Note>
+        ) : null}
 
-          {multi ? (
-            <div>
-              <p className={`mb-2 ${SECTION_LABEL}`}>Tracks</p>
-              <p className="mb-3 text-[13.5px] leading-relaxed text-muted">
-                Each language becomes its own audio track ({targetLabel}), followed by the original audio. Your
-                player lets you switch between them; {getDubLanguageLabel(multi[0].targetLanguage)} plays first.
-              </p>
-              <RailCards
-                label="Subtitles"
-                columns={2}
-                value={withSubs}
-                options={[
-                  { value: "all", label: "Subtitles for every language", note: "Switchable tracks, plus the original" },
-                  { value: "none", label: "No subtitles", note: "Audio tracks only" },
-                ]}
-                onChange={setWithSubs}
-              />
-            </div>
-          ) : (
-          <>
+        {multi ? (
           <div>
-            <p className={`mb-2 ${SECTION_LABEL}`}>Audio</p>
-            <RailCards
-              label="Audio"
-              columns={3}
-              className="max-sm:!grid-cols-1"
-              value={audioMode}
-              options={AUDIO_MODE_OPTIONS.map((opt) => ({ value: opt.id, label: opt.title, note: opt.desc }))}
-              onChange={setAudioMode}
+            <p className="mb-3 text-[16px] font-medium">Subtitles</p>
+            <Segmented
+              label="Subtitles"
+              value={withSubs}
+              options={[
+                { value: "all", label: "For every language" },
+                { value: "none", label: "None" },
+              ]}
+              onChange={setWithSubs}
             />
+            <p className="mt-3 text-[14.5px] leading-[1.45] text-muted">
+              Every language is a track of its own, then the original. {getDubLanguageLabel(multi[0].targetLanguage)} plays first.
+            </p>
           </div>
+        ) : (
+          <>
+            <div>
+              <p className="mb-3 text-[16px] font-medium">Sound</p>
+              <Segmented label="Audio" value={audioMode} options={AUDIO_MODES.map(({ value, label }) => ({ value, label }))} onChange={setAudioMode} />
+              <p className="mt-3 text-[14.5px] leading-[1.45] text-muted">{AUDIO_MODES.find((mode) => mode.value === audioMode)?.line}</p>
+            </div>
 
-          <div>
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-              <p className={SECTION_LABEL}>Subtitles</p>
-              {(currentJob.srtText || currentJob.sourceSrtText || currentJob.dualSrtText) && (
-                <div className="flex flex-wrap items-center gap-1.5 text-[13px] text-muted">
-                  <span className="mr-0.5">Download</span>
-                  {currentJob.srtText && (
-                    <ToolText
-                      onClick={() => onDownloadText(currentJob.srtText, `${stem}-${currentJob.targetLanguage}.srt`)}
-                    >
+            <div>
+              <p className="mb-3 text-[16px] font-medium">Subtitles</p>
+              <Segmented
+                label="Subtitles"
+                value={words}
+                options={hasWords ? WORDS : WORDS.slice(3)}
+                onChange={(next) => setSubtitleMode(modeOf(next, burned))}
+              />
+              {words === "none" ? null : (
+                <div className="mt-4">
+                  <RailSwitch
+                    label="Always visible, as part of the picture (slower)"
+                    checked={burned}
+                    onChange={(on) => {
+                      setBurned(on);
+                      setSubtitleMode(modeOf(words, on));
+                    }}
+                  />
+                </div>
+              )}
+              {hasWords ? (
+                <div className="dub-group mt-5">
+                  <span>As files</span>
+                  {currentJob.srtText ? (
+                    <ToolText onClick={() => onDownloadText(currentJob.srtText, `${stem}-${currentJob.targetLanguage}.srt`)} className="dub-pill">
                       Translated
                     </ToolText>
-                  )}
-                  {currentJob.sourceSrtText && (
-                    <ToolText onClick={() => onDownloadText(currentJob.sourceSrtText, `${stem}-original.srt`)}>Original</ToolText>
-                  )}
-                  {currentJob.dualSrtText && (
-                    <ToolText onClick={() => onDownloadText(currentJob.dualSrtText, `${stem}-dual.srt`)}>Both</ToolText>
-                  )}
+                  ) : null}
+                  {currentJob.sourceSrtText ? (
+                    <ToolText onClick={() => onDownloadText(currentJob.sourceSrtText, `${stem}-original.srt`)} className="dub-pill">
+                      Original
+                    </ToolText>
+                  ) : null}
+                  {currentJob.dualSrtText ? (
+                    <ToolText onClick={() => onDownloadText(currentJob.dualSrtText, `${stem}-dual.srt`)} className="dub-pill">
+                      Both
+                    </ToolText>
+                  ) : null}
                 </div>
-              )}
+              ) : null}
             </div>
-
-            <RailCards
-              label="Subtitles"
-              columns={2}
-              className="[&>button:last-child:nth-child(odd)]:col-span-2"
-              value={subtitleMode}
-              options={SUBTITLE_MODE_OPTIONS.map((opt) => ({
-                value: opt.id,
-                label: opt.title,
-                note: opt.desc,
-                disabled: opt.id !== "none" && !currentJob.srtText && !currentJob.sourceSrtText,
-              }))}
-              onChange={setSubtitleMode}
-            />
-          </div>
           </>
-          )}
-        </div>
-
-        {/* What the key below is doing, or made: always in view. */}
-        {bindStage && (
-          <p role="status" className="flex shrink-0 items-center gap-2.5 border-t border-line px-5 py-3 text-[14px] font-medium sm:px-6">
-            <Loader2 size={16} className="animate-spin" aria-hidden />
-            <span>{bindStage}</span>
-          </p>
         )}
-        {bindError && (
-          <div className="shrink-0 border-t border-line px-5 pt-3 sm:px-6">
-            <Note tone="error">{bindError}</Note>
-          </div>
-        )}
-        {boundResult && (
-          <ResultCard className="sm:!px-2" title="Video ready" meta={`${boundResult.fileName} · ${formatBytes(boundResult.blob.size)}`}>
-            {boundResult.blob.size <= 45 * 1024 * 1024 && !boundResult.savedToVault && (
-              <ResultButton
-                onClick={() => void handleSaveToVault()}
-                disabled={savingVault}
-                icon={
-                  savingVault ? (
-                    <Loader2 size={16} className="animate-spin" aria-hidden />
-                  ) : (
-                    <Cloud size={16} aria-hidden />
-                  )
-                }
-              >
-                Keep 24 hours
-              </ResultButton>
-            )}
-            <ResultButton loud href={boundResult.url} filename={boundResult.fileName} icon={<Download size={16} aria-hidden />}>
-              Download
-            </ResultButton>
-          </ResultCard>
-        )}
-
-        <div className={`flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6 ${bindError ? "" : "border-t border-line"}`}>
-          <p className="text-[13px] text-muted">Made on this device. Your video is not uploaded.</p>
-          <div className="flex items-center gap-2 max-sm:w-full max-sm:[&>*]:flex-1">
-            <button type="button" onClick={onClose} className={buttonClasses("secondary", "lg")}>
-              Close
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleRunBind()}
-              disabled={!selectedVideo || !checkResult?.matches || binding || checking}
-              aria-busy={binding || undefined}
-              className={buttonClasses(boundResult ? "secondary" : "accent", "lg")}
-            >
-              {binding ? (
-                <Loader2 size={15} className="animate-spin" aria-hidden />
-              ) : (
-                <Film size={15} aria-hidden />
-              )}
-              {binding ? "Creating video…" : boundResult ? "Create again" : "Create video"}
-            </button>
-          </div>
-        </div>
       </div>
-    </div>
+    </DubSheet>
   );
+}
+
+/** A still of the picked video, so it is plain which one it is. */
+function FilmPicture({ file }: { file: File }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    const made = URL.createObjectURL(file);
+    setUrl(made);
+    return () => URL.revokeObjectURL(made);
+  }, [file]);
+  return url ? <video src={`${url}#t=0.5`} muted playsInline preload="metadata" aria-hidden tabIndex={-1} /> : null;
 }

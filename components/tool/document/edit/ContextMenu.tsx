@@ -99,7 +99,7 @@ export function ContextMenu({
   const row = (label: string, icon: ReactNode, work: () => void, hint?: string) =>
     rows.push(<MenuRow key={label} label={label} icon={icon} hint={hint} onClick={go(work)} />);
   const line = () => {
-    if (rows.length > 0) rows.push(<div key={`line-${rows.length}`} className="my-1.5 border-t border-line" />);
+    if (rows.length > 0) rows.push(<div key={`line-${rows.length}`} className="mx-5 my-1.5 border-t border-line" />);
   };
   if (store.canUndo) row("Undo", <Undo2 {...ICON} />, () => store.undo(), "Ctrl Z");
   if (store.canRedo) row("Redo", <Redo2 {...ICON} />, () => store.redo(), "Ctrl Y");
@@ -207,8 +207,9 @@ export function ContextMenu({
       role="menu"
       data-editor-panel
       onContextMenu={(event) => event.preventDefault()}
-      className="fixed z-[120] max-h-[calc(100dvh-16px)] w-[244px] overflow-y-auto rounded-xl bg-raised text-ink shadow-pop fb-ed-pop [@media(pointer:fine)]:[&_button]:min-h-[31px] [@media(pointer:fine)]:[&_button]:py-1"
-      style={{ left: place?.left ?? -9999, top: place?.top ?? 0 }}
+      data-placed={place ? "" : undefined}
+      className="ped-pop max-h-[calc(100dvh-16px)] w-[262px] [@media(pointer:fine)]:[&_button]:min-h-[33px] [@media(pointer:fine)]:[&_button]:py-1"
+      style={{ left: place?.left ?? -9999, top: place?.top ?? 0, ["--ped-from" as string]: "0px" }}
     >
       {rows}
     </div>

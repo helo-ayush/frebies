@@ -7,21 +7,18 @@ import { StudioRail } from "@/components/tool/studio/StudioRail";
 import {
   ActionRow,
   DownloadAction,
-  FileRow,
-  Note,
   PrimaryAction,
   SecondaryAction,
-  StageBar,
   StartOverAction,
   StudioFrame,
   StudioStage,
-  ToolIcon,
   ToolTabs,
 } from "@/components/tool/kit";
-import { DropOver } from "@/components/tool/viewer/DropOver";
+import { Outcome } from "@/components/tool/kit/Outcome";
 import { PdfReader } from "@/components/tool/viewer/PdfReader";
 import { downloadBlob } from "@/lib/image/encode";
-import { DoneLine, FileBadge, GhostLines, SelectRow, StageProblem, StageWait, TextRow, ToggleRow } from "../DocumentKit";
+import { GhostLines, SelectRow, StageProblem, StageWait, TextRow, ToggleRow } from "../DocumentKit";
+import { DeskNote, DeskPill, FilePill, JobPill, PaperDesk, WORD_LINK } from "../PaperDesk";
 import { PdfDropzone } from "../PdfDropzone";
 import { usePdfDocument } from "../PdfPages";
 import { fileStem, formatBytes, pagesOf, parseRanges } from "../model";
@@ -31,7 +28,7 @@ import { stillToFetch } from "./engine";
 import { findWords } from "./find-words";
 import { LANGUAGES, type OcrMode } from "./model";
 import { ModePicker } from "./ModePicker";
-import { MatchMarks, ReadMarks } from "./PageMarks";
+import { MatchMarks, PageLamp, ReadMarks } from "./PageMarks";
 import { pageText } from "./page-text";
 import { useOcr, type OcrWork } from "./useOcr";
 
@@ -61,7 +58,7 @@ function useAsPdf(item: { id: string; file: File; kind: "pdf" | "image" } | null
 }
 
 export function OcrStudio() {
-  const { activeItem, error: queueError, dragging, inputRef, openPicker, onPick, onDragOver, onDragLeave, onDrop, clear } =
+  const { activeItem, error: queueError, setError: setQueueError, dragging, inputRef, openPicker, onPick, onDragOver, onDragLeave, onDrop, clear } =
     usePdfQueue({ maxFiles: 1, allowImages: true });
 
   const [mode, setMode] = useState<OcrMode>("searchable");
@@ -131,24 +128,61 @@ export function OcrStudio() {
   const written = usePdfDocument(mode === "searchable" ? output : null);
   const stem = fileStem(activeItem?.name ?? "document");
 
+  /** Just finished: everything that was read lights up once. */
+  const [glow, setGlow] = useState(false);
+  const worked = useRef(false);
+  useEffect(() => {
+    if (work) {
+      worked.current = true;
+      setQueueError(null);
+      setGlow(false);
+      return;
+    }
+    if (!done || !worked.current) return;
+    worked.current = false;
+    setGlow(true);
+    const timer = window.setTimeout(() => setGlow(false), 1900);
+    return () => window.clearTimeout(timer);
+  }, [work, done]);
+
   // ---- Finding words on the finished pages ----
   const [query, setQuery] = useState("");
   const [step, setStep] = useState(0);
   const matches = useMemo(() => (done && mode === "searchable" ? findWords(wanted, query) : []), [done, mode, wanted, query]);
   const current = matches.length ? matches[((step % matches.length) + matches.length) % matches.length] : null;
   // While reading, the view follows along; afterwards it goes to the found word.
+  const firstRead = pages[0] ?? 1;
   const readingPage = work?.step === "reading" ? work.page : 0;
   const pageHeight = doc.firstPage?.height ?? 0;
   const spot = useMemo(() => {
     if (readingPage) return { page: readingPage, top: pageHeight * 0.3 };
+    // Back to where it began, over everything that was read.
+    if (glow) return { page: firstRead, top: pageHeight * 0.3 };
     return current ? { page: current.page, top: current.line.y - current.line.size } : null;
-  }, [current, readingPage, pageHeight]);
+  }, [current, readingPage, pageHeight, glow, firstRead]);
   useEffect(() => setQuery(""), [activeItem?.id]);
+
+  /** The lamp over the pages that are read now, and the dark over those still to come. */
+  const lamp = (page: number, size: { w: number; h: number }) => {
+    if (!work || work.step === "writing" || !pages.includes(page)) return null;
+    if (results.has(page) && !results.get(page)?.problem) return <PageLamp at={1} done />;
+    const lines = live.get(page);
+    const lowest = lines?.reduce((low, line) => Math.max(low, line.y), 0) ?? 0;
+    return <PageLamp at={lowest / size.h} waiting={!lines && page !== work.page} />;
+  };
 
   const marks = (page: number) => {
     if (work) {
       const lines = live.get(page) ?? (pages.includes(page) ? results.get(page)?.lines : undefined);
       return lines?.length ? <ReadMarks lines={lines} /> : null;
+    }
+    if (glow && !query) {
+      const lines = pages.includes(page) ? results.get(page)?.lines : undefined;
+      return lines?.length ? (
+        <g className="ppr-wash">
+          <ReadMarks lines={lines} />
+        </g>
+      ) : null;
     }
     if (!matches.length) return null;
     const here = matches.filter((match) => match.page === page);
@@ -195,6 +229,21 @@ export function OcrStudio() {
       ? `The first time, a ${Math.ceil(toFetch / 1_000_000)} MB reader is downloaded`
       : undefined;
 
+  const at = matches.length ? ((step % matches.length) + matches.length) % matches.length : 0;
+  const find =
+    done && mode === "searchable" && words > 0 ? (
+      <FindBox
+        query={query}
+        onQuery={(value) => {
+          setQuery(value);
+          setStep(0);
+        }}
+        count={matches.length}
+        at={at}
+        onStep={(by) => setStep((value) => value + by)}
+      />
+    ) : null;
+
   return (
     <StudioFrame id="ocr" className="max-lg:bg-panel" label="OCR studio">
       <StudioStage flush>
@@ -211,168 +260,156 @@ export function OcrStudio() {
             onDrop={onDrop}
           />
         ) : (
-          <div
-            className="relative flex min-h-0 flex-1 flex-col"
+          <PaperDesk
             onDragOver={onDragOver}
             onDragLeave={onDragLeave}
             onDrop={onDrop}
-          >
-            <FileRow
-              flush
-              className="border-b border-line"
-              icon={<FileBadge />}
-              name={activeItem.name}
-              meta={`${formatBytes(activeItem.size)}${pageCount ? ` · ${activeItem.kind === "image" ? "1 picture" : many(pageCount, "page")}` : ""}`}
-              onReplace={() => openPicker(activeItem.id)}
-              onRemove={reset}
-            />
-
-            <StageBar className="lg:hidden">
-              <ToolTabs
-                label="What you get"
-                options={[
-                  { value: "searchable", label: "Searchable PDF" },
-                  { value: "text", label: "Plain text" },
-                ]}
-                value={mode}
-                onChange={setMode}
+            dropLabel={dragging ? "Drop to read this one" : null}
+            left={
+              <FilePill
+                name={activeItem.name}
+                meta={pageCount ? (activeItem.kind === "image" ? "1 picture" : many(pageCount, "page")) : formatBytes(activeItem.size)}
+                onReplace={() => openPicker(activeItem.id)}
+                onRemove={reset}
               />
-            </StageBar>
-
-            {done && mode === "searchable" ? (
-              <StageBar
-                end={
-                  words > 0 ? (
-                    <FindBox
-                      query={query}
-                      onQuery={(value) => {
-                        setQuery(value);
-                        setStep(0);
-                      }}
-                      count={matches.length}
-                      at={matches.length ? ((step % matches.length) + matches.length) % matches.length : 0}
-                      onStep={(by) => setStep((value) => value + by)}
+            }
+            right={
+              openError ? null : (
+                <>
+                  <DeskPill className="lg:hidden">
+                    <ToolTabs
+                      label="What you get"
+                      options={[
+                        { value: "searchable", label: "Searchable PDF" },
+                        { value: "text", label: "Plain text" },
+                      ]}
+                      value={mode}
+                      onChange={setMode}
                     />
-                  ) : null
+                  </DeskPill>
+                  {find ? <div className="max-lg:hidden">{find}</div> : null}
+                </>
+              )
+            }
+            footUp={!work}
+            foot={
+              work ? (
+                <JobPill share={work.value}>{work.step === "reading" && pages.length > 1 ? `${busyLabel} of ${pageCount}` : busyLabel}</JobPill>
+              ) : queueError || ocr.error ? (
+                <DeskNote tone="error" onClose={queueError ? () => setQueueError(null) : undefined}>
+                  {queueError ?? ocr.error}
+                </DeskNote>
+              ) : problems.length ? (
+                <DeskNote>
+                  {problems.length === 1 ? `Page ${problems[0]} was left out. ` : `${problems.length} pages were left out. `}
+                  {results.get(problems[0])?.problem}{" "}
+                  <button type="button" onClick={() => void start(true)} className={WORD_LINK}>
+                    Try again
+                  </button>
+                </DeskNote>
+              ) : done && mode === "searchable" && words === 0 ? (
+                <DeskNote>No text found on {pages.length === 1 ? "this page" : "these pages"}.</DeskNote>
+              ) : already && !query ? (
+                <DeskNote>This PDF already has its text, so nothing was added.</DeskNote>
+              ) : hardToRead && !query ? (
+                <DeskNote>Some words were hard to read. If this is not {language.replace(/ \(.*/, "")}, choose its language and read it again.</DeskNote>
+              ) : find ? (
+                // On a phone it floats where the thumb is, not in a third row of pills over the page.
+                <div className="lg:hidden">{find}</div>
+              ) : null
+            }
+          >
+            {openError ? (
+              <StageProblem
+                action={
+                  <button type="button" onClick={() => openPicker(activeItem.id)} className="fb-btn">
+                    Choose another file
+                  </button>
                 }
               >
-                {words > 0 ? (
-                  <DoneLine
-                    title={already ? "Already searchable" : "Searchable PDF ready"}
-                    meta={already ? "This PDF has its text, so nothing was added" : many(words, "word")}
-                  />
-                ) : (
-                  <span role="status" className="text-[14px] font-semibold">No text found on {pages.length === 1 ? "this page" : "these pages"}</span>
-                )}
-              </StageBar>
-            ) : null}
-
-            {ocr.error ? (
-              <Note tone="error" className="m-3 mb-0 shrink-0">
-                {ocr.error}
-              </Note>
-            ) : null}
-            {problems.length && !work ? (
-              <Note tone="warn" className="m-3 mb-0 shrink-0">
-                {problems.length === 1 ? `Page ${problems[0]} was left out. ` : `${problems.length} pages were left out. `}
-                {results.get(problems[0])?.problem}{" "}
-                <button type="button" onClick={() => void start(true)} className="font-semibold text-ink underline underline-offset-2">
-                  Try again
-                </button>
-              </Note>
-            ) : null}
-            {hardToRead && !work ? (
-              <Note tone="warn" className="m-3 mb-0 shrink-0">
-                Some words were hard to read. If the page is not in {language.replace(/ \(.*/, "")}, choose its language and read it again.
-              </Note>
-            ) : null}
-
-            <div className={`grid min-h-0 flex-1 ${mode === "text" ? "md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]" : ""}`}>
-              <div className={`flex min-w-0 flex-col lg:min-h-0 ${mode === "text" ? "min-h-[46svh]" : "min-h-[62svh]"}`}>
-                {openError ? (
-                  <StageProblem>{openError}</StageProblem>
-                ) : doc.pdf ? (
-                  <PdfReader
-                    pdf={doc.pdf}
-                    pageCount={doc.pageCount}
-                    firstPage={doc.firstPage}
-                    title={activeItem.name}
-                    textFrom={done && mode === "searchable" ? (already ? doc.pdf : written.pdf) : null}
-                    marks={marks}
-                    spot={spot}
-                  />
-                ) : (
-                  <StageWait>{activeItem.kind === "image" ? "Opening the picture…" : "Opening the PDF…"}</StageWait>
-                )}
-              </div>
-
-              {mode === "text" ? (
-                <div
-                  className={`app-desk-edge flex min-w-0 flex-col p-3 sm:p-4 md:min-h-0 md:pl-0 ${
-                    shown ? "max-md:order-first max-md:h-[54svh]" : "min-h-[240px]"
-                  }`}
-                >
-                  <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-panel transition-colors has-[textarea:focus]:border-faint">
-                    {shown || edited !== null ? (
-                      <>
-                        <div className="flex min-h-[52px] shrink-0 items-center gap-1.5 border-b border-line py-1.5 pl-5 pr-2">
-                          <p role="status" className="fb-num min-w-0 flex-1 truncate text-[13.5px] text-muted">
-                            {many(shown.split(/\s+/).filter(Boolean).length, "word")}
-                            {edited !== null && edited !== text ? " · edited" : ""}
-                          </p>
-                          {edited !== null && edited !== text ? (
-                            <ToolIcon label="Undo my edits" onClick={() => setEdited(null)} className="max-sm:h-10 max-sm:w-10">
-                              <RotateCcw size={15} aria-hidden />
-                            </ToolIcon>
-                          ) : null}
-                        </div>
-                        <textarea
-                          ref={area}
-                          value={shown}
-                          readOnly={!done}
-                          onChange={(event) => setEdited(event.target.value)}
-                          aria-label="Text from the file"
-                          spellCheck={false}
-                          className="studio-main min-h-0 w-full flex-1 resize-none bg-transparent px-5 py-4 text-[14.5px] leading-[1.7] text-ink outline-none [tab-size:4] focus-visible:outline-none"
-                        />
-                        {hadText.length && done ? (
-                          <p className="shrink-0 border-t border-line px-5 py-2.5 text-[13px] leading-snug text-muted">
-                            {hadText.length === pages.length
-                              ? "This text was already in the PDF."
-                              : hadText.length === 1
-                                ? `Page ${hadText[0]} already had its text.`
-                                : `${hadText.length} pages already had their text.`}{" "}
-                            Wrong letters?{" "}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setFromPicture(true);
-                                setAgain(true);
-                              }}
-                              className="font-medium text-ink underline underline-offset-2"
-                            >
-                              Read {hadText.length > 1 && hadText.length < pages.length ? "them" : "it"} from the picture instead
-                            </button>
-                          </p>
-                        ) : null}
-                      </>
-                    ) : done ? (
-                      <div className="grid flex-1 place-items-center p-6 text-center text-[14.5px] font-medium">
-                        No text found on {pages.length === 1 ? "this page" : "these pages"}
-                      </div>
-                    ) : (
-                      <div className="flex flex-1 flex-col p-5 sm:p-6">
-                        <p className="text-[14.5px] font-medium text-muted">{work ? busyLabel : "The text will appear here"}</p>
-                        <GhostLines count={9} progress={work ? work.value : undefined} className="mt-5" />
-                      </div>
-                    )}
-                  </div>
+                {openError}
+              </StageProblem>
+            ) : (
+              <div className={`grid min-h-0 flex-1 ${mode === "text" ? "md:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]" : ""}`}>
+                <div className={`flex min-w-0 flex-col lg:min-h-0 ${mode === "text" ? "min-h-[52svh]" : "min-h-[72svh]"}`}>
+                  {doc.pdf ? (
+                    <PdfReader
+                      pdf={doc.pdf}
+                      pageCount={doc.pageCount}
+                      firstPage={doc.firstPage}
+                      title={activeItem.name}
+                      initialFit="page"
+                      keys={!work}
+                      textFrom={done && mode === "searchable" ? (already ? doc.pdf : written.pdf) : null}
+                      marks={marks}
+                      over={lamp}
+                      spot={spot}
+                    />
+                  ) : (
+                    <StageWait>{activeItem.kind === "image" ? "Opening the picture…" : "Opening the PDF…"}</StageWait>
+                  )}
                 </div>
-              ) : null}
-            </div>
 
-            {dragging ? <DropOver label="Drop to replace" /> : null}
-          </div>
+                {mode === "text" ? (
+                  <div className={`ppr-cream flex min-w-0 flex-col px-3 pb-5 md:min-h-0 md:pl-0 md:pr-6 lg:pb-6 lg:pt-[calc(var(--ppr-top)+16px)] ${shown ? "max-md:order-first max-md:h-[56svh]" : "min-h-[260px]"}`}>
+                    <div className="ppr-sheet ppr-land flex min-h-0 flex-1 flex-col overflow-hidden !bg-[#fffdf8]">
+                      {shown || edited !== null ? (
+                        <>
+                          <textarea
+                            ref={area}
+                            value={shown}
+                            readOnly={!done}
+                            onChange={(event) => setEdited(event.target.value)}
+                            aria-label="Text from the file"
+                            spellCheck={false}
+                            className="studio-main min-h-0 w-full flex-1 resize-none bg-transparent px-6 pb-4 pt-7 text-[15px] leading-[1.75] text-ink outline-none [tab-size:4] focus-visible:outline-none sm:px-8"
+                          />
+                          <div className="relative z-[1] flex min-h-[48px] shrink-0 items-center gap-1 pl-6 pr-2 text-[13.5px] text-muted sm:pl-8">
+                            <p role="status" className="fb-num min-w-0 flex-1 truncate">
+                              {many(shown.split(/\s+/).filter(Boolean).length, "word")}
+                              {edited !== null && edited !== text ? " · edited" : ""}
+                            </p>
+                            {edited !== null && edited !== text ? (
+                              <button type="button" onClick={() => setEdited(null)} title="Undo my edits" aria-label="Undo my edits" className="ppr-key">
+                                <RotateCcw size={15} aria-hidden />
+                              </button>
+                            ) : null}
+                          </div>
+                          {hadText.length && done ? (
+                            <p className="relative z-[1] shrink-0 px-6 pb-5 text-[13.5px] leading-snug text-muted sm:px-8">
+                              {hadText.length === pages.length
+                                ? "This text was already in the PDF."
+                                : hadText.length === 1
+                                  ? `Page ${hadText[0]} already had its text.`
+                                  : `${hadText.length} pages already had their text.`}{" "}
+                              Wrong letters?{" "}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setFromPicture(true);
+                                  setAgain(true);
+                                }}
+                                className={`${WORD_LINK} text-ink`}
+                              >
+                                Read {hadText.length > 1 && hadText.length < pages.length ? "them" : "it"} from the picture instead
+                              </button>
+                            </p>
+                          ) : null}
+                        </>
+                      ) : done ? (
+                        <p className="grid flex-1 place-items-center p-6 text-center text-[16px] font-medium">No text found on {pages.length === 1 ? "this page" : "these pages"}</p>
+                      ) : (
+                        <div className="flex flex-1 flex-col px-6 pt-7 sm:px-8">
+                          <p className="sr-only">The text will appear here</p>
+                          <GhostLines count={12} progress={work ? work.value : undefined} className="!gap-4" />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </PaperDesk>
         )}
 
         <input
@@ -384,10 +421,10 @@ export function OcrStudio() {
           className="sr-only"
           onChange={onPick}
         />
-        {queueError ? (
-          <Note tone="error" className="m-3 shrink-0">
+        {queueError && !activeItem ? (
+          <DeskNote over tone="error">
             {queueError}
-          </Note>
+          </DeskNote>
         ) : null}
       </StudioStage>
 
@@ -398,12 +435,21 @@ export function OcrStudio() {
             mode === "searchable" ? (
               <>
                 {already ? (
-                  <PrimaryAction label="Copy its text instead" icon={<Copy size={18} aria-hidden />} onClick={() => setMode("text")} />
+                  <PrimaryAction
+                    label="Copy its text instead"
+                    icon={<Copy size={18} aria-hidden />}
+                    onClick={() => setMode("text")}
+                    hint={<Outcome value={words} figure={words.toLocaleString("en-IN")} word={words === 1 ? "word, already searchable" : "words, already searchable"} />}
+                  />
                 ) : (
                   <DownloadAction
                     label="Download searchable PDF"
                     onClick={() => output && downloadBlob(output, `${stem}-searchable.pdf`)}
-                    hint={output ? formatBytes(output.size) : undefined}
+                    hint={
+                      output ? (
+                        <Outcome value={words} figure={words.toLocaleString("en-IN")} word={words === 1 ? "word to search" : "words to search"} line={formatBytes(output.size)} />
+                      ) : undefined
+                    }
                   />
                 )}
                 <ActionRow>
@@ -468,7 +514,6 @@ export function OcrStudio() {
             {mode === "text" ? (
               <ToggleRow
                 label="Join wrapped lines"
-                description="Paragraphs run on instead of breaking at every line."
                 checked={flow}
                 onChange={setFlow}
               />
@@ -510,29 +555,29 @@ function FindBox({
     }
   }
   return (
-    <div className="flex h-9 items-center gap-1 rounded-lg bg-active pl-3 pr-1 focus-within:ring-2 focus-within:ring-ink">
-      <Search size={15} strokeWidth={2} aria-hidden className="shrink-0 text-muted" />
+    <DeskPill className="!gap-0 !pl-4 focus-within:outline focus-within:outline-2 focus-within:outline-[color:var(--on-room)]">
+      <Search size={16} strokeWidth={2} aria-hidden className="shrink-0 text-muted" />
       <input
         value={query}
         onChange={(event) => onQuery(event.target.value)}
         onKeyDown={onKeyDown}
         placeholder="Find a word"
         aria-label="Find a word on the pages"
-        className="h-full w-[132px] bg-transparent px-1.5 text-[13.5px] outline-none placeholder:text-faint focus-visible:outline-none sm:w-[168px]"
+        className={`h-[38px] min-w-0 bg-transparent px-2.5 text-[14px] outline-none placeholder:text-faint focus-visible:outline-none ${query.trim() ? "w-[120px]" : "w-[150px]"}`}
       />
       {query.trim() ? (
         <>
-          <span role="status" className="fb-num whitespace-nowrap px-1 text-[13px] text-muted">
+          <span role="status" className="fb-num whitespace-nowrap px-1 text-[13.5px] text-muted">
             {count ? `${at + 1} of ${count}` : "None"}
           </span>
-          <ToolIcon label="Previous match" disabled={!count} onClick={() => onStep(-1)} className="!h-7 !w-7">
-            <ChevronUp size={15} aria-hidden />
-          </ToolIcon>
-          <ToolIcon label="Next match" disabled={!count} onClick={() => onStep(1)} className="!h-7 !w-7">
-            <ChevronDown size={15} aria-hidden />
-          </ToolIcon>
+          <button type="button" aria-label="Previous match" title="Previous match" disabled={!count} onClick={() => onStep(-1)} className="ppr-key">
+            <ChevronUp size={17} aria-hidden />
+          </button>
+          <button type="button" aria-label="Next match" title="Next match" disabled={!count} onClick={() => onStep(1)} className="ppr-key">
+            <ChevronDown size={17} aria-hidden />
+          </button>
         </>
       ) : null}
-    </div>
+    </DeskPill>
   );
 }

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Loader2 } from "lucide-react";
+import "./paid.css";
 
 const DOT = {
   ready: "bg-success ring-success/20",
@@ -25,7 +26,7 @@ export function EngineRow({
   icon?: ReactNode;
 }) {
   return (
-    <div className="-mx-4 mt-3 flex min-h-[52px] items-center justify-between gap-3 border-t border-line px-4 pt-3 text-[13px] text-muted sm:-mx-5 sm:px-5">
+    <div className="pd-engine">
       <span role="status" className="flex min-w-0 items-center gap-2.5">
         <span aria-hidden className={`mx-[3px] h-[7px] w-[7px] shrink-0 rounded-full ring-[3px] ${DOT[state]}`} />
         <span className="fb-num min-w-0">{label}</span>
@@ -35,9 +36,8 @@ export function EngineRow({
           type="button"
           onClick={onAction}
           disabled={busy}
-          className="-mr-2.5 inline-flex h-9 shrink-0 items-center gap-2 rounded-md px-2.5 text-[13px] font-semibold max-lg:h-10 text-ink transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-50"
         >
-          {busy ? <Loader2 size={14} className="animate-spin" aria-hidden /> : icon}
+          {busy ? <Loader2 size={15} className="animate-spin" aria-hidden /> : icon}
           {actionLabel}
         </button>
       ) : null}

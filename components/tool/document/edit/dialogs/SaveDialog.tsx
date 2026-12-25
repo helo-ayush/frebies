@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
-import { FileCode, FileImage, FileSpreadsheet, FileText, FileType, Presentation } from "lucide-react";
+import { useEffect, useState } from "react";
 import { parsePages } from "../engine/decor";
 import { useEditor, type EditorStore, type Format, type SaveOptions } from "../store";
 import { Choice, Part, Sheet, Tick } from "./Sheet";
@@ -14,21 +13,19 @@ export type SaveChoice = {
   options: SaveOptions;
 };
 
-const ICON = { size: 18, strokeWidth: 1.9, "aria-hidden": true } as const;
-
-const FORMATS: { value: Format; label: string; hint: string; icon: ReactNode }[] = [
-  { value: "pdf", label: "PDF", hint: "Exactly as you see it", icon: <FileType {...ICON} /> },
-  { value: "docx", label: "Word", hint: ".docx", icon: <FileText {...ICON} /> },
-  { value: "odt", label: "OpenDocument", hint: ".odt", icon: <FileText {...ICON} /> },
-  { value: "rtf", label: "Rich text", hint: ".rtf", icon: <FileText {...ICON} /> },
-  { value: "pptx", label: "PowerPoint", hint: ".pptx, as slides", icon: <Presentation {...ICON} /> },
-  { value: "xlsx", label: "Excel", hint: ".xlsx, the tables", icon: <FileSpreadsheet {...ICON} /> },
-  { value: "png", label: "PNG", hint: "One per page", icon: <FileImage {...ICON} /> },
-  { value: "jpg", label: "JPG", hint: "Smaller pictures", icon: <FileImage {...ICON} /> },
-  { value: "webp", label: "WebP", hint: "Smallest pictures", icon: <FileImage {...ICON} /> },
-  { value: "html", label: "Web page", hint: ".html", icon: <FileCode {...ICON} /> },
-  { value: "md", label: "Markdown", hint: ".md", icon: <FileCode {...ICON} /> },
-  { value: "txt", label: "Plain text", hint: ".txt", icon: <FileText {...ICON} /> },
+const FORMATS: { value: Format; label: string; hint: string }[] = [
+  { value: "pdf", label: "PDF", hint: "Just as you see it" },
+  { value: "docx", label: "Word", hint: ".docx" },
+  { value: "odt", label: "OpenDocument", hint: ".odt" },
+  { value: "rtf", label: "Rich text", hint: ".rtf" },
+  { value: "pptx", label: "PowerPoint", hint: ".pptx, as slides" },
+  { value: "xlsx", label: "Excel", hint: ".xlsx, the tables" },
+  { value: "png", label: "PNG", hint: "One per page" },
+  { value: "jpg", label: "JPG", hint: "Smaller pictures" },
+  { value: "webp", label: "WebP", hint: "Smallest pictures" },
+  { value: "html", label: "Web page", hint: ".html" },
+  { value: "md", label: "Markdown", hint: ".md" },
+  { value: "txt", label: "Plain text", hint: ".txt" },
 ];
 
 const ALLOW: { key: keyof NonNullable<SaveOptions["protect"]>["allow"]; label: string }[] = [
@@ -97,7 +94,7 @@ export function SaveDialog({
       title="Save as"
       open={open}
       onClose={onClose}
-      width={760}
+      width={800}
       foot={
         <button
           type="button"
@@ -116,7 +113,7 @@ export function SaveDialog({
               },
             });
           }}
-          className="fb-btn ml-auto !flex w-fit min-w-[112px] max-sm:w-full"
+          className="fb-btn ml-auto !flex !h-11 w-fit min-w-[128px] !px-6 !text-[15px] max-sm:w-full"
         >
           {picture && count > 1
             ? `Save ${count} pictures in a zip`
@@ -133,15 +130,10 @@ export function SaveDialog({
               aria-pressed={format === item.value}
               data-sound="select"
               onClick={() => store.setView({ format: item.value })}
-              className={`flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors ${
-                format === item.value ? "fb-ed-tile-on" : "border-line-strong bg-raised hover:bg-hover"
-              }`}
+              className="ped-tile px-4 pb-3 pt-[11px] text-left"
             >
-              <span className={`shrink-0 ${format === item.value ? "" : "text-muted"}`}>{item.icon}</span>
-              <span className="min-w-0">
-                <span className="block text-[13.5px] font-medium leading-[18px]">{item.label}</span>
-                <span className="block truncate text-[12px] leading-4 text-muted">{item.hint}</span>
-              </span>
+              <span className="block text-[15.5px] font-medium leading-6 tracking-[-0.014em]">{item.label}</span>
+              <span className={`block truncate text-[13px] leading-[18px] ${format === item.value ? "text-ink-2" : "text-muted"}`}>{item.hint}</span>
             </button>
           ))}
         </div>
@@ -165,7 +157,7 @@ export function SaveDialog({
             aria-label="Pages"
             placeholder={`1-3, 5, ${pages.length}`}
             onChange={(event) => setList(event.target.value)}
-            className="fb-input mt-2 !h-10 max-w-[280px]"
+            className="ped-field mt-2 max-w-[280px]"
           />
         ) : null}
       </Part>
@@ -198,7 +190,7 @@ export function SaveDialog({
               ]}
             />
             {shrink === "off" ? null : (
-              <p className="mt-2 text-[13px] text-muted">Pictures are made smaller. Text and lines stay sharp.</p>
+              <p className="mt-2 text-[14px] text-muted">Pictures are made smaller. Text and lines stay sharp.</p>
             )}
           </Part>
           <Part title="Options">
@@ -209,30 +201,30 @@ export function SaveDialog({
               Lock it with a password
             </Tick>
             {lock ? (
-              <div className="mt-2.5 rounded-xl bg-hover p-4">
+              <div className="ped-in mt-3 border-l-2 border-line-strong pl-5">
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="text-[13px] text-muted">
+                  <label className="text-[14px] text-muted">
                     Password to open it
                     <input
                       type="password"
                       autoComplete="new-password"
                       value={openWord}
                       onChange={(event) => setOpenWord(event.target.value)}
-                      className="fb-input mt-1.5 !h-10"
+                      className="ped-field mt-2"
                     />
                   </label>
-                  <label className="text-[13px] text-muted">
+                  <label className="text-[14px] text-muted">
                     Password to change it
                     <input
                       type="password"
                       autoComplete="new-password"
                       value={owner}
                       onChange={(event) => setOwner(event.target.value)}
-                      className="fb-input mt-1.5 !h-10"
+                      className="ped-field mt-2"
                     />
                   </label>
                 </div>
-                <p className="mb-1.5 mt-3 text-[13px] text-muted">Allowed without the second password</p>
+                <p className="mb-1.5 mt-4 text-[14px] text-muted">Allowed without the second password</p>
                 <div className="flex flex-wrap gap-x-5">
                   {ALLOW.map(({ key, label }) => (
                     <Tick
@@ -244,7 +236,7 @@ export function SaveDialog({
                     </Tick>
                   ))}
                 </div>
-                <p className="mt-2 text-[13px] leading-snug text-muted">
+                <p className="mt-2 text-[14px] leading-snug text-muted">
                   Keep it safe: it is not stored, and nobody can open the file without it.
                 </p>
               </div>
@@ -258,7 +250,7 @@ export function SaveDialog({
       format === "html" ||
       format === "md" ||
       format === "txt" ? (
-        <p className="px-6 pb-6 text-[13px] leading-snug text-muted">
+        <p className="px-8 pb-7 text-[14px] leading-snug text-muted max-sm:px-5">
           Words, lists, tables and pictures come along as text that flows. Drawings and exact places are kept as far as
           the kind of file allows.
         </p>

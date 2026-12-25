@@ -47,9 +47,9 @@ export function AuthField({
 }) {
   return (
     <div>
-      <label htmlFor={id} className="mb-1.5 flex items-baseline justify-between text-[14px] font-medium">
+      <label htmlFor={id} className="mb-2 flex items-baseline justify-between text-[15px] font-medium">
         {label}
-        {hint ? <span className="text-[13px] font-normal text-faint">{hint}</span> : null}
+        {hint ? <span className="text-[14px] font-normal text-faint">{hint}</span> : null}
       </label>
       {children}
     </div>
@@ -87,14 +87,14 @@ export function PasswordInput({
         placeholder={placeholder}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="fb-input !h-11 !pr-[68px] !text-[16px]"
+        className="au-field !pr-[76px]"
       />
       <button
         type="button"
         onClick={onToggle}
         aria-label={shown ? "Hide password" : "Show password"}
         aria-pressed={shown}
-        className="absolute right-0.5 top-0.5 h-10 w-[58px] rounded-md text-[13.5px] font-medium text-muted transition-colors hover:text-ink"
+        className="absolute inset-y-0 right-1.5 w-[62px] rounded-xl text-[14.5px] font-medium text-muted transition-colors hover:text-ink"
       >
         {shown ? "Hide" : "Show"}
       </button>

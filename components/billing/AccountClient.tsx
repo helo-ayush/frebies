@@ -2,13 +2,12 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { CalendarDays, CalendarX2, Coins, CreditCard, Gift, History as HistoryIcon, RotateCcw, SlidersHorizontal, Undo2, type LucideIcon } from "lucide-react";
+import { CalendarDays, CalendarX2, Coins, CreditCard, Gift, RotateCcw, SlidersHorizontal, Undo2, type LucideIcon } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthContext";
 import { CreditOffers } from "@/components/billing/CreditOffers";
 import { useCredits } from "@/components/billing/CreditsProvider";
 import { DayMeter } from "@/components/billing/DayMeter";
 import {
-  DAILY_FREE_CREDITS,
   SUPPORT_HREF,
   creditWord,
   dailyLine,
@@ -18,12 +17,14 @@ import {
 } from "@/components/billing/format";
 import { mergeNewest } from "@/components/billing/rules";
 import { TEXT_LINK } from "@/components/billing/styles";
+import { Clay } from "@/components/clay/Clay";
 import { AppIcon } from "@/components/icons/AppIcon";
-import { buttonClasses } from "@/components/ui/Button";
+import { Roll } from "@/components/ui/Roll";
 import { sanitizeRedirectUrl } from "@/lib/auth/clerk-config";
 import { LedgerBrowserError, ledgerBrowser, type HistoryItem } from "@/lib/billing/ledger-browser";
 import { CREDITS_LIVE } from "@/lib/site/business";
 import { FREE_OFFER } from "@/lib/site/offer";
+import "./billing.css";
 
 /**
  * /account: the signed-in person's balances, pass, today's daily credits and history (GET /v1/history,
@@ -81,9 +82,9 @@ const KIND_ICON: Partial<Record<HistoryItem["kind"], LucideIcon>> = {
 /** A run shows its tool; credits coming in show what they are. */
 function EntryIcon({ item }: { item: HistoryItem }) {
   const path = item.kind === "hold" || item.kind === "capture" ? RUN_PATH[item.tool ?? ""] : undefined;
-  if (path) return <AppIcon path={path} className="mt-px shrink-0 self-start text-ink" />;
+  if (path) return <AppIcon path={path} size={19} className="mt-0.5 shrink-0 self-start text-ink" />;
   const Icon = item.kind === "expire" ? (item.reason === "plan_ended" ? CalendarX2 : RotateCcw) : (KIND_ICON[item.kind] ?? Coins);
-  return <Icon size={18} strokeWidth={1.9} aria-hidden className="mt-px shrink-0 self-start text-faint" />;
+  return <Icon size={19} strokeWidth={1.7} aria-hidden className="mt-0.5 shrink-0 self-start text-faint" />;
 }
 
 type HistoryState = "waiting" | "loading" | "ready" | "more" | "error";
@@ -187,54 +188,54 @@ function History({ ready, failed, updatedAt }: { ready: boolean; failed: boolean
 
   return (
     <section aria-labelledby="history-title">
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 id="history-title" className="text-[18px] font-semibold tracking-[-0.018em]">
+      <div className="bl-head">
+        <h2 id="history-title" className="app-h2">
           History
         </h2>
-        <p className="text-[13px] text-faint">Newest first, in your time zone</p>
+        <p>Newest first, in your time zone</p>
       </div>
       {state === "waiting" || state === "loading" ? (
-        <div className={`${CARD} divide-y divide-line`}>
+        <div className="bl-days">
           <p className="sr-only">Loading…</p>
-          {[0, 1, 2].map((row) => (
-            <div key={row} aria-hidden className="flex h-[60px] items-center gap-3.5 px-5">
-              <Bone className="h-[18px] w-[18px]" />
-              <Bone className="h-3.5 w-32" />
-              <Bone className="ml-auto h-3.5 w-8" />
+          <div className="bl-date" aria-hidden>
+            <span className="bl-bone h-4 w-16" />
+            <div>
+              {[0, 1, 2].map((row) => (
+                <div key={row} className="flex h-[60px] items-center gap-4">
+                  <span className="bl-bone h-5 w-5" />
+                  <span className="bl-bone h-4 w-40" />
+                  <span className="bl-bone ml-auto h-6 w-10" />
+                </div>
+              ))}
             </div>
-          ))}
+          </div>
         </div>
       ) : rows.length === 0 && state !== "error" ? (
-        <div className={`${CARD} flex items-center gap-3.5 px-5 py-4`}>
-          <HistoryIcon size={18} strokeWidth={1.9} aria-hidden className="shrink-0 text-faint" />
-          <p className="text-[14px] leading-[1.5] text-muted">Nothing yet. Your daily credits, runs and purchases appear here.</p>
-        </div>
+        <p className="rounded-2xl bg-hover px-6 py-7 text-[16px] leading-[1.5] text-muted">Nothing yet. Your daily credits, runs and purchases appear here.</p>
       ) : rows.length > 0 ? (
-        <div className={`${CARD} overflow-hidden`}>
+        <div className="bl-days">
           {days.map((day) => (
-            <div key={day.key} className="border-line [&+&]:border-t">
-              <h3 className="fb-num border-b border-line bg-canvas px-5 py-2 text-[12.5px] font-medium text-muted sm:px-5">{day.name}</h3>
-              <ol className="divide-y divide-line">
+            <div key={day.key} className="bl-date">
+              <h3 className="fb-num">{day.name}</h3>
+              <ol>
                 {day.rows.map(({ row: { item, words }, index }) => (
                   <li
                     key={`${item.at}-${item.kind}-${index}`}
                     ref={index === firstNew ? firstNewRef : undefined}
                     tabIndex={index === firstNew ? -1 : undefined}
-                    className="flex items-center gap-3.5 px-5 py-3 -outline-offset-2"
+                    className="bl-entry"
                   >
                     <EntryIcon item={item} />
                     <div className="min-w-0 flex-1">
-                      <p className="text-[14px] font-medium leading-5">{words!.label}</p>
-                      <p className="text-[13px] leading-[1.45] text-muted">
+                      <p className="text-[16px] leading-6">{words!.label}</p>
+                      <p className="text-[14.5px] leading-[1.45] text-muted">
                         <time dateTime={new Date(item.at).toISOString()} className="fb-num">
                           {TIME.format(new Date(item.at))}
                         </time>
-                        {words!.detail ? ` · ${words!.detail}` : null}
+                        {words!.detail ? `, ${words!.detail}` : null}
                       </p>
                     </div>
-                    <p className={`fb-num shrink-0 text-right text-[14.5px] ${item.change > 0 ? "font-semibold" : "font-medium text-muted"}`}>
-                      {signed(item.change)}
-                    </p>
+                    <p className={`bl-change ${item.change > 0 ? "" : "text-muted"}`}>{signed(item.change)}</p>
                   </li>
                 ))}
               </ol>
@@ -242,10 +243,10 @@ function History({ ready, failed, updatedAt }: { ready: boolean; failed: boolean
           ))}
         </div>
       ) : null}
-      <div aria-live="polite" className="mt-3 flex flex-wrap items-center gap-3">
+      <div aria-live="polite" className="mt-4 flex flex-wrap items-center gap-3 lg:pl-[176px]">
         {state === "error" ? (
           <>
-            <p className="text-[14px] text-danger">{error}</p>
+            <p className="text-[15px] text-danger">{error}</p>
             <button type="button" onClick={() => void load(items.length > 0 ? cursor : null, items.length > 0 ? "more" : "first")} className={TEXT_LINK}>
               Try again
             </button>
@@ -255,12 +256,12 @@ function History({ ready, failed, updatedAt }: { ready: boolean; failed: boolean
             type="button"
             onClick={() => void load(cursor, "more")}
             disabled={state === "more"}
-            className={buttonClasses("secondary", "md", "min-h-10")}
+            className="app-key h-11 !rounded-full px-5 text-[15px] font-medium"
           >
             {state === "more" ? "Loading…" : "Load more"}
           </button>
         ) : state === "ready" && rows.length > 0 && items.length > 50 ? (
-          <p ref={endRef} tabIndex={-1} className="text-[13.5px] text-muted outline-offset-2">
+          <p ref={endRef} tabIndex={-1} className="text-[15px] text-muted outline-offset-2">
             That&apos;s all your history.
           </p>
         ) : null}
@@ -270,51 +271,40 @@ function History({ ready, failed, updatedAt }: { ready: boolean; failed: boolean
 }
 
 /** The page's column. */
-const PAGE = "mx-auto max-w-[880px] px-[var(--fb-pad)] pb-20 pt-[clamp(28px,5vh,56px)]";
+const PAGE = "mx-auto max-w-[1500px] px-3 pb-20 max-lg:pt-1";
 
-const CARD = "rounded-xl border border-line bg-panel";
-
-/** A grey bar where words or a number will be. */
-function Bone({ className }: { className: string }) {
-  return <span className={`block animate-pulse rounded-md bg-active motion-reduce:animate-none ${className}`} />;
-}
-
-/** One kind of credits: its name, how many are left, what happens to them. */
+/** One kind of credits: how many are left, its name, what happens to them. */
 function Kind({ name, value, meter, children }: { name: string; value: ReactNode; meter?: ReactNode; children: ReactNode }) {
   return (
-    <div className="px-5 py-4 sm:py-5">
-      <div className="flex items-baseline justify-between gap-4">
-        <dt className="text-[14px] font-medium">{name}</dt>
-        <dd className="fb-num text-[18px] font-semibold leading-6 tracking-[-0.02em]">{value}</dd>
-      </div>
-      {meter}
-      <p className="fb-num mt-1 text-[13px] leading-[1.5] text-muted">{children}</p>
+    <div>
+      <dt>{name}</dt>
+      <dd className="bl-count">{value}</dd>
+      {meter ? <dd aria-hidden>{meter}</dd> : null}
+      <dd className="bl-note">{children}</dd>
     </div>
   );
 }
 
 function Heading({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="mb-3">
-      <h2 className="text-[18px] font-semibold tracking-[-0.018em]">{title}</h2>
-      <p className="mt-0.5 text-[14px] leading-[1.5] text-muted">{children}</p>
+    <div className="bl-head">
+      <h2 className="app-h2">{title}</h2>
+      <p>{children}</p>
     </div>
   );
 }
 
-/** The balance card's shape while the account is read. */
-function BalanceBones() {
+/** The balances' shape while the account is read. */
+function Bones() {
   return (
-    <div aria-hidden className="overflow-hidden rounded-2xl border border-line bg-panel">
-      <div className="px-5 py-6">
-        <Bone className="h-10 w-44" />
-        <Bone className="mt-3 h-3.5 w-60 max-w-full" />
-      </div>
-      <div className="border-t border-line px-5 py-5">
-        <Bone className="h-4 w-28" />
-        <Bone className="mt-3.5 h-2 w-full" />
-        <Bone className="mt-3 h-3.5 w-52 max-w-full" />
-      </div>
+    <div aria-hidden className="bl-have">
+      {[0, 1, 2].map((one) => (
+        <div key={one}>
+          <span className="bl-bone h-4 w-20" />
+          <span className="bl-bone mt-3 h-9 w-24" />
+          <span className="bl-bone mt-3 h-4 w-40 max-w-full" />
+        </div>
+      ))}
     </div>
   );
 }
@@ -335,30 +325,38 @@ export function AccountClient() {
     return (
       <div className={PAGE}>
         <p className="sr-only">Loading…</p>
-        <BalanceBones />
+        <div data-room="audio" className="bl-room is-account in-room">
+          <span aria-hidden className="bl-bone h-[88px] w-52" />
+          <Bones />
+        </div>
       </div>
     );
   }
 
   if (!isSignedIn) {
     return (
-      <div className="mx-auto max-w-[440px] px-[var(--fb-pad)] pb-20 pt-[clamp(48px,14vh,132px)] text-center">
-        {CREDITS_LIVE ? <DayMeter left={DAILY_FREE_CREDITS} perDay={DAILY_FREE_CREDITS} className="mx-auto mb-6 h-2 w-[180px]" /> : null}
-        <h1 className="text-[24px] font-semibold tracking-[-0.02em]">Sign in to see your credits</h1>
-        <p className="mt-2 text-balance text-[15px] leading-[1.5] text-muted">
-          Your balance, your pass and everything your credits went on. {FREE_OFFER.sentence}
-        </p>
-        <div className="mt-6 space-y-2">
-          <Link href={`/sign-in?redirect_url=${back}`} className="fb-run">
-            <span className="fb-run-label">Sign in</span>
-          </Link>
-          <Link href={`/sign-up?redirect_url=${back}`} className={buttonClasses("secondary", "lg", "w-full rounded-lg")}>
-            Create a free account
-          </Link>
+      <div className={PAGE}>
+        <div data-room="audio" data-clay-area className="bl-room in-room lg:!min-h-[calc(100dvh-var(--fb-bar)-40px)]">
+          <Clay name="coin" lively playable />
+          <h1 className="app-h1">
+            Sign in to see <span className="whitespace-nowrap">your credits</span>
+          </h1>
+          <p className="bl-lead">Your balance, your pass and everything your credits went on. {FREE_OFFER.sentence}</p>
+          <div className="mt-8 flex flex-wrap gap-2.5">
+            <Link href={`/sign-in?redirect_url=${back}`} className="fb-run">
+              Sign in
+            </Link>
+            <Link href={`/sign-up?redirect_url=${back}`} className="bl-soft max-[860px]:w-full">
+              Create a free account
+            </Link>
+          </div>
+          <p className="mt-7 text-[15px] leading-[1.5] text-[var(--on-room-2)]">
+            The free tools never need an account.{" "}
+            <Link href="/pricing" className="bl-link">
+              How credits work
+            </Link>
+          </p>
         </div>
-        <p className="mt-5 text-[13.5px] leading-[1.5] text-muted">
-          The free tools never need an account. <Link href="/pricing" className={TEXT_LINK}>How credits work</Link>
-        </p>
       </div>
     );
   }
@@ -369,99 +367,91 @@ export function AccountClient() {
   return (
     <div className={PAGE}>
       {CREDITS_LIVE ? null : (
-        <p className="mb-5 rounded-lg bg-hover px-4 py-3 text-[14px] leading-[1.5]">
+        <p className="mb-3 rounded-2xl bg-hover px-5 py-4 text-[15px] leading-[1.5]">
           Credits aren&apos;t switched on yet. Until they are, the AI tools are free for signed-in accounts, within daily
           limits.
         </p>
       )}
-      <div className="overflow-hidden rounded-2xl border border-line bg-panel">
-        <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-5 px-5 py-6">
-          <div className="min-w-0">
+      <div data-room={frozen ? "plain" : "audio"} data-clay-area className="bl-room is-account in-room">
+        <header>
+          <Clay name="coin" lively={!frozen} playable />
+          {balance ? (
+            <h1 className="bl-total">
+              <Roll value={balance.total} text={balance.total.toLocaleString("en-IN")} />{" "}
+              <small>{balance.total === 1 ? "credit" : "credits"}</small>
+            </h1>
+          ) : (
+            <h1 className="app-h1">Your credits</h1>
+          )}
+          <p className="bl-lead break-words">
             {balance ? (
-              <h1 className="fb-num flex flex-wrap items-baseline gap-x-2.5 leading-none">
-                <span className="text-[44px] font-semibold tracking-[-0.045em]">{balance.total.toLocaleString("en-IN")}</span>{" "}
-                <span className="text-[17px] font-medium tracking-[-0.015em] text-muted">
-                  {balance.total === 1 ? "credit" : "credits"}
-                </span>
-              </h1>
-            ) : (
-              <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.025em]">Your credits</h1>
-            )}
-            <p className="mt-2.5 break-words text-[13.5px] leading-[1.5] text-muted">
-              {balance ? (
-                <>
-                  {frozen
-                    ? "On hold"
-                    : balance.held > 0
-                      ? `${creditWord(balance.held)} held by runs still going`
-                      : balance.total === 0
-                        ? "Nothing to spend yet"
-                        : "Ready to spend"}
-                  {user?.email ? " · " : null}
-                </>
-              ) : null}
-              {user?.email ? `Signed in as ${user.email}` : null}
-            </p>
-          </div>
+              <>
+                {frozen
+                  ? "On hold"
+                  : balance.held > 0
+                    ? `${creditWord(balance.held)} held by runs still going`
+                    : balance.total === 0
+                      ? "Nothing to spend yet"
+                      : "Ready to spend"}
+                {user?.email ? ". " : null}
+              </>
+            ) : null}
+            {user?.email ? <span className="inline-block">Signed in as {user.email}</span> : null}
+          </p>
           {balance && !frozen ? (
-            <a href="#passes" className={buttonClasses("primary", "md", "min-h-10")}>
+            <a href="#passes" className="fb-run mt-6">
               Get credits
             </a>
           ) : null}
         </header>
 
-        <section aria-label="Balances" className="border-t border-line">
+        <section aria-label="Balances">
           {status === "off" ? (
-            <p className="px-5 py-5 text-[14px] text-muted">Your balance shows here once credits are switched on.</p>
+            <p className="bl-lead">Your balance shows here once credits are switched on.</p>
           ) : balance ? (
-            <dl className="grid divide-y divide-line sm:grid-cols-2">
-              <div className="sm:col-span-2">
-                <Kind
-                  name="Daily credits"
-                  value={
-                    daily?.eligible ? (
-                      <>
-                        {balance.daily} <span className="text-[14px] font-medium tracking-normal text-muted">of {daily.perDay}</span>
-                      </>
-                    ) : (
-                      String(balance.daily)
-                    )
-                  }
-                  meter={daily?.eligible ? <DayMeter left={balance.daily} perDay={daily.perDay} className="mb-2.5 mt-2.5 h-2" /> : null}
-                >
-                  {dailyLine(daily, credits.dailyResetsAt, now)}
-                </Kind>
-              </div>
-              <div className="sm:border-r sm:border-line">
-                <Kind name={plan?.name ? `${plan.name} pass` : "Pass"} value={balance.plan.toLocaleString("en-IN")}>
-                  {plan ? (
-                    <>Ends {dateTimeText(plan.expiresAt)}</>
-                  ) : (
+            <dl className="bl-have">
+              <Kind
+                name="Daily"
+                value={
+                  daily?.eligible ? (
                     <>
-                      No pass running. <a href="#passes" className={TEXT_LINK}>See passes</a>
+                      {balance.daily} <small>of {daily.perDay}</small>
                     </>
-                  )}
-                </Kind>
-              </div>
-              <div>
-                <Kind name="Top-up" value={balance.topup.toLocaleString("en-IN")}>
-                  Never expire
-                </Kind>
-              </div>
+                  ) : (
+                    String(balance.daily)
+                  )
+                }
+                meter={daily?.eligible ? <DayMeter left={balance.daily} perDay={daily.perDay} className="mb-2.5 mt-1.5" /> : null}
+              >
+                {dailyLine(daily, credits.dailyResetsAt, now)}
+              </Kind>
+              <Kind name={plan?.name ? `${plan.name} pass` : "Pass"} value={balance.plan.toLocaleString("en-IN")}>
+                {plan ? (
+                  <>Ends {dateTimeText(plan.expiresAt)}</>
+                ) : (
+                  <>
+                    No pass running.{" "}
+                    <a href="#passes" className="bl-link">
+                      See passes
+                    </a>
+                  </>
+                )}
+              </Kind>
+              <Kind name="Top-up" value={balance.topup.toLocaleString("en-IN")}>
+                Never expire
+              </Kind>
             </dl>
           ) : (
-            <div className="px-5 py-5 text-[14px]" aria-live="polite">
+            <div aria-live="polite">
               {status === "loading" || status === "idle" ? (
                 <>
                   <p className="sr-only">Loading your credits…</p>
-                  <Bone className="h-4 w-28" />
-                  <Bone className="mt-3.5 h-2 w-full" />
-                  <Bone className="mt-3 h-3.5 w-52 max-w-full" />
+                  <Bones />
                 </>
               ) : (
                 <>
-                  <p>{error?.message ?? "Your credits couldn't be loaded."}</p>
-                  <button type="button" onClick={() => void credits.refresh()} className={`mt-2 ${TEXT_LINK}`}>
+                  <p className="text-[16px]">{error?.message ?? "Your credits couldn't be loaded."}</p>
+                  <button type="button" onClick={() => void credits.refresh()} className="fb-run mt-5">
                     Try again
                   </button>
                 </>
@@ -469,12 +459,11 @@ export function AccountClient() {
             </div>
           )}
           {note || frozen ? (
-            <div className="space-y-1 border-t border-line px-5 py-4 text-[13.5px] leading-[1.5] text-muted">
+            <div className="mt-6 space-y-1 text-[15px] leading-[1.5]">
               {frozen ? (
                 <p>
-                  <span className="font-medium text-ink">This account is on hold.</span> Credits can&apos;t be used or bought
-                  right now.{" "}
-                  <Link href={SUPPORT_HREF} className={TEXT_LINK}>
+                  <span className="font-medium">This account is on hold.</span> Credits can&apos;t be used or bought right now.{" "}
+                  <Link href={SUPPORT_HREF} className="bl-link">
                     Contact support
                   </Link>
                 </p>
@@ -486,7 +475,7 @@ export function AccountClient() {
       </div>
 
       {status !== "loading" && error && balance ? (
-        <p className="mt-3 text-[13.5px] text-muted">
+        <p className="mt-3 text-[15px] text-muted">
           These numbers may be out of date: {error.message}{" "}
           <button type="button" onClick={() => void credits.refresh()} className={TEXT_LINK}>
             Try again
@@ -495,7 +484,7 @@ export function AccountClient() {
       ) : null}
 
       {CREDITS_LIVE ? (
-        <div className="mt-12">
+        <div className="mt-[clamp(36px,6.5vh,60px)]">
           {/* A change of signed-in account starts the history over: one person's entries never mix with another's. */}
           <History
             key={user?.id ?? "none"}
@@ -508,7 +497,7 @@ export function AccountClient() {
 
       <CreditOffers
         returnTo="/account"
-        sectionClassName="mt-12"
+        sectionClassName="mt-[clamp(44px,8vh,76px)]"
         passesHeading={
           <Heading title="Monthly passes">
             30 days of credits, paid once, with no autopay. <Link href="/pricing" className={TEXT_LINK}>How credits work</Link>

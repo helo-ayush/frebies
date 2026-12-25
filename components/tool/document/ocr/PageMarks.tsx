@@ -1,10 +1,11 @@
+import type { CSSProperties } from "react";
 import type { Match } from "./find-words";
 import type { PageLine } from "./model";
 
 const lengthOf = (line: PageLine) => line.words[line.words.length - 1]?.to ?? 0;
 const onLine = (line: PageLine) => `translate(${line.x} ${line.y}) rotate(${(Math.atan2(line.uy, line.ux) * 180) / Math.PI})`;
 
-/** The lines read so far, lit up on the page. */
+/** The lines read so far, gone over with a marker. */
 export function ReadMarks({ lines }: { lines: PageLine[] }) {
   return (
     <>
@@ -17,8 +18,8 @@ export function ReadMarks({ lines }: { lines: PageLine[] }) {
             width={lengthOf(line) + line.size * 0.16}
             height={line.size * 0.96}
             rx={line.size * 0.14}
-            fill="rgb(242 85 44)"
-            fillOpacity={0.2}
+            fill="rgb(255 190 40)"
+            fillOpacity={0.42}
           />
         </g>
       ))}
@@ -48,5 +49,18 @@ export function MatchMarks({ matches, current }: { matches: Match[]; current: Ma
         );
       })}
     </>
+  );
+}
+
+/** The lamp over a page: the light stands at the lowest line read so far, the paper under it is still in the dark. */
+export function PageLamp({ at, waiting, done }: { /** 0 to 1 from the top. */ at: number; waiting?: boolean; done?: boolean }) {
+  return (
+    <span aria-hidden className="ppr-scan" data-lit={done || undefined} data-wait={waiting || undefined} style={{ "--y": Math.min(1, Math.max(0, at)).toFixed(4) } as CSSProperties}>
+      <span className="ppr-scan-dark" />
+      <span className="ppr-scan-rail">
+        <span className="ppr-scan-glow" />
+        <span className="ppr-scan-lamp" />
+      </span>
+    </span>
   );
 }

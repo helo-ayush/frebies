@@ -77,10 +77,18 @@ export function CropArea({ store, page, box }: { store: EditorStore; page: Page;
         height: box.h,
         borderWidth: px(1.5),
         borderStyle: "solid",
-        boxShadow: "0 0 0 9999px rgba(29,28,31,0.42)",
-        clipPath: "inset(-9999px)",
       }}
     >
+      {/* What goes: only the paper darkens, not the table around it. */}
+      <span
+        aria-hidden
+        className="pointer-events-none absolute"
+        style={{
+          inset: 0,
+          boxShadow: "0 0 0 9999px rgb(44 30 6 / 0.46)",
+          clipPath: `inset(${Math.min(0, whole.y - box.y)}px ${Math.min(0, box.x + box.w - whole.x - whole.w)}px ${Math.min(0, box.y + box.h - whole.y - whole.h)}px ${Math.min(0, whole.x - box.x)}px)`,
+        }}
+      />
       {HANDLES.map((handle) => (
         <span
           key={`${handle.x}${handle.y}`}

@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Eraser, Trash2, Upload, X } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { X } from "lucide-react";
 import { ToolTabs } from "@/components/tool/kit";
-import { inkPath, strokePath, toSvg } from "./engine/shapes";
+import { Parts } from "./Art";
+import { SheetHead } from "./dialogs/Sheet";
+import { inkParts, toSvg } from "./engine/shapes";
 import { faceCss, faceOf, registerLibrary } from "./engine/fonts";
 import { DEFAULT_STYLE, uid, type InkObject, type TextObject } from "./model";
 import type { EditorStore } from "./store";
-import { BarButton } from "./ui";
 
 /** A signature, kept in this browser only. */
 type Saved =
@@ -148,6 +149,7 @@ export function SignDialog({
         stroke: item.color,
         width: 1.8,
         marker: false,
+        nib: true,
       };
       store.add(at.page, ink);
     } else if (item.kind === "type") {
@@ -262,54 +264,43 @@ export function SignDialog({
       onPointerDown={(event) => {
         if (event.target === event.currentTarget) event.currentTarget.close();
       }}
-      className="m-auto max-h-[calc(100dvh-24px)] w-[min(640px,calc(100vw-24px))] max-w-none overflow-y-auto rounded-2xl bg-panel p-0 text-ink shadow-pop outline-none focus-visible:outline-none"
+      className="ped-dialog"
+      style={{ "--ped-wide": "700px" } as CSSProperties}
     >
       {open ? (
-        <div>
-          <div className="flex h-14 items-center justify-between pl-6 pr-3">
-            <p className="text-[16px] font-semibold tracking-[-0.015em]">Sign</p>
-            <BarButton label="Close" slot="viewer-close" onClick={() => ref.current?.close()} >
-              <X size={17} aria-hidden />
-            </BarButton>
-          </div>
+        <>
+          <SheetHead title="Sign" onClose={() => ref.current?.close()} />
 
-          {saved.length > 0 ? (
-            <div className="px-6 pb-6 pt-1">
-              <p className="mb-2.5 text-[13.5px] font-semibold">
-                Yours <span className="font-normal text-muted">kept in this browser only</span>
-              </p>
-              <ul className="flex flex-wrap gap-2.5">
-                {saved.map((item) => (
-                  <li key={item.id} className="relative">
-                    <button
-                      type="button"
-                      aria-label="Use this signature"
-                      onClick={() => put(item)}
-                      className="fb-ed-paper grid h-[74px] w-[176px] place-items-center overflow-hidden rounded-lg border border-line-strong bg-white px-3 hover:border-faint"
-                    >
-                      <Preview item={item} />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Forget this signature"
-                      title="Forget this signature"
-                      data-slot="signature-remove"
-                      onClick={() => {
-                        const list = saved.filter((other) => other.id !== item.id);
-                        setSaved(list);
-                        writeSaved(list);
-                      }}
-                      className="fb-ed-paper absolute right-1 top-1 grid h-7 w-7 place-items-center rounded-sm !text-[#585858] hover:bg-danger-soft hover:!text-danger"
-                    >
-                      <Trash2 size={13} aria-hidden />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-8 pb-5 max-sm:px-5">
+            {saved.length > 0 ? (
+              <div className="pb-8">
+                <p className="mb-3 text-[14px] text-muted">Yours, kept in this browser only</p>
+                <ul className="flex flex-wrap gap-x-4 gap-y-3.5">
+                  {saved.map((item) => (
+                    <li key={item.id} className="ped-slipped group relative">
+                      <button type="button" aria-label="Use this signature" onClick={() => put(item)} className="ped-paperslip">
+                        <Preview item={item} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Forget this signature"
+                        title="Forget this signature"
+                        data-slot="signature-remove"
+                        onClick={() => {
+                          const list = saved.filter((other) => other.id !== item.id);
+                          setSaved(list);
+                          writeSaved(list);
+                        }}
+                        className="ped-forget"
+                      >
+                        <X size={14} strokeWidth={2} aria-hidden />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
 
-          <div className="px-6 pb-6 pt-1">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <ToolTabs<Mode>
                 label="How to sign"
@@ -322,7 +313,7 @@ export function SignDialog({
                 ]}
               />
               {mode === "upload" ? null : (
-                <div role="group" aria-label="Ink" className="flex gap-1">
+                <div role="group" aria-label="Ink" className="flex gap-0.5">
                   {COLORS.map((item) => (
                     <button
                       key={item}
@@ -330,9 +321,9 @@ export function SignDialog({
                       aria-label={`Ink ${item}`}
                       aria-pressed={color === item}
                       onClick={() => setColor(item)}
-                      className={`grid h-9 w-9 place-items-center rounded-full transition-colors ${color === item ? "bg-active" : "hover:bg-hover"}`}
+                      className="ped-inkpot"
                     >
-                      <span className="block h-5 w-5 rounded-full border border-ink/40" style={{ background: item }} />
+                      <span style={{ background: item }} />
                     </button>
                   ))}
                 </div>
@@ -341,7 +332,7 @@ export function SignDialog({
 
             <div className="mt-4">
               {mode === "draw" ? (
-                <div className="fb-ed-paper relative overflow-hidden rounded-xl border border-line-strong bg-white">
+                <div className="ped-pad fb-ed-paper">
                   <svg
                     ref={pad}
                     viewBox="0 0 600 220"
@@ -350,31 +341,27 @@ export function SignDialog({
                     role="img"
                     aria-label="Draw your signature here"
                   >
-                    <line x1="40" y1="168" x2="560" y2="168" stroke="#cfcfcb" strokeWidth="1" strokeDasharray="5 5" />
-                    {strokes.map((stroke, i) => (
+                    {/* The line to sign on, ruled by hand. */}
+                    <path d="M42 170.5C150 168.600 262 171.400 372 169.800S508 170.900 558 169.400" fill="none" stroke="#d9c9a4" strokeWidth="1.6" strokeLinecap="round" />
+                    <path d="M45 151l11 13M57 150.500 44.500 164.500" fill="none" stroke="#cdb988" strokeWidth="1.8" strokeLinecap="round" />
+                    {inkParts({ strokes, w: 1, h: 1, stroke: color, width: 4, nib: true }).map((part, i) => (
                       <path
                         key={i}
-                        d={toSvg(strokePath(stroke, 1, 1))}
-                        fill="none"
-                        stroke={color}
-                        strokeWidth="4"
+                        d={toSvg(part.path)}
+                        fill={part.fill ?? "none"}
+                        stroke={part.stroke ?? "none"}
+                        strokeWidth={part.width}
                         strokeLinecap="round"
                         strokeLinejoin="round"
                       />
                     ))}
                   </svg>
                   {strokes.length > 0 ? (
-                    <button
-                      type="button"
-                      data-slot="signature-clear"
-                      onClick={() => setStrokes([])}
-                      className="absolute right-2 top-2 flex h-8 items-center gap-1.5 rounded-md bg-hover px-2.5 text-[13px] font-medium transition-colors hover:bg-active"
-                    >
-                      <Eraser size={15} aria-hidden />
+                    <button type="button" data-slot="signature-clear" onClick={() => setStrokes([])} className="ped-in ped-padkey">
                       Clear
                     </button>
                   ) : (
-                    <span className="pointer-events-none absolute inset-0 grid place-items-center pb-6 text-[14.5px] text-faint">
+                    <span className="pointer-events-none absolute inset-0 grid place-items-center pb-3 text-[24px] text-[#75653f]" style={fontCss("lib:caveat")}>
                       Draw your name here
                     </span>
                   )}
@@ -387,21 +374,12 @@ export function SignDialog({
                     placeholder="Type your name"
                     aria-label="Your name"
                     maxLength={60}
-                    className="fb-input"
+                    className="ped-field !h-12 !text-[16px]"
                   />
-                  <div role="group" aria-label="Handwriting" className="mt-4 grid gap-2.5 sm:grid-cols-3">
+                  <div role="group" aria-label="Handwriting" className="mt-5 grid gap-3.5 sm:grid-cols-3">
                     {FONTS.map((id) => (
-                      <button
-                        key={id}
-                        type="button"
-                        aria-pressed={font === id}
-                        onClick={() => setFont(id)}
-                        className={`grid h-[84px] place-items-center overflow-hidden rounded-lg border border-line-strong bg-white px-3 ${font === id ? "!border-ink ring-1 ring-ink" : "transition-colors hover:border-faint"}`}
-                      >
-                        <span
-                          className="max-w-full truncate text-[30px] leading-[1.4]"
-                          style={{ ...fontCss(id), color }}
-                        >
+                      <button key={id} type="button" aria-pressed={font === id} onClick={() => setFont(id)} className="ped-paperslip ped-hands">
+                        <span className="max-w-full truncate px-1 text-[32px] leading-[1.45]" style={{ ...fontCss(id), color }}>
                           {text.trim() || "Your name"}
                         </span>
                       </button>
@@ -410,26 +388,22 @@ export function SignDialog({
                 </>
               ) : (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => file.current?.click()}
-                    className={`grid h-[180px] w-full place-items-center rounded-xl border border-dashed border-line-strong transition-colors ${image ? "bg-white" : "hover:bg-hover"}`}
-                  >
+                  <button type="button" onClick={() => file.current?.click()} className={`ped-pad fb-ed-paper grid h-[210px] w-full place-items-center px-6 ${image ? "" : "ped-photo"}`}>
                     {image ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={image} alt="Your signature" className="max-h-[160px] max-w-[92%] object-contain" />
+                      <img src={image} alt="Your signature" className="ped-in max-h-[170px] max-w-[92%] object-contain" />
                     ) : (
-                      <span className="flex items-center gap-2 text-[14px] font-medium">
-                        <Upload size={17} aria-hidden />
+                      <span className="text-[15px] font-medium underline decoration-[#cdb988] underline-offset-[5px]">
                         Choose a photo of your signature
                       </span>
                     )}
                   </button>
-                  <p className="mt-2 text-[13px] text-muted">The paper is taken away, so only the ink is left.</p>
+                  <p className="mt-3 text-[14px] text-muted">The paper is taken away, so only the ink is left.</p>
                   <input
                     ref={file}
                     type="file"
                     accept="image/*"
+                    aria-label="Photo of your signature"
                     className="hidden"
                     onChange={(event) => {
                       const picked = event.target.files?.[0];
@@ -444,19 +418,18 @@ export function SignDialog({
                 </>
               )}
               {problem ? (
-                <p role="alert" className="mt-2 text-[13.5px] text-danger">
+                <p role="alert" className="mt-3 text-[14px] text-danger">
                   {problem}
                 </p>
               ) : null}
             </div>
-
           </div>
-          <div className="sticky bottom-0 border-t border-line bg-panel px-6 py-3.5">
-            <button type="button" disabled={!ready} onClick={use} className="fb-btn ml-auto !flex w-fit max-sm:w-full">
+          <div className="ped-foot">
+            <button type="button" disabled={!ready} onClick={use} className="fb-btn ml-auto !flex !h-11 w-fit !px-6 !text-[15px] max-sm:w-full">
               Place it on the page
             </button>
           </div>
-        </div>
+        </>
       ) : null}
     </dialog>
   );
@@ -480,17 +453,5 @@ function Preview({ item }: { item: Saved }) {
   const w = 150;
   const h = (w * item.h) / Math.max(1, item.w);
   const fit = Math.min(1, 56 / Math.max(1, h));
-  const ink = { strokes: item.strokes, w: w * fit, h: h * fit } as InkObject;
-  return (
-    <svg width={w * fit} height={h * fit} className="overflow-visible" aria-hidden>
-      <path
-        d={toSvg(inkPath(ink))}
-        fill="none"
-        stroke={item.color}
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
+  return <Parts parts={inkParts({ strokes: item.strokes, w: w * fit, h: h * fit, stroke: item.color, width: 1.8, nib: true })} w={w * fit} h={h * fit} />;
 }

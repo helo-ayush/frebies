@@ -334,7 +334,7 @@ function Body({
           );
         })}
 
-        <nav aria-label="Policies" className="mt-6 flex flex-wrap gap-x-3 gap-y-1 px-2.5 text-[12.5px] text-faint">
+        <nav aria-label="Policies" className="mt-6 flex flex-wrap gap-x-3 gap-y-1 px-2.5 text-[13px] text-faint">
           {PAGE_LINKS.map((link) => (
             <Link key={link.href} href={link.href} onClick={onNavigate} className="transition-colors hover:text-ink">
               {link.label}
@@ -369,7 +369,7 @@ function ToolRow({ tool, on, row, onNavigate }: { tool: Tool; on: boolean; row: 
       >
         <AppIcon path={tool.path} size={17} className="shrink-0" />
         <span className="min-w-0 flex-1 truncate">{tool.name}</span>
-        {tag ? <span className={`text-[12px] ${on ? "opacity-70" : "text-faint"}`}>{tag}</span> : null}
+        {tag ? <span className={`text-[13px] ${on ? "text-[color:var(--on-room-2)]" : "text-faint"}`}>{tag}</span> : null}
       </Link>
     </li>
   );

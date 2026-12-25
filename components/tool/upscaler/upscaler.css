@@ -1,0 +1,65 @@
+/* Upscaler: the picture is judged on a neutral stage (viewer/viewer.css); only the wait has the colour of the room. */
+
+/* A sentence from the tool, floating over the stage. */
+:root[data-app] .up-says { position: absolute; z-index: 14; left: 50%; top: 8px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; width: max-content; max-width: min(620px, calc(100% - 24px)); padding: 4px 4px 4px 20px; border-radius: 24px; font-size: 14.5px; line-height: 1.4; background: rgb(var(--c-raised)); color: rgb(var(--c-ink)); box-shadow: 0 1px 2px rgb(30 20 10 / 0.07), 0 18px 34px -16px rgb(30 20 10 / 0.42); animation: up-says 0.42s cubic-bezier(0.3, 1.36, 0.5, 1); }
+@keyframes up-says { from { opacity: 0; transform: translate(-50%, -18px); } }
+
+/* ---------- The samples of the empty page ---------- */
+:root[data-app] .up-samples { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 6px; font-size: 14.5px; color: var(--on-room-2); }
+:root[data-app] .up-samples > button { height: 40px; padding: 0 12px; border-radius: 99px; font-weight: 500; color: var(--on-room); transition: background-color 0.18s; }
+:root[data-app] .up-samples > button:hover { background: color-mix(in srgb, var(--on-room) 11%, transparent); }
+
+/* ---------- The wait ---------- */
+:root[data-app] .up-wait { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; border-radius: var(--r-room); color: var(--on-room); background: radial-gradient(110% 100% at 30% 0%, color-mix(in srgb, var(--room) 86%, #ffd9b0), var(--room) 52%, var(--room-2)); animation: up-in 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
+:root[data-app] .up-tiles { container-type: size; display: grid; flex: 1; min-height: 0; place-items: center; margin: 44px 48px 8px; }
+:root[data-app] .up-tiles > canvas { display: block; filter: drop-shadow(0 22px 20px color-mix(in srgb, var(--clay-shade) 62%, transparent)); }
+:root[data-app] .up-words { display: flex; align-items: center; justify-content: center; gap: 22px; min-height: 132px; padding: 14px 28px 30px; }
+:root[data-app] .up-words > .app-big { min-width: 2.1em; text-align: right; }
+:root[data-app] .up-quiet { margin-top: 4px; font-size: 15px; line-height: 1.4; color: var(--on-room-2); font-variant-numeric: tabular-nums; }
+@keyframes up-in { from { opacity: 0; } }
+
+/* ---------- Scale and quality ---------- */
+:root[data-app] .up-pick { position: relative; isolation: isolate; display: grid; grid-template-columns: 1fr 1fr; padding: 4px; border-radius: 20px; background: rgb(var(--c-active)); }
+:root[data-app] .up-pick > i { position: absolute; z-index: -1; inset: 4px auto 4px 4px; width: calc(50% - 4px); border-radius: 16px; background: rgb(var(--c-key)); box-shadow: var(--key-shadow); transition: transform 0.45s cubic-bezier(0.3, 1.36, 0.5, 1); }
+:root[data-app] .up-pick > button { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; padding: 12px 14px 13px; border-radius: 16px; text-align: left; color: rgb(var(--c-muted)); transition: color 0.18s; }
+:root[data-app] .up-pick > button:is(:hover, [aria-checked="true"]) { color: rgb(var(--c-ink)); }
+:root[data-app] .up-pick > button > :first-child { font-size: 15px; font-weight: 500; }
+:root[data-app] .up-pick > button > :first-child.is-figure { font-family: var(--font-host), system-ui, sans-serif; font-size: 42px; font-weight: 300; line-height: 1; letter-spacing: -0.045em; }
+:root[data-app] .up-pick > button > :last-child:not(:first-child) { margin-top: 5px; font-size: 13.5px; color: rgb(var(--c-muted)); font-variant-numeric: tabular-nums; white-space: nowrap; }
+:root[data-app] .up-pick > button:disabled { opacity: 0.45; }
+
+/* ---------- What was made before ---------- */
+:root[data-app] .up-shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 30px 22px; padding: 6px 24px 40px 4px; }
+:root[data-app] .up-photo { position: relative; display: block; width: 100%; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 16px; box-shadow: 0 16px 26px -18px rgb(30 20 10 / 0.45); transition: transform 0.4s cubic-bezier(0.3, 1.36, 0.5, 1), box-shadow 0.3s; }
+:root[data-app] .up-photo > img { width: 100%; height: 100%; object-fit: cover; }
+:root[data-app] button.up-photo { cursor: pointer; outline-offset: 3px; }
+@media (hover: hover) { :root[data-app] .up-card:hover button.up-photo { transform: translateY(-5px); box-shadow: 0 28px 34px -22px rgb(30 20 10 / 0.55); } }
+:root[data-app] .up-card[data-shown] button.up-photo { box-shadow: 0 0 0 3px rgb(var(--c-canvas)), 0 0 0 5.5px rgb(var(--c-ink)); }
+:root[data-app] .up-going { display: flex; flex-direction: column; justify-content: flex-end; padding: 16px 18px 18px; background: var(--room); color: var(--on-room); font-size: 15px; box-shadow: none; }
+:root[data-app] .up-going > .app-big { font-size: 48px; margin-bottom: 4px; }
+:root[data-app] .up-going > div { height: 8px; margin-top: 14px; overflow: hidden; border-radius: 99px; background: color-mix(in srgb, var(--on-room) 18%, transparent); }
+:root[data-app] .up-going > div > span { display: block; height: 100%; border-radius: 99px; background: var(--on-room); transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
+:root[data-app] .up-lost { display: flex; align-items: flex-start; padding: 16px 18px; background: rgb(var(--c-hover)); color: rgb(var(--c-ink)); font-size: 14.5px; line-height: 1.45; box-shadow: none; }
+:root[data-app] .up-keys { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 2px; padding: 3px; }
+:root[data-app] .up-keys > div > button { width: 38px; height: 38px; border-radius: 99px; }
+@media (hover: hover) {
+  :root[data-app] .up-keys { opacity: 0; transition: opacity 0.16s, transform 0.3s cubic-bezier(0.3, 1.36, 0.5, 1); transform: translateY(6px); }
+  :root[data-app] .up-card:is(:hover, :focus-within) .up-keys { opacity: 1; transform: translateY(-5px); }
+}
+:root[data-app] .up-none { padding: 2px 4px 44px; font-size: 15.5px; color: rgb(var(--c-muted)); }
+
+@media (max-width: 1023px) {
+  :root[data-app] .up-shelf { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 14px; padding: 4px 16px 32px; }
+  :root[data-app] .up-none { padding: 2px 16px 32px; }
+  :root[data-app] .up-wait { margin: 8px; min-height: max(420px, calc(100svh - var(--fb-bar) - var(--fb-dock, 92px) - 24px)); }
+  :root[data-app] .up-tiles { margin: 28px 22px 4px; }
+}
+@media (max-width: 640px) {
+  :root[data-app] .up-words { gap: 14px; }
+  :root[data-app] .up-words > .app-h2 { font-size: 20px; }
+  :root[data-app] .up-keys > div > button, :root[data-app] .up-keys > .vw-key { width: 42px; height: 42px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-app] :is(.up-pick > i, .up-photo, .up-keys) { transition: none; }
+  :root[data-app] :is(.up-says, .up-wait) { animation: none; }
+}

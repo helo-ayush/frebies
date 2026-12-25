@@ -64,10 +64,10 @@ export function FindBar({ store }: { store: EditorStore }) {
     <div
       role="search"
       aria-label="Find and replace"
-      className="absolute right-4 top-4 z-[6] w-[min(436px,calc(100%-24px))] rounded-xl bg-raised p-2 max-sm:right-3 max-sm:top-3 shadow-pop fb-ed-pop"
+      className="ped-find fb-ed-pop"
     >
       <div className="flex items-center">
-        <Search size={16} strokeWidth={1.9} className="ml-2.5 shrink-0 text-faint max-sm:hidden" aria-hidden />
+        <Search size={16} strokeWidth={1.9} className="ml-3 shrink-0 text-faint max-sm:hidden" aria-hidden />
         <input
           ref={input}
           value={text}
@@ -83,7 +83,7 @@ export function FindBar({ store }: { store: EditorStore }) {
           }}
           placeholder="Find"
           aria-label="Find"
-          className="h-9 min-w-0 flex-1 rounded-md bg-transparent px-2 text-[14px] outline-none focus-visible:outline-none"
+          className="h-10 min-w-0 flex-1 bg-transparent px-2.5 text-[15px] outline-none focus-visible:outline-none"
         />
         <span role="status" className="fb-num shrink-0 px-2 text-[13px] text-muted">
           {find.searching ? (
@@ -100,7 +100,7 @@ export function FindBar({ store }: { store: EditorStore }) {
           label="Capitals matter"
           active={find.how.matchCase}
           onClick={() => look({ matchCase: !find.how.matchCase })}
-          className="!px-1 [@media(pointer:fine)]:!min-w-8"
+          className="!px-0"
         >
           <CaseSensitive size={18} aria-hidden />
         </BarButton>
@@ -108,7 +108,7 @@ export function FindBar({ store }: { store: EditorStore }) {
           label="Whole words only"
           active={find.how.whole}
           onClick={() => look({ whole: !find.how.whole })}
-          className="!px-1 [@media(pointer:fine)]:!min-w-8"
+          className="!px-0"
         >
           <WholeWord size={17} aria-hidden />
         </BarButton>
@@ -117,7 +117,7 @@ export function FindBar({ store }: { store: EditorStore }) {
           hint="Shift Enter"
           disabled={count === 0}
           onClick={() => store.findStep(-1)}
-          className="!px-1 [@media(pointer:fine)]:!min-w-8"
+          className="!px-0"
         >
           <ChevronUp size={17} aria-hidden />
         </BarButton>
@@ -126,7 +126,7 @@ export function FindBar({ store }: { store: EditorStore }) {
           hint="Enter"
           disabled={count === 0}
           onClick={() => store.findStep(1)}
-          className="!px-1 [@media(pointer:fine)]:!min-w-8"
+          className="!px-0"
         >
           <ChevronDown size={17} aria-hidden />
         </BarButton>
@@ -146,13 +146,13 @@ export function FindBar({ store }: { store: EditorStore }) {
           }}
           placeholder="Replace with"
           aria-label="Replace with"
-          className="h-9 min-w-0 flex-1 rounded-md border border-line-strong bg-raised px-2.5 text-[13.5px] outline-none transition-colors hover:border-faint/70 focus:border-ink focus-visible:outline-none"
+          className="ped-field !h-10 min-w-0 flex-1 !rounded-full"
         />
         <button
           type="button"
           disabled={count === 0}
           onClick={() => void replace(false)}
-          className={`${QUIET} shrink-0 !px-3 !text-[13px]`}
+          className={`${QUIET} shrink-0 !px-4`}
         >
           Replace
         </button>
@@ -160,13 +160,13 @@ export function FindBar({ store }: { store: EditorStore }) {
           type="button"
           disabled={count === 0}
           onClick={() => void replace(true)}
-          className={`${QUIET} shrink-0 !px-3 !text-[13px]`}
+          className={`${QUIET} shrink-0 !px-4`}
         >
           All
         </button>
       </div>
       {note ? (
-        <p role="status" className="px-2.5 pb-1 pt-2 text-[13px] text-muted">
+        <p role="status" className="px-3 pb-1 pt-2.5 text-[14px] text-muted">
           {note}
         </p>
       ) : null}

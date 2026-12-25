@@ -2,11 +2,10 @@
 
 import { Suspense, useEffect, useState, useRef, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowRightLeft, Download, ImagePlus, Loader2, Square } from "lucide-react";
+import { ArrowRightLeft, ImagePlus, Square } from "lucide-react";
 import {
   ActionRow,
   DownloadAction,
-  FileRow,
   Note,
   PrimaryAction,
   QuickPick,
@@ -14,14 +13,16 @@ import {
   StartOverAction,
   StudioFrame,
   StudioStage,
-  ToolIcon,
 } from "@/components/tool/kit";
-import { FileThumb, Filmstrip } from "@/components/tool/viewer/Filmstrip";
-import { ImageViewer, ViewTabs, type ViewMode } from "@/components/tool/viewer/ImageViewer";
+import { useHeldFile } from "@/components/tool/paid/useHeldFile";
+import { Filmstrip } from "@/components/tool/viewer/Filmstrip";
+import { ImageViewer, type ViewMode } from "@/components/tool/viewer/ImageViewer";
 import { StudioDropzone } from "@/components/tool/studio/StudioDropzone";
 import { stripSource, useImageQueue } from "@/components/tool/studio/useImageQueue";
 import type { StudioImage } from "@/components/tool/studio/types";
 import { SizeMeter } from "@/components/tool/compress/SizeMeter";
+import { Spread } from "@/components/tool/compress/Spread";
+import { PILL_ROOM, StageFile } from "@/components/tool/compress/StageFile";
 import {
   ImageConvertSettings,
   type ConvertSettings,
@@ -54,6 +55,7 @@ import {
   releaseCanvas,
 } from "@/lib/image/decode";
 import { failureSummary, imageErrorMessage } from "@/lib/image/errors";
+import { asFileList } from "@/lib/held-file";
 import { zipFiles } from "@/lib/image/zip";
 
 /** An image that could not be converted with the settings in `settingsKey`. */
@@ -96,11 +98,14 @@ function ImageConvertStudioInner() {
     onDrop,
     removeItem,
     clearAll,
+    acceptFiles,
   } = useImageQueue({
     // No limit on file size or count: everything runs on this device.
     formatHint: "JPG, PNG, WebP, AVIF, HEIC, SVG, TIFF, BMP or ICO",
     thumbnails: true,
   });
+
+  useHeldFile(activeItem?.file ?? null, (file, _settings, more) => acceptFiles(asFileList(file, more)));
 
   const [available, setAvailable] = useState<EncodeFormat[]>(ALL_ENCODE_FORMATS);
   const [format, setFormat] = useState<EncodeFormat>("webp");
@@ -125,7 +130,9 @@ function ImageConvertStudioInner() {
   const [sharpenAmount, setSharpenAmount] = useState(0);
   const [grayscale, setGrayscale] = useState(false);
 
-  const [viewMode, setViewMode] = useState<ViewMode>("after");
+  const [viewMode, setViewMode] = useState<ViewMode>("compare");
+  /** A batch opens as prints on a table; a click on one shows it large. */
+  const [table, setTable] = useState(true);
   const [notice, setNotice] = useState<string | null>(null);
   const [noticeTone, setNoticeTone] = useState<"success" | "error" | "info">("success");
   const [busy, setBusy] = useState(false);
@@ -515,6 +522,7 @@ function ImageConvertStudioInner() {
       return;
     }
     setBusy(true);
+    setTable(true);
     setNotice(null);
     setProgress({ current: 0, total: items.length });
     stopRef.current = false;
@@ -733,6 +741,7 @@ function ImageConvertStudioInner() {
 
   function startOver() {
     clearAll();
+    setTable(true);
     setFailures({});
     setNotice(null);
   }
@@ -851,65 +860,105 @@ function ImageConvertStudioInner() {
             onDrop={onDrop}
             className="flex min-h-0 min-w-0 flex-1 flex-col"
           >
-            <FileRow
-              flush
-              className="border-b border-line"
-              icon={<FileThumb src={stripSource(activeItem)} />}
-              name={activeItem.file.name}
-              meta={
-                <>
-                  {formatBytes(activeItem.file.size)}
-                  {dimensions ? ` · ${dimensions.width} × ${dimensions.height} px` : ""}
-                  {shownResult && resized ? ` → ${shownResult.width} × ${shownResult.height} px` : ""}
-                </>
-              }
-              onReplace={() => openPicker(activeItem.id)}
-              onRemove={() => removeItem(activeItem.id)}
-            >
-              {shownResult ? (
-                <ViewTabs mode={viewMode} onChange={setViewMode} afterLabel="Converted" />
-              ) : null}
-              {isBatch && activeResult ? (
-                <ToolIcon
-                  label={`Save only ${activeResult.name}`}
-                  onClick={() => downloadBlob(activeResult.blob, activeResult.name)}
-                >
-                  <Download size={16} aria-hidden />
-                </ToolIcon>
-              ) : null}
-            </FileRow>
-
-            <ImageViewer
-              title={activeItem.file.name}
-              before={{
-                src: activeItem.preview,
-                width: dimensions?.width ?? shownResult?.width ?? 1,
-                height: dimensions?.height ?? shownResult?.height ?? 1,
-                label: sourceFormat(activeItem.file),
-                note: formatBytes(activeItem.file.size),
-                alt: `Original ${activeItem.file.name}`,
-              }}
-              after={
-                shownResult
-                  ? {
-                      src: shownResult.previewUrl,
-                      width: shownResult.width,
-                      height: shownResult.height,
-                      label: FORMAT_LABEL[shownResult.format],
-                      note: formatBytes(shownResult.bytes),
-                      alt: `Converted ${activeItem.file.name}`,
+            {isBatch && table ? (
+              <Spread
+                label="Images in this batch"
+                running={busy}
+                progress={progress ? Math.max(0, (progress.current - 0.5) / progress.total) : undefined}
+                busyLabel={progress ? `${progress.current} of ${progress.total}` : undefined}
+                dragging={dragging}
+                onAdd={() => openPicker()}
+                onRemove={removeItem}
+                onOpen={(id) => {
+                  setActiveId(id);
+                  setTable(false);
+                }}
+                pieces={items.map((item, index) => {
+                  const made = currentResult(item.id);
+                  const failure = made ? null : currentFailure(item.id);
+                  return {
+                    id: item.id,
+                    name: item.file.name,
+                    src: made ? (made.thumbUrl ?? made.previewUrl) : stripSource(item),
+                    width: made?.width ?? item.width,
+                    height: made?.height ?? item.height,
+                    state: made ? "done" : failure ? "failed" : busy && progress?.current === index + 1 ? "busy" : undefined,
+                    stamp: made ? FORMAT_LABEL[made.format] : undefined,
+                    figure: made ? formatBytes(made.bytes) : failure ? "Not done" : sourceFormat(item.file),
+                    line: made ? made.name : item.file.name,
+                    title: `${item.file.name} · ${formatBytes(item.file.size)}${made ? ` → ${formatBytes(made.bytes)}` : failure ? ` · ${failure.message}` : ""}`,
+                  };
+                })}
+              >
+                <div className="ti-over">
+                  <div className="ti-file">
+                    <div className="vw-pill ti-name">
+                      <p className="!px-4">
+                        <span>{count} images</span>
+                        <span>{formatBytes(items.reduce((sum, item) => sum + item.file.size, 0))}</span>
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </Spread>
+            ) : (
+              <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+                <ImageViewer
+                  title={activeItem.file.name}
+                  topRoom={PILL_ROOM}
+                  lean={Boolean(shownResult)}
+                  before={{
+                    src: activeItem.preview,
+                    width: dimensions?.width ?? shownResult?.width ?? 1,
+                    height: dimensions?.height ?? shownResult?.height ?? 1,
+                    label: sourceFormat(activeItem.file),
+                    note: formatBytes(activeItem.file.size),
+                    alt: `Original ${activeItem.file.name}`,
+                  }}
+                  after={
+                    shownResult
+                      ? {
+                          src: shownResult.previewUrl,
+                          width: shownResult.width,
+                          height: shownResult.height,
+                          label: FORMAT_LABEL[shownResult.format],
+                          note: formatBytes(shownResult.bytes),
+                          alt: `Converted ${activeItem.file.name}`,
+                        }
+                      : null
+                  }
+                  mode={viewMode}
+                  onModeChange={setViewMode}
+                  busy={previewBusy || busy}
+                  busyLabel={busy && progress ? `${progress.current} of ${progress.total}` : "Converting"}
+                  progress={busy && progress && progress.total > 1 ? (progress.current - 0.5) / progress.total : undefined}
+                  dragging={dragging}
+                />
+                {dragging ? null : (
+                  <StageFile
+                    src={stripSource(activeItem)}
+                    name={activeItem.file.name}
+                    meta={
+                      <>
+                        {formatBytes(activeItem.file.size)}
+                        {dimensions ? ` · ${dimensions.width} × ${dimensions.height}` : ""}
+                        {shownResult && resized ? ` → ${shownResult.width} × ${shownResult.height}` : ""}
+                      </>
                     }
-                  : null
-              }
-              mode={viewMode}
-              onModeChange={setViewMode}
-              busy={previewBusy || busy}
-              busyLabel={busy && progress ? `${progress.current} of ${progress.total}` : "Converting"}
-              progress={busy && progress && progress.total > 1 ? (progress.current - 0.5) / progress.total : undefined}
-              dragging={dragging}
-            />
+                    count={count}
+                    onAll={() => setTable(true)}
+                    onAdd={isBatch ? undefined : () => openPicker()}
+                    onReplace={() => openPicker(activeItem.id)}
+                    onRemove={() => removeItem(activeItem.id)}
+                    onSave={isBatch && activeResult ? () => downloadBlob(activeResult.blob, activeResult.name) : undefined}
+                    saveLabel={activeResult ? `Save only ${activeResult.name}` : undefined}
+                    tabs={shownResult ? { mode: viewMode, onChange: setViewMode, afterLabel: "Converted" } : null}
+                  />
+                )}
+              </div>
+            )}
 
-            {isBatch ? (
+            {isBatch && !table ? (
               <Filmstrip
                 label="Images in this batch"
                 addLabel="Add more images"
@@ -933,7 +982,7 @@ function ImageConvertStudioInner() {
               />
             ) : null}
 
-            <div className="app-desk-edge flex shrink-0 gap-2 px-3 pb-3 lg:hidden [&>*]:flex-1">{fileButtons}</div>
+            <div className="flex shrink-0 gap-2 px-3 pb-3 pt-1 lg:hidden [&>*]:flex-1">{fileButtons}</div>
           </div>
         )}
 
@@ -988,19 +1037,16 @@ function ImageConvertStudioInner() {
   );
 }
 
+/** Holds the page's shape for the moment before the tool is ready: the room, empty. */
 function ImageConvertStudioSkeleton() {
   return (
     <StudioFrame label="Image conversion studio">
       <StudioStage flush>
-        <div
-          role="status"
-          className="m-3 flex min-h-[440px] flex-1 items-center justify-center gap-2 rounded-2xl border border-dashed border-line-strong text-[13.5px] text-muted sm:m-5"
-        >
-          <Loader2 size={16} className="animate-spin" aria-hidden />
-          Opening the converter…
+        <div role="status" data-room="image" className="drop-room in-room m-2 !cursor-default lg:m-0">
+          <span className="sr-only">Opening the converter</span>
         </div>
       </StudioStage>
-      <div aria-hidden className="border-line bg-panel max-lg:hidden lg:border-l" />
+      <div aria-hidden className="bg-canvas max-lg:hidden" />
     </StudioFrame>
   );
 }

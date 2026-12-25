@@ -38,12 +38,19 @@ export interface ClayHandle {
 interface Item {
   spec: ClaySpec; piece: Piece | null; scene: THREE.Scene; camera: THREE.PerspectiveCamera; key: THREE.DirectionalLight; sky: THREE.HemisphereLight; floor: THREE.Mesh; rug: THREE.Mesh | null; out: CanvasRenderingContext2D;
   w: number; h: number; seen: boolean; dirty: boolean; dead: boolean; awake: number; owed: number; shown: boolean;
+  /** Its shaders are ready to draw with. */
+  made: boolean;
   pitch: Spring; turn: Spring; open: Spring; job: number;
   /** Seconds this object has been awake. It starts at zero, the pose of its still picture, and stands still while the object rests. */
   clock: number;
   pt: { x: number; y: number; inside: boolean; down: boolean; id: number; sx: number; sy: number; moved: boolean };
   feel: PieceFeel; off(): void;
 }
+
+/** Waits while the page is being scrolled. The still picture stands in, so a new object can wait for the hand to rest. */
+let lastScroll = -1000;
+if (typeof window !== "undefined") window.addEventListener("scroll", () => { lastScroll = performance.now(); }, { capture: true, passive: true });
+const scrolled = async () => { while (performance.now() - lastScroll < 140) await new Promise((ok) => setTimeout(ok, 60)); };
 
 const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -61,6 +68,8 @@ class Engine {
   constructor() {
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas: this.gl, antialias: true, alpha: true }));
     r.setClearColor(0, 0); r.toneMapping = THREE.NeutralToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false;
+    // Asking every new shader for its error log makes the page wait for the graphics chip.
+    r.debug.checkShaderErrors = false;
     this.env = studio(r);
     this.io = new IntersectionObserver((entries) => { for (const e of entries) { const i = this.find(e.target); if (i) { if (e.isIntersecting && !i.seen) i.dirty = true; i.seen = e.isIntersecting; } } this.wake(); }, { rootMargin: "80px" });
     this.ro = new ResizeObserver((entries) => { for (const e of entries) { const i = this.find(e.target); if (i) this.measure(i); } });
@@ -80,7 +89,7 @@ class Engine {
     scene.add(key, key.target, sky, floor);
     const item: Item = {
       spec, piece: null, scene, camera: new THREE.PerspectiveCamera(21, 1, 1, 60), key, sky, floor, rug: null, out: spec.canvas.getContext("2d")!,
-      w: 1, h: 1, seen: false, dirty: true, dead: false, awake: 0, owed: 0, shown: false,
+      w: 1, h: 1, seen: false, dirty: true, dead: false, awake: 0, owed: 0, shown: false, made: false,
       pitch: new Spring(0.13, 40, 12), turn: new Spring(0, 40, 12), open: new Spring(0, 120, 13), job: 0, clock: 0,
       pt: { x: 0, y: 0, inside: false, down: false, id: -1, sx: 0, sy: 0, moved: false },
       feel: { px: 0, py: 0, near: 0, job: 0, open: 0, held: false, time: 0, calm: calm() }, off: () => {},
@@ -90,6 +99,7 @@ class Engine {
     this.io.observe(spec.canvas); this.ro.observe(spec.canvas);
     // One object is built at a time, between frames, so a page full of them never freezes.
     this.building = this.building.then(async () => {
+      await scrolled();
       if (item.dead) return;
       const make = await loadPiece(spec.name);
       await new Promise((r) => setTimeout(r, 0));
@@ -100,8 +110,10 @@ class Engine {
       scene.add(piece.root, item.rug);
       this.colours(item); this.measure(item);
       this.rest(item);
-      await this.renderer.compileAsync(scene, item.camera);
-      item.dirty = true; this.wake();
+      await this.compiled(item);
+      await scrolled();
+      if (item.dead) return;
+      item.made = true; item.dirty = true; this.wake();
     }).catch((error) => { if (!item.dead) console.warn("clay:", error); });
     return {
       job: (v) => { if (item.job !== v) { item.job = v; this.stir(item, 1600); } },
@@ -110,6 +122,15 @@ class Engine {
       repaint: () => this.colours(item),
       free: () => this.drop(item),
     };
+  }
+
+  /** Has the shaders made in the background. Unlike three's own waiting it simply ends when the object leaves the page on the way. */
+  private async compiled(item: Item) {
+    const waiting = this.renderer.compile(item.scene, item.camera);
+    for (let i = 0; i < 900 && waiting.size && !item.dead && !this.dead; i++) {
+      waiting.forEach((m) => { const { currentProgram: made } = this.renderer.properties.get(m) as { currentProgram?: { isReady(): boolean } }; if (!made || made.isReady()) waiting.delete(m); });
+      await new Promise((ok) => setTimeout(ok, waiting.size ? 12 : 0));
+    }
   }
 
   private drop(item: Item) {
@@ -219,7 +240,8 @@ class Engine {
     let any = false, budget = 5; const list = [...this.items], from = this.turnNow++ % Math.max(1, list.length);
     for (let n = 0; n < list.length; n++) {
       const item = list[(from + n) % list.length];
-      if (!item.piece || !item.seen) continue;
+      // Not before its shaders are made: drawing it earlier would make the whole page wait for them.
+      if (!item.piece || !item.made || !item.seen) continue;
       const moving = item.dirty || now < item.awake || item.piece.busy() || item.pitch.busy || item.turn.busy || item.open.busy;
       const breathing = !moving && item.spec.lively && !item.feel.calm;
       if (!moving && !breathing) { item.owed = 0; continue; }

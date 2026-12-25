@@ -1,38 +1,34 @@
 "use client";
 
 import { Field, Segmented } from "@/components/tool/kit";
+import { TextRow } from "@/components/tool/document/DocumentKit";
 import { RailSection } from "@/components/tool/studio/RailSection";
-import { RailSlider } from "@/components/tool/studio/RailSlider";
+import { PercentRail } from "@/components/tool/compress/BigNumber";
 import { RailSwitch } from "@/components/tool/studio/RailSwitch";
-import { RailHint, RailLabel, RailPick } from "@/components/tool/studio/RailControls";
+import { RailLabel, RailPick } from "@/components/tool/studio/RailControls";
 import {
   MARGINS,
   ORIENTATIONS,
   PAGE_SIZES,
   PDF_BACKGROUNDS,
-  PDF_FITS,
-  marginMeta,
   pageSizeMeta,
   type MarginId,
   type PageNumberPosition,
   type PageOrientation,
-  type PdfFit,
+  type PageSizeId,
   type PdfSettings,
 } from "./model";
 
-const ORIENTATION_OPTIONS: { value: PageOrientation; label: string }[] = ORIENTATIONS.map((option) => ({
+const ORIENTATION_OPTIONS: { value: PageOrientation; label: string; title?: string }[] = ORIENTATIONS.map((option) => ({
   value: option.id,
   label: option.label,
+  title: option.id === "auto" ? "Each page turns to match its image" : undefined,
 }));
 
-const MARGIN_OPTIONS: { value: MarginId; label: string }[] = MARGINS.map((option) => ({
+const MARGIN_OPTIONS: { value: MarginId; label: string; title: string }[] = MARGINS.map((option) => ({
   value: option.id,
   label: option.label,
-}));
-
-const FIT_OPTIONS: { value: PdfFit; label: string }[] = PDF_FITS.map((option) => ({
-  value: option.id,
-  label: option.label,
+  title: option.percent ? `${option.percent}% of the page` : "Edge to edge",
 }));
 
 const NUMBER_POSITIONS: { value: PageNumberPosition; label: string }[] = [
@@ -47,6 +43,15 @@ const QUALITY_PRESETS = [
   { label: "Crisp", value: 92 },
 ];
 
+/** Each paper as it would lie next to the others, in pixels: 1 px is about 6 mm. "Fit image" is a photo. */
+const DRAWN: Record<PageSizeId, [width: number, height: number]> = {
+  a4: [34, 48],
+  letter: [35, 45],
+  a5: [24, 34],
+  legal: [35, 57],
+  fit: [44, 32],
+};
+
 export function PdfControls({
   settings,
   onPatch,
@@ -56,77 +61,65 @@ export function PdfControls({
   onPatch: (patch: Partial<PdfSettings>) => void;
   pageCount: number;
 }) {
-  const margin = marginMeta(settings.margin);
   const size = pageSizeMeta(settings.pageSize);
   const fitsImage = settings.pageSize === "fit";
+  const paper = PDF_BACKGROUNDS.find((one) => one.id === settings.background);
 
   return (
     <div className="space-y-7">
       <Field label="Paper size" hint={size.detail}>
-        {/* Five sizes: three keys, then two wider ones, so the last row is full. */}
-        <RailPick
-          label="Paper size"
-          columns={6}
-          className="[&>*]:col-span-2 [&>:nth-child(n+4)]:col-span-3"
-          value={settings.pageSize}
-          options={PAGE_SIZES.map((option) => ({ value: option.id, label: option.label, title: option.detail }))}
-          onChange={(pageSize) => onPatch({ pageSize })}
-        />
+        <div role="group" aria-label="Paper size" data-room="image" className="tp-sizes">
+          {PAGE_SIZES.map((option) => {
+            const [width, height] = DRAWN[option.id];
+            return (
+              <button
+                key={option.id}
+                type="button"
+                aria-pressed={settings.pageSize === option.id}
+                title={option.detail}
+                onClick={() => onPatch({ pageSize: option.id })}
+              >
+                <span aria-hidden style={{ width, height }} />
+                <span>{option.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </Field>
 
-      {!fitsImage && (
-        <Field label="Orientation">
-          <Segmented
-            label="Page orientation"
-            options={ORIENTATION_OPTIONS}
-            value={settings.orientation}
-            onChange={(orientation) => onPatch({ orientation })}
+      {fitsImage ? null : (
+        <>
+          <Field label="Orientation">
+            <Segmented
+              label="Page orientation"
+              options={ORIENTATION_OPTIONS}
+              value={settings.orientation}
+              onChange={(orientation) => onPatch({ orientation })}
+            />
+          </Field>
+
+          <Field label="Margin">
+            <Segmented label="Page margin" options={MARGIN_OPTIONS} value={settings.margin} onChange={(margin) => onPatch({ margin })} />
+          </Field>
+
+          <RailSwitch
+            label="Fill the page"
+            description={settings.fit === "cover" ? "The edges of the image are trimmed." : undefined}
+            checked={settings.fit === "cover"}
+            onChange={(on) => onPatch({ fit: on ? "cover" : "contain" })}
           />
-          {settings.orientation === "auto" ? (
-            <RailHint>Each page turns to match its image.</RailHint>
-          ) : null}
-        </Field>
+        </>
       )}
 
-      {!fitsImage && (
-        <Field
-          label="Margin"
-          hint={settings.margin === "none" ? "Edge to edge" : `${margin.percent}% of the page`}
-        >
-          <Segmented
-            label="Page margin"
-            options={MARGIN_OPTIONS}
-            value={settings.margin}
-            onChange={(next) => onPatch({ margin: next })}
-          />
-        </Field>
-      )}
-
-      {!fitsImage && (
-        <Field label="Image fit">
-          <Segmented
-            label="Image fit"
-            options={FIT_OPTIONS}
-            value={settings.fit}
-            onChange={(fit) => onPatch({ fit })}
-          />
-          <RailHint>
-            {settings.fit === "cover"
-              ? "Fills the page and trims the edges."
-              : "Shows the whole image."}
-          </RailHint>
-        </Field>
-      )}
-
-      <div className="-mx-4 border-t border-line px-4 pt-3 sm:-mx-5 sm:px-5">
+      <div>
         <RailSection
-          title="Paper color & numbers"
+          title="Paper and numbers"
           defaultOpen={false}
-          aside={settings.pageNumbers ? "Numbered" : undefined}
+          aside={settings.pageNumbers ? "Numbered" : settings.background === "white" ? undefined : paper?.label}
         >
-          <div className="space-y-5">
+          <div className="space-y-6">
             <div>
-              <RailLabel>Color</RailLabel>
+              <RailLabel>Paper color</RailLabel>
               <RailPick
                 label="Paper color"
                 columns={3}
@@ -135,11 +128,7 @@ export function PdfControls({
                   value: background.id,
                   label: (
                     <>
-                      <span
-                        aria-hidden
-                        className="h-4 w-4 shrink-0 rounded-full border border-line-strong"
-                        style={{ background: background.value }}
-                      />
+                      <span aria-hidden className="h-4 w-4 shrink-0 rounded-full border border-line-strong" style={{ background: background.value }} />
                       {background.label}
                     </>
                   ),
@@ -151,11 +140,11 @@ export function PdfControls({
             <div>
               <RailSwitch
                 label="Page numbers"
-                description={`“1 / ${pageCount || 1}” at the foot of each page.`}
+                description={`1 / ${pageCount || 1} at the foot of each page.`}
                 checked={settings.pageNumbers}
                 onChange={(checked) => onPatch({ pageNumbers: checked })}
               />
-              {settings.pageNumbers && (
+              {settings.pageNumbers ? (
                 <Segmented
                   label="Page number position"
                   className="mt-3"
@@ -163,62 +152,33 @@ export function PdfControls({
                   value={settings.pageNumberPosition}
                   onChange={(pageNumberPosition) => onPatch({ pageNumberPosition })}
                 />
-              )}
+              ) : null}
             </div>
           </div>
         </RailSection>
 
-        <RailSection
-          title="File name & quality"
-          defaultOpen={false}
-          aside={settings.grayscale ? "B&W" : `${settings.quality}%`}
-        >
-          <div className="space-y-5">
-            <label className="block">
-              <RailLabel>File name</RailLabel>
-              <span className="relative block">
-                <input
-                  type="text"
-                  value={settings.filename}
-                  maxLength={60}
-                  onChange={(event) => onPatch({ filename: event.target.value })}
-                  placeholder="images"
-                  className="h-10 w-full pl-3 pr-12 text-[14px]"
-                />
-                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-faint">
-                  .pdf
-                </span>
-              </span>
-            </label>
-
-            <RailSwitch
-              label="Black & white scan"
-              description="Clean grayscale pages from photos of paper."
-              checked={settings.grayscale}
-              onChange={(checked) => onPatch({ grayscale: checked })}
-            />
+        <RailSection title="Name and quality" defaultOpen={false} aside={settings.grayscale ? "B&W" : `${settings.quality}%`}>
+          <div className="space-y-6">
+            <TextRow label="File name" value={settings.filename} maxLength={60} onChange={(filename) => onPatch({ filename })} placeholder="images" end=".pdf" />
 
             <div>
-              <RailLabel className="!mb-0" value={`${settings.quality}%`}>
-                Image quality
-              </RailLabel>
-              <RailSlider
+              <PercentRail
                 label="PDF image quality"
+                aside="quality"
                 value={settings.quality}
                 min={50}
                 max={100}
-                step={1}
-                onValueChange={(quality) => onPatch({ quality })}
-                className=""
-              />
-              <RailPick
-                className="mt-3"
-                label="Quality presets"
-                value={settings.quality}
-                options={QUALITY_PRESETS}
+                marks={QUALITY_PRESETS}
                 onChange={(quality) => onPatch({ quality })}
               />
             </div>
+
+            <RailSwitch
+              label="Black and white"
+              description="Clean gray pages from photos of paper."
+              checked={settings.grayscale}
+              onChange={(checked) => onPatch({ grayscale: checked })}
+            />
           </div>
         </RailSection>
       </div>

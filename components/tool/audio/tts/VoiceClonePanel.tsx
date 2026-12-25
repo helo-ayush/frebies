@@ -1,16 +1,15 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { Check, Loader2, Mic, Square, Trash2, Upload, X } from "lucide-react";
+import { Loader2, Mic, Square, Trash2, X } from "lucide-react";
 import { AudioPlayer } from "@/components/tool/audio/AudioPlayer";
-import { Note, ToolIcon, ToolText } from "@/components/tool/kit";
-import { buttonClasses } from "@/components/ui/Button";
 import type { SavedCustomVoice } from "./model";
 import {
   MAX_CLONE_SECONDS,
   loadSavedClonedVoices,
   normalizeReferenceAudio,
 } from "./voice-clone-utils";
+import "./say.css";
 
 export type VoiceClonePanelProps = {
   open: boolean;
@@ -204,6 +203,11 @@ export function VoiceClonePanel({
 
   const handleFilePicked = (file: File | undefined | null) => {
     if (!file) return;
+    // Phones call a recording video/webm or video/mp4 at times, and some files come without a type.
+    if (/^(image|text|application)\//.test(file.type) && !/ogg/.test(file.type)) {
+      setError("This is not a recording. Choose a WAV, MP3 or M4A file.");
+      return;
+    }
     if (file.size > 15 * 1024 * 1024) {
       setError("Audio file must be under 15 MB.");
       return;
@@ -228,74 +232,56 @@ export function VoiceClonePanel({
     onSaveVoice(saved);
   };
 
-  return (
-    <section ref={panelRef} aria-label="Voice cloning" className="scroll-mb-[150px] scroll-mt-[76px] space-y-4 rounded-xl border border-line-strong bg-raised p-4 lg:scroll-mb-4 lg:scroll-mt-4">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="text-[15px] font-semibold">Clone a voice</h3>
-          <p className="mt-1 text-[13px] leading-relaxed text-muted">
-            5 to {MAX_CLONE_SECONDS} seconds of clear speech. Longer clips are trimmed.
-          </p>
-        </div>
+  const ring = recording ? Math.min(1, recordSeconds / MAX_CLONE_SECONDS) : 0;
 
-        <ToolIcon
-          label="Close voice cloner"
-          slot="cloner-close"
-          className="-mr-2 -mt-1.5"
+  return (
+    <section
+      ref={panelRef}
+      aria-label="Voice cloning"
+      data-room="audio"
+      data-over={dragActive || undefined}
+      className="say-clone snd-room in-room !m-0 !mt-2 !min-h-0 !overflow-visible scroll-mb-[150px] scroll-mt-[76px] lg:scroll-mb-4 lg:scroll-mt-4"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <h3 className="app-h3 pt-2">{draftAudioBase64 ? "Your sample" : "Clone a voice"}</h3>
+        <button
+          type="button"
+          aria-label="Close voice cloner"
+          title="Close"
+          data-slot="cloner-close"
+          className="snd-key -mr-1.5 -mt-1"
           onClick={() => {
             if (recording) stopRecording();
             onClose();
           }}
         >
-          <X size={16} aria-hidden />
-        </ToolIcon>
+          <X size={18} aria-hidden />
+        </button>
       </div>
 
       {/* Saved voices, only when the parent does not already list them */}
-      {showSavedList && customVoices.length > 0 && (
-        <div>
-          <p className="mb-1.5 text-[12.5px] font-medium text-muted">
-            Saved voices ({customVoices.length} of 4)
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {customVoices.map((entry) => {
-              const selected = activeVoiceId === entry.id;
-              return (
-                <div
-                  key={entry.id}
-                  className={`inline-flex items-center gap-1 rounded-lg py-1 pl-3 pr-1 text-[13px] transition-colors ${
-                    selected ? "bg-active" : "bg-hover hover:bg-active"
-                  }`}
-                >
-                  <button
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => onSelectVoice(entry)}
-                    className="inline-flex items-center gap-1.5 font-medium"
-                  >
-                    {selected && <Check size={12} aria-hidden />}
-                    <span>{entry.name}</span>
-                    {entry.durationLabel && (
-                      <span className="tabular-nums text-muted">{entry.durationLabel}</span>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Delete ${entry.name}`}
-                    onClick={() => onDeleteVoice(entry.id)}
-                    className="grid h-9 w-9 place-items-center rounded-md text-muted transition-colors hover:bg-danger-soft hover:text-danger"
-                  >
-                    <Trash2 size={12} aria-hidden />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+      {showSavedList && customVoices.length > 0 ? (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {customVoices.map((entry) => (
+            <span key={entry.id} className="inline-flex items-center">
+              <button
+                type="button"
+                aria-pressed={activeVoiceId === entry.id}
+                onClick={() => onSelectVoice(entry)}
+                className={`snd-key is-pill ${activeVoiceId === entry.id ? "is-on" : ""}`}
+              >
+                {entry.name}
+              </button>
+              <button type="button" aria-label={`Delete ${entry.name}`} onClick={() => onDeleteVoice(entry.id)} className="snd-key">
+                <Trash2 size={15} aria-hidden />
+              </button>
+            </span>
+          ))}
         </div>
-      )}
+      ) : null}
 
-      {/* Input: record or upload */}
-      {!draftAudioBase64 && (
+      {/* Record, or bring a file */}
+      {!draftAudioBase64 ? (
         <div
           onDragOver={(e) => {
             e.preventDefault();
@@ -307,7 +293,7 @@ export function VoiceClonePanel({
             setDragActive(false);
             handleFilePicked(e.dataTransfer.files?.[0]);
           }}
-          className={`rounded-lg transition-shadow ${dragActive ? "bg-accent-soft ring-2 ring-accent" : ""}`}
+          className="text-center"
         >
           <input
             ref={fileInputRef}
@@ -322,134 +308,105 @@ export function VoiceClonePanel({
             }}
           />
 
-          <div className="grid grid-cols-2 gap-2">
-            {!recording ? (
-              <button
-                type="button"
-                disabled={processing}
-                onClick={startRecording}
-                className={buttonClasses("secondary", "lg", "px-2")}
-              >
-                <Mic size={15} aria-hidden />
-                Record
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={stopRecording}
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-md bg-danger-soft px-2 text-[14px] font-medium tabular-nums text-danger ring-1 ring-inset ring-danger transition-opacity hover:opacity-80"
-              >
-                <Square size={11} className="fill-current" aria-hidden />
-                Stop · {recordSeconds}s
-              </button>
-            )}
-
-            <button
-              type="button"
-              disabled={recording || processing}
-              onClick={() => fileInputRef.current?.click()}
-              className={buttonClasses("secondary", "lg", "px-2")}
-            >
-              <Upload size={15} aria-hidden />
-              Upload
-            </button>
-          </div>
-
-          <p
-            role="status"
-            className={`mt-3 flex items-center justify-center gap-1.5 text-center text-[13px] leading-snug ${
-              recording ? "font-medium text-ink" : "text-muted"
-            }`}
+          <button
+            type="button"
+            disabled={processing}
+            onClick={recording ? stopRecording : startRecording}
+            aria-label={recording ? `Stop recording, ${recordSeconds} seconds` : "Record"}
+            className="say-mic"
           >
+            <svg aria-hidden viewBox="0 0 100 100" fill="none" strokeWidth="4" strokeLinecap="round">
+              {recording ? (
+                <circle cx="50" cy="50" r="47" pathLength={1} stroke="currentColor" strokeDasharray={`${Math.max(0.01, ring)} 1`} />
+              ) : null}
+            </svg>
             {processing ? (
-              <>
-                <Loader2 size={13} className="shrink-0 animate-spin" aria-hidden />
-                Preparing your sample…
-              </>
+              <Loader2 size={28} className="animate-spin" aria-hidden />
             ) : recording ? (
-              `Recording, up to ${MAX_CLONE_SECONDS}s. Speak naturally.`
+              <Square size={24} className="fill-current" aria-hidden />
             ) : (
-              "WAV, MP3 or M4A, up to 15 MB. Or drop a file here."
+              <Mic size={32} strokeWidth={1.8} aria-hidden />
+            )}
+          </button>
+
+          <p role="status" className="min-h-[52px]">
+            {recording ? (
+              <span className="app-big !text-[40px]">{recordSeconds} s</span>
+            ) : (
+              <>
+                <span className="block text-[16px] font-medium">{processing ? "Listening to your sample…" : "Press and talk"}</span>
+                <span className="snd-soft block text-[14px]">5 to {MAX_CLONE_SECONDS} seconds of clear speech</span>
+              </>
             )}
           </p>
+
+          <button
+            type="button"
+            disabled={recording || processing}
+            onClick={() => fileInputRef.current?.click()}
+            title="WAV, MP3 or M4A, up to 15 MB. You can drop a file here too."
+            className="snd-key is-pill mt-3 w-full"
+          >
+            Upload a recording
+          </button>
         </div>
-      )}
+      ) : null}
 
-      {/* Loaded clip: preview, name, save */}
-      {draftAudioBase64 && (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-[14px] font-medium">
-              Sample ready
-              {draftDurationSeconds !== undefined && (
-                <span className="fb-num font-normal text-faint"> {draftDurationSeconds.toFixed(1)} s</span>
-              )}
-            </p>
-            <ToolText onClick={resetDraft}>Replace</ToolText>
-          </div>
-
-          {previewUrl && (
+      {/* The sample: hear it, name it, keep it */}
+      {draftAudioBase64 ? (
+        <div className="mt-2 space-y-2.5">
+          {previewUrl ? (
             <AudioPlayer
               src={previewUrl}
               duration={draftDurationSeconds ?? 1}
               peaks={[]}
               fileName="Voice sample"
               compact
-              quiet
+              flush
+              className="!-mx-1.5 !px-0"
             />
-          )}
+          ) : null}
 
-          <div>
-            <label htmlFor={nameId} className="mb-2 block text-[13.5px] font-medium">
-              Voice name
-            </label>
-            <input
-              id={nameId}
-              type="text"
-              value={voiceName}
-              onChange={(e) => setVoiceName(e.target.value)}
-              maxLength={40}
-              placeholder="e.g. Narrator, Founder, Alex"
-              className="fb-input"
-            />
-          </div>
+          <label htmlFor={nameId} className="sr-only">
+            Voice name
+          </label>
+          <input
+            id={nameId}
+            type="text"
+            value={voiceName}
+            onChange={(e) => setVoiceName(e.target.value)}
+            maxLength={40}
+            placeholder="Whose voice is it?"
+            className="fb-bare say-field"
+          />
 
-          <div>
-            <label htmlFor={transcriptId} className="mb-2 block text-[13.5px] font-medium">
-              What the sample says <span className="font-normal text-faint">(optional)</span>
-            </label>
-            <input
-              id={transcriptId}
-              type="text"
-              value={transcript}
-              onChange={(e) => setTranscript(e.target.value)}
-              maxLength={500}
-              placeholder="Typing the words improves the match"
-              className="fb-input"
-            />
-          </div>
+          <label htmlFor={transcriptId} className="sr-only">
+            What the sample says (optional)
+          </label>
+          <input
+            id={transcriptId}
+            type="text"
+            value={transcript}
+            onChange={(e) => setTranscript(e.target.value)}
+            maxLength={500}
+            placeholder="The words in it, for a closer match"
+            className="fb-bare say-field"
+          />
 
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={resetDraft}
-              className={buttonClasses("secondary", "md", "!h-10 px-2")}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={handleSave}
-              className={buttonClasses("primary", "md", "!h-10 px-2")}
-            >
-              <Check size={14} aria-hidden />
-              Save and use
-            </button>
-          </div>
+          <button type="button" onClick={handleSave} className="snd-key is-pill is-on !mt-4 w-full">
+            Save and use
+          </button>
+          <button type="button" onClick={resetDraft} className="snd-key w-full">
+            Take another one
+          </button>
         </div>
-      )}
+      ) : null}
 
-      {error && <Note tone="error">{error}</Note>}
+      {error ? (
+        <p role="alert" className="mt-3 text-[14.5px] leading-[1.45] text-[#ffb59b]">
+          {error}
+        </p>
+      ) : null}
     </section>
   );
 }

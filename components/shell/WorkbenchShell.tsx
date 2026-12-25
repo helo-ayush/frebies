@@ -27,6 +27,7 @@ export function WorkbenchShell({ children }: { children: ReactNode }) {
   /** True while a drag folds or opens the sidebar, so that jump is animated and the rest of the drag is not. */
   const [snapping, setSnapping] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
   const pathname = usePathname();
 
   useEffect(() => {
@@ -150,11 +151,27 @@ export function WorkbenchShell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [toggleSidebar]);
 
+  /** From the first key of the page straight past the menu. The page can take the focus only for this moment. */
+  const skipMenu = () => {
+    const main = mainRef.current;
+    if (!main) return;
+    main.tabIndex = -1;
+    main.addEventListener("blur", () => main.removeAttribute("tabindex"), { once: true });
+    main.focus({ preventScroll: true });
+  };
+
   return (
     <div
       className="min-h-dvh bg-canvas text-ink"
       style={ready ? ({ "--fb-side": `${collapsed ? SIDE_RAIL : width}px` } as CSSProperties) : undefined}
     >
+      <button
+        type="button"
+        onClick={skipMenu}
+        className="sr-only focus-visible:not-sr-only focus-visible:!fixed focus-visible:left-3 focus-visible:top-2 focus-visible:z-[90] focus-visible:!h-11 focus-visible:rounded-full focus-visible:bg-ink focus-visible:!px-5 focus-visible:text-[15px] focus-visible:font-medium focus-visible:text-on-ink"
+      >
+        Skip the menu
+      </button>
       <Sidebar
         open={navOpen}
         ready={ready}
@@ -190,7 +207,9 @@ export function WorkbenchShell({ children }: { children: ReactNode }) {
           dragging ? "select-none" : ""
         } ${still ? "" : "transition-[padding] duration-200 motion-reduce:transition-none"}`}
       >
-        <main>{children}</main>
+        <main ref={mainRef} className="outline-none">
+          {children}
+        </main>
       </div>
 
       <PointerLight />

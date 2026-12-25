@@ -71,7 +71,7 @@ export function VocalControls({
       disabled={disabled}
       className={`min-w-0 transition-opacity ${disabled ? "opacity-60" : ""}`}
     >
-      <div className="space-y-6 pb-6">
+      <div className="space-y-7 pb-7">
       <Field label="What you need" hint={STEM_HINT[settings.stems]}>
         <Segmented
           label="Stems to extract"
@@ -121,7 +121,7 @@ export function VocalControls({
 
       </div>
 
-      <div className="-mx-4 border-t border-line px-4 pt-3 sm:-mx-5 sm:px-5">
+      <div>
       <RailSection title="Fine-tuning" defaultOpen={false}>
         <div className="space-y-6">
           <Field label="Sample rate" hint={SAMPLE_RATE_HINT[settings.sampleRate]}>

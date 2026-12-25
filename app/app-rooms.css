@@ -24,7 +24,7 @@
 :root[data-app] .app-tabs-pill { position: absolute; z-index: -1; left: 0; top: 4px; bottom: 4px; border-radius: 999px; background: rgb(var(--c-key)); box-shadow: var(--key-shadow); transition: transform 0.42s cubic-bezier(0.3, 1.36, 0.5, 1), width 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
 
 /* ---------- The desk ---------- */
-:root[data-app] .desk { position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center; min-height: clamp(380px, 54vh, 500px); padding: clamp(24px, 3.4vw, 52px); border-radius: 24px; background: var(--room); color: var(--on-room); transition: background-color 0.5s, color 0.3s; }
+:root[data-app] .desk { position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center; min-height: clamp(380px, 54vh, 500px); padding: clamp(24px, 3.4vw, 52px); border-radius: var(--r-room); background: var(--room); color: var(--on-room); transition: background-color 0.5s, color 0.3s; }
 :root[data-app] .desk.is-short { min-height: clamp(280px, 38vh, 360px); }
 /* The colour spreads from the cursor when a file is held over the page. */
 :root[data-app] .desk::before { content: ""; position: absolute; inset: 0; z-index: -2; background: var(--room-2); clip-path: circle(0 at var(--mx, 70%) var(--my, 50%)); transition: clip-path 0.7s cubic-bezier(0.3, 0.7, 0.15, 1); }
@@ -32,7 +32,8 @@
 :root[data-app] .desk-clay { z-index: -1; left: 46%; }
 :root[data-app] .desk-words { width: min(100%, 580px); max-width: 54%; animation: desk-in 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
 @keyframes desk-in { from { opacity: 0; transform: translateY(12px); } }
-:root[data-app] .desk-pick { position: absolute; right: clamp(16px, 2vw, 26px); bottom: clamp(16px, 2vw, 24px); display: inline-flex; align-items: center; gap: 9px; height: 42px; padding: 0 18px 0 14px; border-radius: 999px; font-size: 14.5px; font-weight: 500; background: rgb(var(--c-ink)); color: rgb(var(--c-on-ink)); transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.18s; }
+/* It stands under the box it belongs to. */
+:root[data-app] .desk-pick { position: absolute; left: 73%; translate: -50% 0; bottom: clamp(16px, 2vw, 24px); display: inline-flex; align-items: center; gap: 9px; height: 42px; padding: 0 18px 0 14px; border-radius: 999px; font-size: 14.5px; font-weight: 500; background: rgb(var(--c-ink)); color: rgb(var(--c-on-ink)); transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.18s; }
 :root[data-app] .desk-pick:hover { background: var(--btn-hover); }
 :root[data-app] .desk-pick:active { transform: scale(0.97); }
 :root[data-app] .desk-file { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; font-size: 15.5px; font-weight: 500; }
@@ -49,7 +50,7 @@
   :root[data-app] .desk.is-short { min-height: 0; padding-top: 210px; }
   :root[data-app] .desk-clay { left: 0; bottom: auto; height: 230px; }
   :root[data-app] .desk-words { max-width: none; width: 100%; }
-  :root[data-app] .desk-pick { position: static; margin-top: 18px; justify-content: center; height: 48px; }
+  :root[data-app] .desk-pick { position: static; translate: none; margin-top: 18px; justify-content: center; height: 48px; }
 }
 
 /* ---------- Tool cards ---------- */
@@ -103,15 +104,17 @@
 }
 
 /* ---------- Drop rooms: the empty page of every tool ---------- */
-:root[data-app] .drop-room { position: relative; isolation: isolate; overflow: hidden; display: flex; flex: 1; flex-direction: column; justify-content: flex-end; min-height: 460px; border-radius: 22px; background: var(--room); color: var(--on-room); text-align: center; cursor: pointer; outline-offset: -8px; }
+:root[data-app] .drop-room { position: relative; isolation: isolate; overflow: hidden; display: flex; flex: 1; flex-direction: column; justify-content: flex-end; min-height: 460px; border-radius: var(--r-room); background: var(--room); color: var(--on-room); text-align: center; cursor: pointer; outline-offset: -8px; }
 :root[data-app] .drop-room::before { content: ""; position: absolute; inset: 0; z-index: -2; background: var(--room-2); clip-path: circle(0 at var(--mx, 50%) var(--my, 40%)); transition: clip-path 0.7s cubic-bezier(0.3, 0.7, 0.15, 1); }
 :root[data-app] .drop-room[data-dragging]::before { clip-path: circle(150% at var(--mx, 50%) var(--my, 40%)); }
 :root[data-app] .drop-room > .clay { z-index: -1; }
 :root[data-app] .drop-words { display: flex; flex-direction: column; align-items: center; padding: 0 24px 26px; }
-:root[data-app] .drop-title { font-family: var(--font-host), system-ui, sans-serif; font-weight: 350; font-size: clamp(27px, 2.9vw, 40px); line-height: 1.08; letter-spacing: -0.032em; text-wrap: balance; max-width: 16em; }
+:root[data-app] .drop-title { font-family: var(--font-host), system-ui, sans-serif; font-weight: 350; font-size: clamp(27px, 2.9vw, 40px); line-height: 1.08; letter-spacing: -0.032em; text-wrap: balance; max-width: 16em; margin-inline: auto; }
 :root[data-app] .drop-line { margin-top: 8px; max-width: 46ch; font-size: 15.5px; line-height: 1.45; color: var(--on-room-2); text-wrap: balance; }
 :root[data-app] .drop-small { font-size: 13.5px; color: var(--on-room-2); text-wrap: balance; }
-:root[data-app] .drop-room :focus-visible { outline-color: var(--on-room); }
+/* The ring around what has the focus is seen on any colour. */
+:root[data-app] :is(.desk, .drop-room, .cat-room, .snd-room) { --focus-outline: var(--on-room); }
+:root[data-app] :is(.desk, .drop-room, .cat-room, .snd-room) :is(.ppr-cream, .vw-pill, input) { --focus-outline: rgb(var(--c-ink)); }
 
 /* Buttons take the room's two colours. */
 :root[data-app] .in-room { --btn: var(--on-room); --btn-hover: color-mix(in srgb, var(--on-room) 86%, var(--room)); --btn-text: var(--room); }
@@ -121,17 +124,22 @@
 /* ---------- The studio: a soft stage beside calm controls, no lines between them ---------- */
 @media (min-width: 1024px) {
   :root[data-app] .studio-grid { padding: 0 0 12px 12px; }
-  :root[data-app] .studio-grid > .fb-stage { border-radius: 22px; overflow: hidden; background: rgb(var(--c-hover)); }
+  :root[data-app] .studio-grid > .fb-stage { border-radius: var(--r-room); overflow: hidden; background: rgb(var(--c-hover)); }
   :root[data-app="dark"] .studio-grid > .fb-stage { background: rgb(var(--c-tint)); }
   :root[data-app] .studio-grid > .fb-stage > .drop-room { margin: 0; }
 }
 
 /* ---------- Controls ---------- */
-/* A soft key. Picked: lifted, with an ink edge. */
+/* A soft key. Picked: it takes the colour of the room, like the tool's own row in the sidebar. */
 :root[data-app] .app-key { border-radius: var(--r-lg); background: rgb(var(--c-hover)); color: rgb(var(--c-muted)); transition: background-color 0.16s, color 0.16s, box-shadow 0.16s, transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
 :root[data-app] .app-key:hover:not(:disabled) { background: rgb(var(--c-active)); color: rgb(var(--c-ink)); }
 :root[data-app] .app-key:active:not(:disabled) { transform: scale(0.96); }
-:root[data-app] .app-key.is-on { background: rgb(var(--c-raised)); color: rgb(var(--c-ink)); box-shadow: inset 0 0 0 1.5px rgb(var(--c-ink)); }
+:root[data-app] :is(.app-key.is-on, .app-key.is-on:hover:not(:disabled)) { background: var(--room); color: var(--on-room); }
+:root[data-app] .app-key.is-on :is(.text-muted, .text-faint) { color: var(--on-room-2); }
+:root[data-app] .app-key.is-on .text-ink { color: var(--on-room); }
+/* The round mark of a picked row. */
+:root[data-app] .key-mark { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgb(var(--c-line-strong)); color: transparent; }
+:root[data-app] .is-on > .key-mark { background: var(--on-room); box-shadow: none; color: var(--room); }
 /* A number that is set by hand: big, thin, no box. */
 :root[data-app] .app-count { border: 0; background: transparent; font-family: var(--font-host), system-ui, sans-serif; font-weight: 350; font-size: 30px; letter-spacing: -0.03em; outline-offset: 0; border-radius: 12px; appearance: textfield; }
 :root[data-app] .app-count::-webkit-inner-spin-button { appearance: none; }
@@ -150,3 +158,21 @@
 :root[data-app] .outcome-bar { display: block; height: 12px; border-radius: 99px; background: rgb(var(--c-active)); overflow: hidden; }
 :root[data-app] .outcome-bar > span { display: block; height: 100%; border-radius: 99px; background: var(--room); transition: width 0.7s cubic-bezier(0.3, 1.2, 0.5, 1); }
 @media (max-width: 1023px) { :root[data-app] .outcome { gap: 4px; padding: 2px 0 0; } :root[data-app] .outcome .app-big { font-size: 30px !important; } :root[data-app] .outcome-bar { display: none; } }
+
+/* ---------- The lost page and the error page (components/legal/LostRoom.tsx) ---------- */
+/* Here and not with the company pages, because every page of the app may need it. */
+:root[data-app] .lg-lost { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; justify-content: center; padding: clamp(22px, 4.4vw, 68px); border-radius: var(--r-room); background: var(--room); color: var(--on-room); }
+:root[data-app] .lg-lost > .clay { z-index: -1; left: 48%; }
+:root[data-app] .lg-lost > h1 { max-width: 12ch; }
+:root[data-app] .lg-lost > p { margin-top: 14px; max-width: 34ch; font-size: 17px; line-height: 1.5; color: var(--on-room-2); text-wrap: pretty; }
+:root[data-app] .lg-lost :focus-visible { outline-color: var(--on-room); }
+:root[data-app] .lg-ways { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 30px; }
+:root[data-app] .lg-ways .fb-run { width: fit-content; }
+:root[data-app] .lg-soft { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 46px; padding: 0 20px; border-radius: 999px; font-size: 15px; font-weight: 500; color: var(--on-room); background: color-mix(in srgb, var(--on-room) 10%, transparent); transition: background-color 0.18s, transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
+:root[data-app] .lg-soft:hover { background: color-mix(in srgb, var(--on-room) 17%, transparent); }
+:root[data-app] .lg-soft:active { transform: scale(0.97); }
+@media (max-width: 720px) {
+  :root[data-app] .lg-lost { justify-content: flex-end; }
+  :root[data-app] .lg-lost > .clay { left: 0; bottom: 42%; }
+  :root[data-app] .lg-ways > * { flex: 1 1 100%; }
+}

@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
-import { FilePlus, History, Loader2, Trash2 } from "lucide-react";
+import { X } from "lucide-react";
 import { Dropzone } from "@/components/tool/kit/Dropzone";
-import { ActionDock, Note, StudioFrame, StudioStage } from "@/components/tool/kit";
+import { Working } from "@/components/tool/kit/Working";
+import { ActionDock, StudioFrame, StudioStage } from "@/components/tool/kit";
 import { createRenderQueue } from "@/components/tool/viewer/render-queue";
+import { useHeldFile } from "@/components/tool/paid/useHeldFile";
 import { useFileIntake } from "@/components/tool/studio/useFileIntake";
 import { downloadBlob } from "@/lib/image/encode";
 import { ContextMenu } from "./ContextMenu";
@@ -31,6 +33,8 @@ import { QUIET } from "./ui";
 
 /** Leaving with the browser's back key. */
 const BACK = "back";
+/** Stands for "a document is open": the editor may hold several files, or none. */
+const HERE = typeof File === "undefined" ? null : new File([], "open");
 
 export function EditPdfStudio() {
   const [store] = useState(() => new EditorStore());
@@ -148,7 +152,7 @@ export function EditPdfStudio() {
       if (files.length === 0) return;
       if (store.doc.pages.length === 0) {
         await store.open(files[0]);
-        if (files.length > 1 && store.doc.pages.length > 0) await store.insertFiles(files.slice(1));
+        if (files.length > 1 && store.doc.pages.length > 0) await store.insertFiles(files.slice(1), undefined, true);
         return;
       }
       const images = files.filter(isImage);
@@ -167,6 +171,8 @@ export function EditPdfStudio() {
   );
 
   useFileIntake((files) => void take([...files], null), setDragging);
+  // A file dropped on the dashboard or the home page is brought along.
+  useHeldFile(open ? HERE : null, (file, _, more) => void take([file, ...more], null));
 
   const addFiles = useCallback((at: number) => {
     pageAt.current = at;
@@ -379,38 +385,26 @@ export function EditPdfStudio() {
     if (files.length === 0) return;
     if (store.view.dirty) await keepDraft(store).catch(() => undefined);
     await store.open(files[0]);
-    if (files.length > 1 && store.doc.pages.length > 0) await store.insertFiles(files.slice(1));
+    if (files.length > 1 && store.doc.pages.length > 0) await store.insertFiles(files.slice(1), undefined, true);
   }
 
   if (!open) {
     return (
-      <StudioFrame label="PDF editor" gridClassName="grid">
+      <StudioFrame label="PDF editor" gridClassName="grid lg:px-3 lg:pb-3">
         <StudioStage flush>
           {error ? (
-            <div className="m-3 mb-0">
-              <Note tone="error">{error}</Note>
+            <div data-room="document" className="pointer-events-none absolute inset-x-0 top-0 z-20 flex justify-center px-5 pt-5">
+              <div role="alert" className="ped-say pointer-events-auto max-w-[620px] py-1.5 pl-5 pr-1.5">
+                <span className="min-w-0 py-1.5">{error}</span>
+                <button type="button" aria-label="Dismiss" title="Dismiss" onClick={() => store.setView({ error: null })} className="ped-round">
+                  <X size={17} strokeWidth={1.8} aria-hidden />
+                </button>
+              </div>
               <span aria-hidden className="hidden" data-error={error} />
             </div>
           ) : null}
           {opening ? (
-            <div role="status" className="grid min-h-[420px] flex-1 place-items-center">
-              <div className="grid justify-items-center gap-5">
-                {/* A sheet that is on its way. */}
-                <span
-                  aria-hidden
-                  className="fb-ed-paper grid h-[132px] w-[94px] animate-pulse content-start gap-2 rounded-[4px] bg-white px-3 pt-4 shadow-[0_0_0_1px_rgb(0_0_0/0.07),0_10px_24px_-10px_rgb(0_0_0/0.3)] motion-reduce:animate-none"
-                >
-                  <span className="mb-1 h-[7px] w-3/5 rounded-full bg-line-strong" />
-                  {["w-full", "w-11/12", "w-full", "w-4/5", "w-full", "w-2/3"].map((width, i) => (
-                    <span key={i} className={`h-[5px] rounded-full bg-line ${width}`} />
-                  ))}
-                </span>
-                <p className="flex items-center gap-2 text-[14px] text-muted">
-                  <Loader2 size={16} className="animate-spin" aria-hidden />
-                  Opening your file…
-                </p>
-              </div>
-            </div>
+            <Working label="Opening your file" className="m-2 min-h-[440px] flex-1 lg:m-0" />
           ) : (
             <Dropzone
               title="Drop a file to edit it"
@@ -418,7 +412,7 @@ export function EditPdfStudio() {
               buttonLabel="Choose a file"
               limits="PDF, DOCX, DOC, ODT, RTF, PPTX, XLSX, TXT, HTML, pictures · no file size limit"
               note="Edited in your browser. Nothing is uploaded."
-              minHeightClass="max-lg:min-h-[max(440px,calc(100svh-var(--fb-bar)-24px))] sm:max-lg:min-h-[max(440px,calc(100svh-var(--fb-bar)-40px))] lg:min-h-[440px]"
+              minHeightClass="max-lg:!min-h-[max(440px,calc(100svh-var(--fb-bar)-24px))]"
               onChoose={() => openInput.current?.click()}
               dragging={dragging}
               onDragOver={(event) => {
@@ -438,16 +432,11 @@ export function EditPdfStudio() {
                 className="flex flex-wrap items-center justify-center gap-2"
                 onClick={(event) => event.stopPropagation()}
               >
-                <button
-                  type="button"
-                  onClick={() => setDialog("new")}
-                  className={QUIET}
-                >
-                  <FilePlus size={16} strokeWidth={1.9} className="text-muted" aria-hidden />
+                <button type="button" onClick={() => setDialog("new")} className="ped-onroom">
                   Start a new document
                 </button>
                 {draft ? (
-                  <span className="inline-flex h-9 max-w-full items-center rounded-md border border-line-strong bg-raised pr-0.5 text-[13.5px] [@media(pointer:coarse)]:h-10">
+                  <span className="ped-onroom !gap-0 !p-0">
                     <button
                       type="button"
                       data-slot="draft-open"
@@ -456,11 +445,10 @@ export function EditPdfStudio() {
                           store.setView({ opening: false, error: problem.message }),
                         )
                       }
-                      className="inline-flex h-full min-w-0 items-center gap-2 rounded-md px-3 font-medium transition-colors hover:bg-hover"
+                      className="inline-flex h-full min-w-0 items-center gap-2 rounded-full pl-[18px] pr-2"
                     >
-                      <History size={16} strokeWidth={1.9} className="shrink-0 text-muted" aria-hidden />
-                      <span className="max-w-[220px] truncate">Go on with {draft.name}</span>
-                      <span className="fb-num shrink-0 text-[12.5px] font-normal text-muted max-sm:hidden">
+                      <span className="max-w-[240px] truncate">Go on with {draft.name}</span>
+                      <span className="fb-num shrink-0 font-normal text-[var(--on-room-2)] max-sm:hidden">
                         {new Date(draft.time).toLocaleString(undefined, {
                           day: "numeric",
                           month: "short",
@@ -478,9 +466,9 @@ export function EditPdfStudio() {
                         setDraft(null);
                         void forgetDraft().catch(() => undefined);
                       }}
-                      className="grid h-8 w-8 shrink-0 place-items-center rounded-[7px] text-faint transition-colors hover:bg-danger-soft hover:text-danger"
+                      className="ped-onroom-end"
                     >
-                      <Trash2 size={15} aria-hidden />
+                      <X size={17} strokeWidth={1.8} aria-hidden />
                     </button>
                   </span>
                 ) : null}
@@ -496,12 +484,14 @@ export function EditPdfStudio() {
   return (
     <section
       aria-label="PDF editor"
-      className={`fb-editor flex min-h-0 flex-col bg-canvas ${
+      data-full={full || undefined}
+      className={`fb-editor ped-shell flex min-h-0 flex-col bg-canvas ${
         full
           ? "fixed inset-0 z-[80]"
           : "max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:top-[var(--fb-bar)] max-lg:z-30 lg:h-[calc(100dvh-var(--fb-bar))] lg:min-h-[540px]"
       }`}
     >
+      <div className="ped-table">
       <Ribbon
         store={store}
         rail={rail}
@@ -535,17 +525,13 @@ export function EditPdfStudio() {
         onAddFiles={addFiles}
       />
       {error ? (
-        <div className="relative shrink-0 border-b border-line bg-danger-soft">
-          <p role="alert" className="px-4 py-2.5 pr-24 text-[13.5px] text-danger">
-            {error}
-          </p>
-          <button
-            type="button"
-            onClick={() => store.setView({ error: null })}
-            className="absolute right-2 top-1/2 h-8 -translate-y-1/2 rounded-md px-3 text-[13px] font-medium text-danger hover:bg-danger/10"
-          >
-            Dismiss
-          </button>
+        <div className="pointer-events-none relative z-[7] flex h-0 justify-center px-3">
+          <div role="alert" className="ped-say pointer-events-auto mt-2 h-fit max-w-[640px] py-1.5 pl-5 pr-1.5">
+            <span className="min-w-0 py-1">{error}</span>
+            <button type="button" onClick={() => store.setView({ error: null })} className="ped-text !h-9">
+              Dismiss
+            </button>
+          </div>
           <span aria-hidden className="hidden" data-error={error} />
         </div>
       ) : null}
@@ -567,7 +553,6 @@ export function EditPdfStudio() {
               })
             }
             onClose={() => setRail(false)}
-            className="max-lg:absolute max-lg:inset-y-0 max-lg:left-0 max-lg:z-[8] max-lg:shadow-pop"
           />
         ) : null}
         <Stage
@@ -578,13 +563,14 @@ export function EditPdfStudio() {
         />
       </div>
 
-      <ActionDock pinned={false} className="!border-b-0 border-t !px-3 !pb-[max(0.625rem,env(safe-area-inset-bottom))] !pt-2.5 lg:hidden">
+      <ActionDock pinned={false} className="!border-0 !bg-transparent !px-3 !pb-[max(0.625rem,env(safe-area-inset-bottom))] !pt-2 !shadow-none lg:hidden">
         <div className="mx-auto h-12 sm:max-w-[360px]">
           <div className="flex h-full">
             <SaveKey store={store} onSave={saveIn} onMore={() => setDialog("save")} />
           </div>
         </div>
       </ActionDock>
+      </div>
 
       <ContextMenu
         store={store}
@@ -642,23 +628,24 @@ function LeaveDialog({
       ref={ref}
       aria-label="Leave the editor"
       onClose={onStay}
-      className="m-auto w-[min(420px,calc(100vw-24px))] rounded-2xl bg-panel p-0 text-ink shadow-pop"
+      className="ped-dialog"
+      style={{ "--ped-wide": "480px" } as CSSProperties}
     >
-      <div className="p-6">
-        <p className="text-[16px] font-semibold tracking-[-0.015em]">Leave without saving?</p>
-        <p className="mt-1.5 text-[13.5px] leading-normal text-muted">
+      <div className="p-8 max-sm:p-6">
+        <p className="app-h2 !text-[clamp(24px,2.4vw,31px)]">Leave without saving?</p>
+        <p className="mt-3 text-[15px] leading-normal text-muted">
           Your changes are kept in this browser, so you can go on with them when you come back.
         </p>
-        <div className="mt-6 flex justify-end gap-2">
+        <div className="mt-7 flex justify-end gap-2">
           <button
             type="button"
             data-slot="file-close"
             onClick={() => to && onLeave(to)}
-            className={`${QUIET} hover:!bg-danger-soft hover:text-danger`}
+            className={`${QUIET} !h-11 hover:!bg-danger-soft hover:text-danger`}
           >
             Leave
           </button>
-          <button type="button" autoFocus onClick={onStay} className="fb-btn">
+          <button type="button" autoFocus onClick={onStay} className="fb-btn !h-11 !px-6 !text-[15px]">
             Keep editing
           </button>
         </div>

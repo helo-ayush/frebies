@@ -32,8 +32,9 @@ export function NoteView({
         <span
           data-note-panel
           onPointerDown={(event) => event.stopPropagation()}
-          className="pointer-events-auto absolute z-[9] block w-[230px] overflow-hidden rounded-xl bg-panel text-ink shadow-pop"
+          className="ped-slip"
           style={{
+            background: `color-mix(in srgb, ${note.color} 62%, #fffdf4)`,
             top: 0,
             [left ? "right" : "left"]: `calc(100% + 6px / var(--z))`,
             transform: "scale(calc(1 / var(--z)))",
@@ -42,8 +43,7 @@ export function NoteView({
           }}
         >
           <span
-            className="flex items-center gap-2 px-3 py-1.5"
-            style={{ background: note.color }}
+            className="flex items-center gap-2 px-4 pt-2.5"
           >
             <input
               value={note.author}
@@ -54,9 +54,9 @@ export function NoteView({
                 store.patch<NoteObject>(note.id, { author: event.target.value }, `author:${note.id}`);
                 store.setPrefs({ author: event.target.value });
               }}
-              className="h-7 min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] placeholder:text-ink/70 font-medium outline-none focus-visible:outline-none"
+              className="h-7 min-w-0 flex-1 border-0 bg-transparent p-0 text-[13.5px] font-medium placeholder:text-ink/70 outline-none focus-visible:outline-none"
             />
-            <span className="fb-num shrink-0 text-[11.5px] text-ink/70">
+            <span className="fb-num shrink-0 text-[12.5px] text-ink/70">
               {new Date(note.date).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
             </span>
           </span>
@@ -67,13 +67,13 @@ export function NoteView({
             placeholder="Write a comment"
             rows={4}
             onChange={(event) => store.patch<NoteObject>(note.id, { text: event.target.value }, `note:${note.id}`)}
-            className="block w-full resize-y border-0 bg-white px-3 py-2.5 text-[13.5px] leading-snug outline-none focus-visible:outline-none"
+            className="block w-full resize-y border-0 bg-transparent px-4 pb-4 pt-1.5 text-[14.5px] leading-snug outline-none placeholder:text-ink/60 focus-visible:outline-none"
           />
         </span>
       ) : note.text !== "" ? (
         <span
           role="tooltip"
-          className="pointer-events-none absolute z-[9] hidden w-max max-w-[220px] whitespace-pre-wrap rounded-md bg-panel px-2.5 py-1.5 text-[13px] shadow-pop leading-snug text-ink group-hover/note:block"
+          className="pointer-events-none absolute z-[9] hidden w-max max-w-[230px] whitespace-pre-wrap rounded-[14px] bg-panel px-4 py-2.5 text-[14px] leading-snug shadow-pop text-ink group-hover/note:block"
           style={{
             top: 0,
             [left ? "right" : "left"]: `calc(100% + 6px / var(--z))`,

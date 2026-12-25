@@ -8,6 +8,7 @@ import { objectBounds } from "./engine/matrix";
 import { layTable } from "./engine/table";
 import {
   adjustPoints,
+  doublePress,
   lineEnds,
   startAdjust,
   startCrop,
@@ -84,15 +85,13 @@ function Grip({
       }}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onPick}
-      className={`pointer-events-auto relative grid shrink-0 touch-none place-items-center border-line-strong bg-white text-ink transition-colors ${look} ${FINGER}`}
+      className={`pointer-events-auto relative grid shrink-0 touch-none place-items-center bg-white text-[#171717] transition-colors ${look} ${FINGER}`}
       style={{
         width: px(24),
         height: px(22),
         cursor,
-        borderWidth: px(1),
-        borderStyle: "solid",
-        borderRadius: px(6),
-        boxShadow: `0 ${px(1)} ${px(4)} rgb(0 0 0 / 0.14)`,
+        borderRadius: px(12),
+        boxShadow: `0 0 0 ${px(0.5)} rgb(0 0 0 / 0.16), 0 ${px(3)} ${px(9)} ${px(-2)} rgb(0 0 0 / 0.28)`,
       }}
     >
       {children}
@@ -139,8 +138,8 @@ export function HoverMove() {
     <span
       aria-hidden
       data-grip
-      className="pointer-events-auto absolute z-[5] hidden place-items-center border-line-strong bg-white text-ink group-hover/move:grid"
-      style={{ left: px(-4), bottom: "100%", marginBottom: px(6), width: px(24), height: px(22), cursor: "move", borderWidth: px(1), borderStyle: "solid", borderRadius: px(6) }}
+      className="pointer-events-auto absolute z-[5] hidden place-items-center bg-white text-[#171717] group-hover/move:grid"
+      style={{ left: px(-4), bottom: "100%", marginBottom: px(6), width: px(24), height: px(22), cursor: "move", borderRadius: px(12), boxShadow: `0 0 0 ${px(0.5)} rgb(0 0 0 / 0.16), 0 ${px(3)} ${px(9)} ${px(-2)} rgb(0 0 0 / 0.28)` }}
     >
       <Move style={{ width: px(12), height: px(12) }} strokeWidth={2} aria-hidden />
     </span>
@@ -257,6 +256,14 @@ export function Frame({
   const base = text ? 4 : 1;
   const out = base + pushY;
   const side = base + pushX;
+  /** A handle that appeared under the second press of a double click on the words: typing was meant. */
+  const typeInstead = (event: ReactPointerEvent) => {
+    if (!text || locked || !alone || !doublePress(store.press, event)) return false;
+    store.press = null;
+    store.caret = { x: event.clientX, y: event.clientY };
+    store.select([id], id);
+    return true;
+  };
 
   return (
     <div
@@ -302,6 +309,7 @@ export function Frame({
               data-handle
               onPointerDown={(event) => {
                 stop(event);
+                if (typeInstead(event)) return;
                 startMove(store, page, [id], event);
               }}
               className="pointer-events-auto absolute cursor-move touch-none"
@@ -324,6 +332,7 @@ export function Frame({
             data-handle
             onPointerDown={(event) => {
               stop(event);
+              if (typeInstead(event)) return;
               if (crop) startCrop(store, page, id, handle, event);
               else startResize(store, page, id, handle, event);
             }}

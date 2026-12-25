@@ -2,16 +2,14 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
-import { AppIcon } from "@/components/icons/AppIcon";
 import { RailSection } from "@/components/tool/studio/RailSection";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
-import { FileRow, Note, StudioFrame, StudioStage, ToolText } from "@/components/tool/kit";
-import { FileBadge, SelectRow, StageProblem, StageWait, ToggleRow } from "../DocumentKit";
+import { StudioFrame, StudioStage } from "@/components/tool/kit";
+import { SelectRow, StageProblem, StageWait, ToggleRow } from "../DocumentKit";
+import { DeskNote, FilePill, PaperDesk, WORD_LINK } from "../PaperDesk";
 import { PdfDropzone } from "../PdfDropzone";
 import { usePdfDocument } from "../PdfPages";
 import { PreviewAction } from "@/components/tool/paid/PreviewAction";
-import { DropOver } from "@/components/tool/viewer/DropOver";
 import { PdfReader } from "@/components/tool/viewer/PdfReader";
 import { formatBytes } from "../model";
 import { usePdfQueue } from "../usePdfQueue";
@@ -27,6 +25,8 @@ const TONES = ["Keep original", "Professional", "Friendly", "Concise"];
 const LANGUAGES = ["Keep original", "English", "Hindi"];
 
 const SUGGESTIONS = ["Make it concise", "Fix the date", "Rewrite a clause"];
+const TRY =
+  "min-h-10 rounded-full bg-hover px-4 text-[14px] font-medium transition-[background-color,transform] duration-200 hover:bg-active active:scale-[0.96] aria-pressed:bg-[#fbdf9b] motion-reduce:transition-none";
 
 export function AiEditorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
   const {
@@ -73,44 +73,53 @@ export function AiEditorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
           >
             <Link
               href="/document/edit-pdf"
-              className="inline-flex h-10 items-center rounded-md px-3 text-[14px] font-medium text-muted transition-colors hover:bg-hover hover:text-ink"
+              className="inline-flex h-10 items-center text-[15px]"
             >
               <span>
-                Need to edit now? Use <span className="text-ink underline underline-offset-4">Edit PDF</span>
+                Need to edit now? Use <span className={WORD_LINK}>Edit PDF</span>
               </span>
             </Link>
           </PdfDropzone>
         ) : (
-          <div
-            className="relative flex min-h-0 flex-1 flex-col"
+          <PaperDesk
             onDragOver={onDragOver}
             onDragLeave={onDragLeave}
             onDrop={onDrop}
+            dropLabel={dragging ? "Drop to replace" : null}
+            left={
+              <FilePill
+                name={activeItem.name}
+                meta={doc.error ? formatBytes(activeItem.size) : `${formatBytes(activeItem.size)} · ${pagesLabel}`}
+                onReplace={() => openPicker(activeItem.id)}
+                onRemove={clear}
+              />
+            }
+            foot={error ? <DeskNote tone="error">{error}</DeskNote> : null}
+            footUp
           >
-            <FileRow
-              flush
-              className="border-b border-line"
-              icon={<FileBadge />}
-              name={activeItem.name}
-              meta={`${formatBytes(activeItem.size)} · ${pagesLabel}`}
-              onReplace={() => openPicker(activeItem.id)}
-              onRemove={clear}
-            />
-
-            <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-              <div className="flex min-h-[44svh] min-w-0 flex-col max-md:order-2 lg:min-h-0">
+            <div className="grid flex-1 max-md:content-start md:min-h-0 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+              <div className="flex min-h-[56svh] min-w-0 flex-col max-md:order-2 max-md:pt-2 lg:min-h-0">
                 {doc.pdf ? (
-                  <PdfReader pdf={doc.pdf} pageCount={doc.pageCount} firstPage={doc.firstPage} title={activeItem.name} />
+                  <PdfReader pdf={doc.pdf} pageCount={doc.pageCount} firstPage={doc.firstPage} title={activeItem.name} initialFit="page" />
                 ) : doc.error ? (
-                  <StageProblem>{doc.error}</StageProblem>
+                  <StageProblem
+                    action={
+                      <button type="button" onClick={() => openPicker(activeItem.id)} className="fb-btn">
+                        Choose another file
+                      </button>
+                    }
+                  >
+                    {doc.error}
+                  </StageProblem>
                 ) : (
                   <StageWait>Opening the PDF…</StageWait>
                 )}
               </div>
 
-              <div className="app-desk-edge studio-main min-w-0 p-3 sm:p-4 md:overflow-y-auto md:pl-0">
-                <div className="rounded-xl border border-line bg-panel transition-colors has-[textarea:focus]:border-faint">
-                  <label htmlFor="pdf-prompt" className="block px-4 pt-4 text-[15px] font-semibold sm:px-5">
+              <div className="ppr-cream flex min-w-0 flex-col px-3 pb-6 md:min-h-0 md:overflow-y-auto md:pl-0 md:pr-6 lg:pt-[calc(var(--ppr-top)+16px)]">
+                {/* The change, written on a sheet of its own. */}
+                <div className="ppr-sheet ppr-land flex min-h-[300px] shrink-0 md:min-h-[min(380px,100%)] flex-col !bg-[#fffdf8]">
+                  <label htmlFor="pdf-prompt" className="app-h2 relative z-[1] block px-7 pt-7 !text-[clamp(22px,1.9vw,27px)] max-sm:px-6">
                     What should change?
                   </label>
                   <textarea
@@ -119,38 +128,26 @@ export function AiEditorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                     value={prompt}
                     onChange={(event) => setPrompt(event.target.value)}
                     placeholder="For example: update the payment terms to 14 days and mention the late fee."
-                    className="block w-full resize-none bg-transparent px-4 pb-3 pt-2 text-[14.5px] leading-relaxed outline-none placeholder:text-faint focus-visible:outline-none sm:px-5"
+                    className="relative z-[1] block w-full flex-1 resize-none bg-transparent px-7 pb-3 pt-4 text-[16px] leading-[1.7] outline-none placeholder:text-faint focus-visible:outline-none max-sm:px-6"
                   />
-                  <div className="flex flex-wrap items-center gap-1.5 border-t border-line p-3 sm:px-4">
+                  <div className="relative z-[1] flex flex-wrap gap-2 px-5 pb-5 max-sm:px-4">
                     {SUGGESTIONS.map((suggestion) => (
-                      <ToolText key={suggestion} onClick={() => setPrompt(suggestion)} className="!rounded-full !px-2.5 lg:!h-8">
+                      <button key={suggestion} type="button" aria-pressed={prompt === suggestion} onClick={() => setPrompt(suggestion)} className={TRY}>
                         {suggestion}
-                      </ToolText>
+                      </button>
                     ))}
                   </div>
                 </div>
 
-                <Link
-                  href="/document/edit-pdf"
-                  data-light
-                  className="app-light group mt-3 flex items-center gap-3.5 rounded-xl border border-line bg-panel p-3.5 transition-colors hover:border-line-strong sm:px-4"
-                >
-                  <span className="grid h-10 w-10 shrink-0 place-items-center text-ink">
-                    <AppIcon path="/document/edit-pdf" size={19} />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[14px] font-semibold">Need the change today?</span>
-                    <span className="mt-0.5 block text-[13px] leading-snug text-muted">
-                      Edit PDF works now and is free.
-                    </span>
-                  </span>
-                  <ChevronRight size={16} aria-hidden className="shrink-0 text-faint transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-ink motion-reduce:transform-none" />
-                </Link>
+                <p className="px-2 pt-6 text-[15px] leading-normal">
+                  Need the change today?{" "}
+                  <Link href="/document/edit-pdf" className={WORD_LINK}>
+                    Edit PDF works now and is free
+                  </Link>
+                </p>
               </div>
             </div>
-
-            {dragging ? <DropOver label="Drop to replace" /> : null}
-          </div>
+          </PaperDesk>
         )}
 
         <input
@@ -163,7 +160,11 @@ export function AiEditorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
           onChange={onPick}
         />
 
-        {error ? <Note tone="error" className="m-3 shrink-0">{error}</Note> : null}
+        {error && !activeItem ? (
+          <DeskNote tone="error" over>
+            {error}
+          </DeskNote>
+        ) : null}
       </StudioStage>
 
       <StudioRail

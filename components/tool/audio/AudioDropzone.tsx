@@ -3,11 +3,16 @@
 import type { DragEvent, ReactNode } from "react";
 import { Dropzone } from "@/components/tool/kit/Dropzone";
 
-/** Audio flavour of the shared studio dropzone: same empty state as every other tool. */
+/** The empty page of the free sound tools. A file it cannot take is answered right there, in the room. */
 export function AudioDropzone({
   note = "Your audio stays on this device.",
+  problem,
+  title,
+  description,
   ...props
 }: {
+  /** Why the last file was not taken. */
+  problem?: string | null;
   title: string;
   description: string;
   buttonLabel: string;
@@ -20,5 +25,14 @@ export function AudioDropzone({
   onDrop: (event: DragEvent<HTMLDivElement>) => void;
   chips?: ReactNode;
 }) {
-  return <Dropzone note={note} {...props} />;
+  return (
+    <>
+      {problem ? (
+        <p role="alert" className="sr-only">
+          {problem}
+        </p>
+      ) : null}
+      <Dropzone note={note} title={problem ? "Not that one." : title} description={problem ?? description} {...props} />
+    </>
+  );
 }

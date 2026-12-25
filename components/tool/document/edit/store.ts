@@ -1221,7 +1221,19 @@ export class EditorStore {
   }
 
   /** Takes a block off the page and makes it editable. Nothing is kept if it is left unchanged. */
-  async openBlock(pageId: string, key: string, cover: string, front = false): Promise<string | null> {
+  openBlock(pageId: string, key: string, cover: string, front = false): Promise<string | null> {
+    // The second press of a double click comes while the first one is still opening the words: both get the same text.
+    const place = `${pageId} ${key}`;
+    const busy = this.opening.get(place);
+    if (busy) return busy;
+    const work = this.openBlockNow(pageId, key, cover, front).finally(() => this.opening.delete(place));
+    this.opening.set(place, work);
+    return work;
+  }
+
+  private opening = new Map<string, Promise<string | null>>();
+
+  private async openBlockNow(pageId: string, key: string, cover: string, front: boolean): Promise<string | null> {
     const page = this.page(pageId);
     const block = page && this.block(page, key);
     if (!page || !block || page.cuts[key]) return null;
@@ -2323,7 +2335,7 @@ export class EditorStore {
   }
 
   /** Adds files as pages, before `at` (the end when left out). Any kind that can be opened can be added. */
-  async insertFiles(files: readonly File[], at?: number) {
+  async insertFiles(files: readonly File[], at?: number, stay = false) {
     registerLibrary();
     this.setView({ busy: { label: "Adding pages", progress: null }, error: null });
     const problems: string[] = [];
@@ -2357,7 +2369,8 @@ export class EditorStore {
         list.splice(at ?? list.length, 0, ...pages);
         return { ...doc, pages: list, objects: { ...doc.objects, ...objects } };
       });
-      this.setView({ busy: null, error, goTo: { page: pages[0].id, n: ++this.counter } });
+      // Several files opened together: reading starts at the first page, not at the last file.
+      this.setView(stay ? { busy: null, error } : { busy: null, error, goTo: { page: pages[0].id, n: ++this.counter } });
     }
     for (const source of sources) void this.findMargins(source);
   }

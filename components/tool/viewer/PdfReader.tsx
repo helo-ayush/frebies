@@ -17,12 +17,13 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { ChevronLeft, ChevronRight, Loader2, Maximize, Minus, Plus, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Maximize, Minus, Plus, X } from "lucide-react";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { loadPdfjs, openPdfDocument } from "@/components/tool/document/merge/pdf-thumbnail";
 import { createRenderQueue, type RenderQueue } from "./render-queue";
 import { ToolIcon } from "@/components/tool/kit";
 import { Lightbox } from "./Lightbox";
+import "@/components/tool/document/paper.css";
 
 const PT_TO_PX = 96 / 72;
 const MIN_SCALE = 0.1;
@@ -45,7 +46,9 @@ export function PdfReader({
   className = "",
   textFrom = null,
   marks,
+  over,
   spot = null,
+  keys = true,
   children,
 }: {
   pdf: PDFDocumentProxy;
@@ -62,13 +65,17 @@ export function PdfReader({
   textFrom?: PDFDocumentProxy | null;
   /** SVG shapes over a page, in its points with y running down. */
   marks?: (page: number) => ReactNode;
+  /** Something lying on a page, e.g. the lamp that reads it. */
+  over?: (page: number, size: PageSize) => ReactNode;
+  /** The page and zoom keys. Off while a job is running on the pages. */
+  keys?: boolean;
   /** Brings a place on a page into view whenever it changes. */
   spot?: { page: number; top: number } | null;
   /** Overlay inside the window, e.g. a drop message. */
   children?: ReactNode;
 }) {
   const scroller = useRef<HTMLDivElement | null>(null);
-  const [box, setBox] = useState({ w: 0, h: 0 });
+  const [box, setBox] = useState({ w: 0, h: 0, top: 0, desk: false });
   const [sizes, setSizes] = useState<PageSize[]>([]);
   const [measured, setMeasured] = useState(false);
   const [fit, setFit] = useState<Fit | null>(initialFit);
@@ -77,9 +84,9 @@ export function PdfReader({
   const [typed, setTyped] = useState<string | null>(null);
   const [full, setFull] = useState(false);
   const help = useId();
-  const narrow = box.w > 0 && box.w < 520;
+  const narrow = box.w > 0 && box.w < 560;
   /** No room for both bars: the page arrows go, scrolling and the arrow keys stay. */
-  const tight = box.w > 0 && box.w < 345;
+  const tight = box.w > 0 && box.w < 400;
   const queue = useMemo(() => createRenderQueue(), [pdf]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Page sizes --------------------------------------------------------------
@@ -113,42 +120,56 @@ export function PdfReader({
   useLayoutEffect(() => {
     const node = scroller.current;
     if (!node) return;
-    const measure = () => setBox({ w: node.clientWidth, h: node.clientHeight });
+    // On a desk its bars float over the top of the window: pages start below them.
+    const measure = () => {
+      const top = Number.parseFloat(getComputedStyle(node).getPropertyValue("--ppr-top")) || 0;
+      const desk = Boolean(node.closest(".ppr-desk"));
+      setBox((old) => (old.w === node.clientWidth && old.h === node.clientHeight && old.top === top && old.desk === desk ? old : { w: node.clientWidth, h: node.clientHeight, top, desk }));
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
+    const bar = node.closest(".ppr-desk")?.querySelector(".ppr-top");
+    if (bar) observer.observe(bar);
     return () => observer.disconnect();
   }, []);
 
   // ---- Scale -------------------------------------------------------------------
-  const pad = box.w < 560 ? 12 : 30;
+  const pad = box.w < 420 ? (box.desk ? 16 : 12) : box.w < 560 ? (box.desk ? 26 : 12) : 30;
   const widest = sizes.reduce((max, size) => Math.max(max, size.w), 1);
-  const tallest = sizes.reduce((max, size) => Math.max(max, size.h), 1);
   const fitWidth = clamp(Math.min(box.w - pad * 2, 940) / widest, MIN_SCALE, MAX_SCALE);
-  const fitPage = clamp(Math.min((box.h - 44) / tallest, (box.w - pad * 2) / widest), MIN_SCALE, MAX_SCALE);
-  const scale = fit === "width" ? fitWidth : fit === "page" ? fitPage : zoom * PT_TO_PX;
-  const percent = Math.round((scale / PT_TO_PX) * 100);
+  /** "Page" fits each page by itself, so a scan of huge pages doesn't make the others tiny. */
+  const scaleOf = (size: PageSize = { w: 612, h: 792 }) =>
+    fit === "width"
+      ? fitWidth
+      : fit === "page"
+        ? clamp(Math.min((box.h - box.top - (box.desk ? 92 : 44)) / size.h, (box.w - pad * 2) / size.w), MIN_SCALE, MAX_SCALE)
+        : zoom * PT_TO_PX;
+  /** Stays the same while scrolling; `here` is the scale of the page in view. */
+  const scale = scaleOf(sizes[0]);
+  const here = scaleOf(sizes[page - 1]);
+  const percent = Math.round((here / PT_TO_PX) * 100);
 
   // Keep the same spot in view while the scale changes. The first real scale
-  // (the window has no size yet before it) must not move anything.
+  // (the window and the pages have no size before it) must not move anything.
   const lastScale = useRef(0);
   useLayoutEffect(() => {
     const node = scroller.current;
     const from = lastScale.current;
-    lastScale.current = box.w > 0 ? scale : 0;
+    lastScale.current = box.w > 0 && measured ? scale : 0;
     if (!node || box.w === 0 || from === scale || from <= 0) return;
     const ratio = scale / from;
     node.scrollTop = (node.scrollTop + node.clientHeight / 2) * ratio - node.clientHeight / 2;
     node.scrollLeft = (node.scrollLeft + node.clientWidth / 2) * ratio - node.clientWidth / 2;
-  }, [scale, box.w]);
+  }, [scale, box.w, measured]);
 
   const zoomTo = useCallback((next: number) => {
     setFit(null);
     setZoom(clamp(next, MIN_SCALE / PT_TO_PX, MAX_SCALE / PT_TO_PX));
   }, []);
 
-  const wheel = useRef({ zoomTo, value: scale / PT_TO_PX });
-  wheel.current = { zoomTo, value: scale / PT_TO_PX };
+  const wheel = useRef({ zoomTo, value: here / PT_TO_PX });
+  wheel.current = { zoomTo, value: here / PT_TO_PX };
   useEffect(() => {
     const node = scroller.current;
     if (!node) return;
@@ -167,23 +188,30 @@ export function PdfReader({
     const node = scroller.current;
     const target = node?.querySelector<HTMLElement>(`[data-page="${number}"]`);
     if (!node || !target) return;
-    node.scrollTo({ top: target.offsetTop - 16, behavior: smooth ? "smooth" : "auto" });
-  }, []);
+    node.scrollTo({ top: target.offsetTop - 16 - box.top, behavior: smooth ? "smooth" : "auto" });
+  }, [box.top]);
 
   useEffect(() => {
     if (measured && initialPage > 1) goTo(initialPage, false);
   }, [measured, initialPage, goTo]);
 
   const scaleNow = useRef(scale);
-  scaleNow.current = scale;
+  scaleNow.current = spot ? scaleOf(sizes[spot.page - 1]) : scale;
+  const topNow = useRef(box.top);
+  topNow.current = box.top;
+  /** Where a smooth scroll is heading: until it is there, that is what counts as being in view. */
+  const heading = useRef({ to: 0, until: 0 });
   useEffect(() => {
     const node = scroller.current;
     const target = spot ? node?.querySelector<HTMLElement>(`[data-page="${spot.page}"]`) : null;
     if (!node || !target || !spot) return;
     const top = target.offsetTop + spot.top * scaleNow.current;
     // Already comfortably in view: stay put.
-    if (top > node.scrollTop + 40 && top < node.scrollTop + node.clientHeight - 130) return;
-    node.scrollTo({ top: top - node.clientHeight * 0.38, behavior: "smooth" });
+    const from = performance.now() < heading.current.until ? heading.current.to : node.scrollTop;
+    if (top > from + topNow.current + 40 && top < from + node.clientHeight - 130) return;
+    const to = Math.max(0, top - node.clientHeight * 0.38);
+    heading.current = { to, until: performance.now() + 900 };
+    node.scrollTo({ top: to, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }, [spot]);
 
   function onScroll() {
@@ -219,25 +247,27 @@ export function PdfReader({
     };
   }, [full]);
 
-  const key =
-    "grid h-9 w-9 place-items-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink disabled:pointer-events-none disabled:opacity-35 [@media(hover:none)]:h-10 [@media(hover:none)]:w-10";
-  const bar = "absolute bottom-3 z-[3] flex items-center gap-0.5 rounded-xl bg-raised p-1 shadow-pop";
+  const bar = `ppr-pill absolute bottom-3 z-[3] !gap-0 transition-[opacity,transform] duration-300 lg:bottom-4 ${box.desk ? "ppr-cream" : ""} ${
+    keys ? "" : "pointer-events-none translate-y-3 opacity-0"
+  }`;
 
   return (
     <div
-      className={`flex min-h-0 min-w-0 flex-1 flex-col ${full ? "fixed inset-0 z-[80] bg-canvas" : "relative"} ${className}`}
+      className={`flex min-h-0 min-w-0 flex-1 flex-col ${full ? "ppr-desk !fixed inset-0 z-[80]" : "relative"} ${className}`}
+      data-room={full ? "document" : undefined}
+      style={full ? ({ "--ppr-top": "0px" } as CSSProperties) : undefined}
       role={full ? "dialog" : undefined}
       aria-modal={full || undefined}
       aria-label={full ? "PDF reader" : undefined}
     >
       {full ? (
-        <div className="flex min-h-[56px] shrink-0 items-center gap-3 border-b border-line bg-panel py-2 pl-4 pr-2 sm:pl-5 sm:pr-3">
-          <p className="min-w-0 flex-1 truncate text-[14.5px] font-semibold">{title ?? "PDF"}</p>
+        <div className="flex min-h-[62px] shrink-0 items-center gap-3 py-2 pl-5 pr-3">
+          <p className="min-w-0 flex-1 truncate text-[16px] font-medium">{title ?? "PDF"}</p>
           <ToolIcon
             label="Close full window"
             onClick={() => setFull(false)}
             slot="viewer-close"
-            className="[@media(hover:none)]:h-10 [@media(hover:none)]:w-10"
+            className="!text-[color:var(--on-room)] hover:!bg-black/10 [@media(hover:none)]:h-10 [@media(hover:none)]:w-10"
           >
             <X size={18} aria-hidden />
           </ToolIcon>
@@ -257,30 +287,31 @@ export function PdfReader({
             if (event.ctrlKey || event.metaKey || event.altKey) return;
             if (event.key === "ArrowLeft") step(-1);
             else if (event.key === "ArrowRight") step(1);
-            else if (event.key === "+" || event.key === "=") zoomTo((scale / PT_TO_PX) * 1.2);
-            else if (event.key === "-") zoomTo(scale / PT_TO_PX / 1.2);
+            else if (event.key === "+" || event.key === "=") zoomTo((here / PT_TO_PX) * 1.2);
+            else if (event.key === "-") zoomTo(here / PT_TO_PX / 1.2);
             else if (event.key === "0") setFit("width");
             else return;
             event.preventDefault();
           }}
-          className="fb-stage app-desk-edge studio-main absolute inset-0 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink"
+          className="ppr-window studio-main absolute inset-0 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink"
         >
           <p id={help} className="sr-only">
             Left and right arrows change page, plus and minus zoom, zero fits the width.
           </p>
-          <div className="mx-auto flex w-max min-w-full flex-col items-center px-3" style={{ gap: GAP, paddingTop: 16, paddingBottom: 76 }}>
+          <div className="mx-auto flex w-max min-w-full flex-col items-center px-3" style={{ gap: GAP, paddingTop: 16 + box.top, paddingBottom: 76 }}>
             {box.w > 0
               ? sizes.map((size, index) => (
                   <ReaderPage
                     key={index}
                     pdf={pdf}
                     number={index + 1}
-                    width={Math.max(40, Math.round(size.w * scale))}
-                    height={Math.max(40, Math.round(size.h * scale))}
+                    width={Math.max(40, Math.round(size.w * scaleOf(size)))}
+                    height={Math.max(40, Math.round(size.h * scaleOf(size)))}
                     size={size}
                     queue={queue}
                     textFrom={textFrom}
                     marks={marks?.(index + 1)}
+                    over={over?.(index + 1, size)}
                   />
                 ))
               : null}
@@ -289,10 +320,10 @@ export function PdfReader({
 
         {/* Pages */}
         <div className={`${bar} left-3`}>
-          <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => step(-1)} className={`${key} ${tight ? "hidden" : ""}`}>
+          <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => step(-1)} className={`ppr-key ${tight ? "hidden" : ""}`}>
             <ChevronLeft size={16} aria-hidden />
           </button>
-          <label className="fb-num flex h-9 items-center rounded-md px-1.5 text-[13px] focus-within:bg-hover">
+          <label className="fb-num flex h-[38px] items-center rounded-full px-2 text-[14px] focus-within:bg-hover [@media(hover:none)]:h-10">
             <span className="sr-only">Page</span>
             <input
               inputMode="numeric"
@@ -315,14 +346,14 @@ export function PdfReader({
             />
             <span className="pl-1.5 text-muted">/ {pageCount}</span>
           </label>
-          <button type="button" aria-label="Next page" disabled={page >= pageCount} onClick={() => step(1)} className={`${key} ${tight ? "hidden" : ""}`}>
+          <button type="button" aria-label="Next page" disabled={page >= pageCount} onClick={() => step(1)} className={`ppr-key ${tight ? "hidden" : ""}`}>
             <ChevronRight size={16} aria-hidden />
           </button>
         </div>
 
         {/* Zoom */}
         <div role="group" aria-label="Zoom" className={`${bar} right-3`}>
-          <button type="button" aria-label="Zoom out" onClick={() => zoomTo(scale / PT_TO_PX / 1.2)} className={`${key} ${narrow ? "hidden" : ""}`}>
+          <button type="button" aria-label="Zoom out" onClick={() => zoomTo(here / PT_TO_PX / 1.2)} className={`ppr-key ${narrow ? "hidden" : ""}`}>
             <Minus size={16} aria-hidden />
           </button>
           <button
@@ -330,14 +361,13 @@ export function PdfReader({
             onClick={() => zoomTo(1)}
             title="Show actual size"
             aria-label={`Zoom ${percent}%. Show actual size`}
-            className={`fb-num h-9 min-w-[54px] rounded-md px-1.5 text-[13px] font-medium transition-colors hover:bg-hover ${narrow ? "hidden" : ""}`}
+            className={`fb-num h-[38px] min-w-[56px] rounded-full px-1.5 text-[14px] font-medium transition-colors hover:bg-hover ${narrow ? "hidden" : ""}`}
           >
             {percent}%
           </button>
-          <button type="button" aria-label="Zoom in" onClick={() => zoomTo((scale / PT_TO_PX) * 1.2)} className={`${key} ${narrow ? "hidden" : ""}`}>
+          <button type="button" aria-label="Zoom in" onClick={() => zoomTo((here / PT_TO_PX) * 1.2)} className={`ppr-key ${narrow ? "hidden" : ""}`}>
             <Plus size={16} aria-hidden />
           </button>
-          {narrow ? null : <span aria-hidden className="mx-1 h-4 w-px bg-line-strong" />}
           {(["width", "page"] as const).map((option) => (
             <button
               key={option}
@@ -345,7 +375,7 @@ export function PdfReader({
               aria-pressed={fit === option}
               onClick={() => setFit(option)}
               title={option === "width" ? "Fit the width" : "Fit the whole page"}
-              className={`h-9 rounded-md px-2.5 text-[13px] font-medium transition-colors [@media(hover:none)]:h-10 ${
+              className={`h-[38px] rounded-full px-3.5 text-[14px] font-medium transition-colors [@media(hover:none)]:h-10 ${
                 fit === option ? "bg-active text-ink" : "text-muted hover:bg-hover hover:text-ink"
               }`}
             >
@@ -359,7 +389,7 @@ export function PdfReader({
               title="Open full window"
               data-slot="viewer-open"
               onClick={() => setFull(true)}
-              className={key}
+              className="ppr-key"
             >
               <Maximize size={16} strokeWidth={1.9} aria-hidden />
             </button>
@@ -381,6 +411,7 @@ function ReaderPage({
   queue,
   textFrom,
   marks,
+  over,
 }: {
   pdf: PDFDocumentProxy;
   number: number;
@@ -390,6 +421,7 @@ function ReaderPage({
   queue: RenderQueue;
   textFrom: PDFDocumentProxy | null;
   marks?: ReactNode;
+  over?: ReactNode;
 }) {
   const holder = useRef<HTMLDivElement | null>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null);
@@ -449,18 +481,17 @@ function ReaderPage({
     <div
       ref={holder}
       data-page={number}
-      className="relative shrink-0 overflow-hidden rounded-[4px] bg-white shadow-[0_0_0_1px_rgb(0_0_0/0.1),0_12px_28px_-14px_rgb(0_0_0/0.3)]"
-      style={{ width, height }}
+      className={`ppr-sheet shrink-0 ${number <= 3 ? "ppr-land" : ""}`}
+      style={{ width, height, animationDelay: `${(number - 1) * 70}ms` }}
     >
-      <canvas ref={canvas} role="img" aria-label={`Page ${number}`} className="block h-full w-full" />
       {!drawn ? (
-        <span className="absolute inset-0 flex animate-pulse flex-col gap-[2.2%] p-[11%] motion-reduce:animate-none">
-          <span className="fb-num sr-only">{number}</span>
+        <span aria-hidden className="ppr-blank !gap-[2.2%] !p-[11%]">
           {[44, 0, 92, 84, 96, 71, 88].map((line, index) => (
-            <span key={index} aria-hidden className="block h-[1.4%] shrink-0 rounded-full bg-neutral-200" style={{ width: `${line}%` }} />
+            <span key={index} className="!h-[1.4%]" style={{ width: `${line}%` }} />
           ))}
         </span>
       ) : null}
+      <canvas ref={canvas} role="img" aria-label={`Page ${number}`} />
       {marks ? (
         <svg
           aria-hidden
@@ -472,6 +503,7 @@ function ReaderPage({
         </svg>
       ) : null}
       {textFrom && near ? <PageWords pdf={textFrom} number={number} scale={width / size.w} /> : null}
+      {over}
     </div>
   );
 }
@@ -583,16 +615,13 @@ export function PdfBytesReader({
     );
   }
   return (
-    <div className="fb-stage grid min-h-[260px] flex-1 place-items-center p-6 text-[14px] text-muted">
+    <div className="grid min-h-[260px] flex-1 place-items-center p-6 text-[15px]">
       {doc.error ? (
-        <p role="alert" className="max-w-[400px] text-center text-[15px] font-medium leading-relaxed text-ink">
+        <p role="alert" className="max-w-[400px] text-center text-[16px] font-medium leading-relaxed">
           {doc.error}
         </p>
       ) : (
-        <p className="flex items-center gap-2.5">
-          <Loader2 size={16} className="animate-spin" aria-hidden />
-          Opening the PDF…
-        </p>
+        <p>Opening the PDF…</p>
       )}
     </div>
   );
@@ -625,20 +654,22 @@ export function PdfLightbox({
 }) {
   return (
     <Lightbox open={open} onClose={onClose} title={title} meta={meta} actions={actions}>
-      {pdf ? (
-        <PdfReader
-          key={page}
-          pdf={pdf}
-          pageCount={pageCount}
-          firstPage={firstPage}
-          initialPage={page}
-          title={title}
-          initialFit="page"
-          fullWindow={false}
-        />
-      ) : (
-        <PdfBytesReader bytes={bytes} title={title} initialFit="page" fullWindow={false} />
-      )}
+      <div data-room="document" className="ppr-desk" style={{ "--ppr-top": "0px" } as CSSProperties}>
+        {pdf ? (
+          <PdfReader
+            key={page}
+            pdf={pdf}
+            pageCount={pageCount}
+            firstPage={firstPage}
+            initialPage={page}
+            title={title}
+            initialFit="page"
+            fullWindow={false}
+          />
+        ) : (
+          <PdfBytesReader bytes={bytes} title={title} initialFit="page" fullWindow={false} />
+        )}
+      </div>
     </Lightbox>
   );
 }

@@ -1,131 +1,109 @@
 "use client";
 
 /**
- * What the sound tools' screens are built from: one centred column of cards on the stage, voices with a small
- * two-tone face, and the drawing that stands in for a transcript.
+ * What the sound tools' screens are built from: the green room a sound stands in, and voices with a small two-tone face.
  */
 
-import type { CSSProperties, DragEventHandler, ReactNode } from "react";
-import { ArrowRight, Check, Volume2 } from "lucide-react";
+import { usePathname } from "next/navigation";
+import { useEffect, useState, type CSSProperties, type DragEventHandler, type ReactNode } from "react";
+import { X } from "lucide-react";
+import { Clay } from "@/components/clay/Clay";
+import { roomOf } from "@/components/clay/rooms";
 import { DropOver } from "@/components/tool/viewer/DropOver";
+import { PillTabs } from "@/components/tool/viewer/StageHead";
+import "@/components/tool/document/paper.css";
+import "./sound.css";
 
-/** A real object on the stage: a file, a clip, a transcript. */
-export const SOUND_CARD = "rounded-2xl border border-line bg-panel shadow-[var(--soft-shadow)]";
-
-/** The column every stage and list lines up with. */
-export const SOUND_COLUMN = "mx-auto w-full max-w-[1000px] px-3 sm:px-6";
-
-/** The kit's history list, with each item as a card of its own. */
-export const HISTORY_CARDS =
-  "pb-6 pt-3 [&>div:first-child]:!px-1 [&>p]:rounded-2xl [&>p]:border [&>p]:border-line [&>p]:bg-panel [&>ul]:space-y-2.5 [&>ul]:border-t-0 [&>ul>li]:rounded-2xl [&>ul>li]:border [&>ul>li]:border-line [&>ul>li:not(.bg-hover)]:bg-panel [&>ul>li.bg-hover]:border-line-strong";
-
-/** The stage with something on it: cards in a centred column, which scrolls when the window is short. */
+/**
+ * The green room: the stage with a sound in it. The file's name and keys at the top (`head`), the sound itself below.
+ * `cover` lies over all of it while something long is going on, so the player underneath keeps its place.
+ */
 export function SoundStage({
   children,
+  head,
+  note,
+  cover,
   dragging = false,
   onDragOver,
   onDragLeave,
   onDrop,
 }: {
   children: ReactNode;
+  head?: ReactNode;
+  note?: ReactNode;
+  cover?: ReactNode;
   dragging?: boolean;
   onDragOver?: DragEventHandler<HTMLDivElement>;
   onDragLeave?: DragEventHandler<HTMLDivElement>;
   onDrop?: DragEventHandler<HTMLDivElement>;
 }) {
   return (
-    <div
-      className="relative flex min-h-0 flex-1 flex-col"
-      onDragOver={onDragOver}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
-    >
-      <div className="studio-main flex min-h-0 flex-1 flex-col lg:overflow-y-auto lg:overflow-x-hidden">
-        <div className={`my-auto space-y-3 py-3 sm:py-6 ${SOUND_COLUMN}`}>{children}</div>
-      </div>
+    <div data-room="audio" className="snd-room in-room" onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+      {head}
+      {note}
+      {children}
+      {cover ? <div className="snd-cover">{cover}</div> : null}
       {dragging ? <DropOver label="Drop to replace" /> : null}
     </div>
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* From this, to that                                                  */
-/* ------------------------------------------------------------------ */
-
-export type OutcomeSide = {
-  label: string;
-  value: ReactNode;
-  /** Quiet words after the value. */
-  note?: ReactNode;
-  /** The file exists: a green tick. */
-  done?: boolean;
-};
-
-/**
- * The foot of a file's card: what goes in, an arrow, what comes out. Once there is something to compare, each
- * side is a key that switches what the player above plays.
- */
-export function OutcomeRow({
-  from,
-  to,
-  listen,
-  label,
-}: {
-  from: OutcomeSide;
-  to: OutcomeSide;
-  listen?: { value: "from" | "to"; onChange: (value: "from" | "to") => void };
-  label: string;
-}) {
-  const side = (value: "from" | "to", { label: name, value: text, note, done }: OutcomeSide) => {
-    const on = listen?.value === value;
-    const body = (
-      <>
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-1.5 text-[12.5px] leading-[17px] text-faint">
-            {name}
-            {done ? (
-              <span className="grid h-[15px] w-[15px] place-items-center rounded-full bg-success-soft text-success">
-                <Check size={11} strokeWidth={3} aria-hidden />
-              </span>
-            ) : null}
-          </span>
-          <span className="fb-num mt-0.5 block truncate text-[14px] font-medium">
-            {text}
-            {note ? <span className="font-normal text-muted max-sm:hidden"> · {note}</span> : null}
-          </span>
-        </span>
-        {listen ? (
-          <Volume2 size={16} aria-hidden className={`shrink-0 transition-opacity ${on ? "opacity-100" : "opacity-0"}`} />
-        ) : null}
-      </>
-    );
-    const box = "flex min-h-[56px] min-w-0 items-center gap-2 rounded-lg px-3 py-2 text-left";
-    return listen ? (
-      <button
-        type="button"
-        aria-pressed={on}
-        title={`Listen to the ${name.toLowerCase()} audio`}
-        onClick={() => listen.onChange(value)}
-        className={`${box} transition-colors ${on ? "bg-active" : "hover:bg-hover"}`}
-      >
-        {body}
-      </button>
-    ) : (
-      <div className={box}>{body}</div>
-    );
-  };
-
+/** What went wrong, in one sentence, with a way on. */
+export function RoomNote({ children, action, onClose }: { children: ReactNode; action?: ReactNode; onClose?: () => void }) {
   return (
-    <div
-      role="group"
-      aria-label={label}
-      className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-t border-line p-2 sm:px-3"
-    >
-      {side("from", from)}
-      <ArrowRight size={16} aria-hidden className="text-faint" />
-      {side("to", to)}
+    <div role="alert" className="snd-note">
+      <span className="min-w-0 flex-1 py-1.5">{children}</span>
+      {action}
+      {onClose ? (
+        <button type="button" onClick={onClose} aria-label="Close this message" className="snd-key">
+          <X size={17} aria-hidden />
+        </button>
+      ) : null}
     </div>
   );
+}
+
+/** A file that could not be opened: the empty room again, saying so, with a way on. */
+export function RoomFailure({ title, children, action }: { title: string; children: ReactNode; action: ReactNode }) {
+  const pathname = usePathname();
+  return (
+    <div data-room={roomOf(pathname)} data-clay-area className="drop-room in-room !cursor-default">
+      <Clay name={pathname} lively fit={{ top: 12, base: 230 }} />
+      <div className="drop-words !pb-10" role="alert">
+        <p className="drop-title">{title}</p>
+        <p className="drop-line">{children}</p>
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-2">{action}</div>
+      </div>
+    </div>
+  );
+}
+
+/** True once `on` has lasted a moment, so quick jobs do not flash their working state. */
+export function useLater(on: boolean, wait = 300) {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!on) {
+      setLate(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setLate(true), wait);
+    return () => window.clearTimeout(timer);
+  }, [on, wait]);
+  return on && late;
+}
+
+/** Two versions of the same sound to listen to, on the cream paper of the room; `plain` on a stage without a colour. */
+export function RoomSwitch<T extends string>({
+  plain = false,
+  ...tabs
+}: {
+  options: readonly { value: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+  label: string;
+  plain?: boolean;
+}) {
+  return <PillTabs {...tabs} className={`snd-switch vw-pill ${plain ? "" : "ppr-cream"}`} />;
 }
 
 /* ------------------------------------------------------------------ */
@@ -166,40 +144,6 @@ export function VoiceFace({
       className={`snd-face fb-num grid shrink-0 place-items-center rounded-full font-semibold leading-none ${className}`}
     >
       {children}
-    </span>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* The transcript that is not there yet                                */
-/* ------------------------------------------------------------------ */
-
-const GHOST_LINES = [
-  ["Speaker 1", "82%", "56%"],
-  ["Speaker 2", "68%", ""],
-  ["Speaker 1", "90%", "38%"],
-] as const;
-
-/** Three quiet speaker lines: the shape of a transcript, before there is one. `live` while it is being made. */
-export function TranscriptGhost({ live = false }: { live?: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className="block w-full max-w-[300px] space-y-4 [mask-image:linear-gradient(#000_30%,transparent_105%)]"
-    >
-      {GHOST_LINES.map(([who, first, second], index) => (
-        <span
-          key={index}
-          className={`flex items-start gap-3 ${live ? "motion-safe:animate-pulse" : ""}`}
-          style={live ? { animationDelay: `${index * 220}ms` } : undefined}
-        >
-          <VoiceFace name={who} className="h-7 w-7" />
-          <span className="flex-1 space-y-2 pt-1">
-            <span className="block h-2 rounded-full bg-active" style={{ width: first }} />
-            {second ? <span className="block h-2 rounded-full bg-active" style={{ width: second }} /> : null}
-          </span>
-        </span>
-      ))}
     </span>
   );
 }

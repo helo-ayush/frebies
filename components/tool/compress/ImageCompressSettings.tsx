@@ -1,23 +1,19 @@
 "use client";
 
 import type { ReactNode } from "react";
-import type { LucideIcon } from "lucide-react";
-import { Frame, Image as ImageIcon, Lock, MoveHorizontal, Percent, Unlock } from "lucide-react";
-import { Segmented, ToolIcon } from "@/components/tool/kit";
+import { Segmented } from "@/components/tool/kit";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
-import { RailSlider } from "@/components/tool/studio/RailSlider";
+import { supportsFormat } from "@/lib/image/encode";
 import { RailSection } from "@/components/tool/studio/RailSection";
 import { RailSwitch } from "@/components/tool/studio/RailSwitch";
 import {
-  RailCards,
   RailColors,
   RailHint,
   RailLabel,
-  RailNumber,
   RailPick,
   RailReset,
-  RailStepper,
 } from "@/components/tool/studio/RailControls";
+import { BigNumber, KnobRail, PercentRail, SizeFields } from "./BigNumber";
 import type {
   CompressGoal,
   CompressSettings,
@@ -62,29 +58,29 @@ const GOAL_OPTIONS: { value: CompressGoal; label: string; title: string }[] = [
   { value: "percent", label: "Percent", title: "Cut a fixed share off every image" },
 ];
 
-const UNIT_OPTIONS: { value: TargetUnit; label: string }[] = [
-  { value: "KB", label: "KB" },
-  { value: "MB", label: "MB" },
+/** A run of sizes from `from` up to, but not with, `to`. */
+const run = (from: number, to: number, step: number) => Array.from({ length: Math.round((to - from) / step) }, (_, i) => from + i * step);
+/** The sizes the knob stops at, in KB: ten stops from one usual size to the next, so they lie evenly on the rail. */
+const SIZES = [
+  ...run(20, 50, 5), ...run(50, 100, 5), ...run(100, 200, 10), ...run(200, 500, 30), ...run(500, 1000, 50),
+  ...[...run(10, 20, 1), 20, 22, 24, 26, 28, 30, 35, 40, 45, 50].map((tenth) => (tenth / 10) * 1024),
 ];
+const SIZE_MARKS = [50, 100, 200, 500, 1024, 2048].map((kb) => ({ value: SIZES.indexOf(kb), label: kb < 1024 ? String(kb) : `${kb / 1024} MB` }));
 
-const TARGET_PRESETS: { value: string; unit: TargetUnit; label: string }[] = [
-  { value: "50", unit: "KB", label: "50 KB" },
-  { value: "100", unit: "KB", label: "100 KB" },
-  { value: "200", unit: "KB", label: "200 KB" },
-  { value: "500", unit: "KB", label: "500 KB" },
-  { value: "1", unit: "MB", label: "1 MB" },
-  { value: "2", unit: "MB", label: "2 MB" },
-];
+/** Where a size sits on the rail; one that was typed can sit between two stops. */
+function railOfSize(kb: number) {
+  if (kb <= SIZES[0]) return 0;
+  const next = SIZES.findIndex((size) => size >= kb);
+  if (next < 0) return SIZES.length - 1;
+  return next - (SIZES[next] - kb) / (SIZES[next] - SIZES[next - 1]);
+}
 
-const QUALITY_PRESETS = [
-  { name: "Low", value: 20 },
-  { name: "Compact", value: 40 },
-  { name: "Mid", value: 65 },
-  { name: "Good", value: 80 },
-  { name: "High", value: 90 },
-  { name: "Max", value: 100 },
-].map(({ name, value }) => ({ value, label: `${value}%`, title: name, ariaLabel: `${name}, ${value}%` }));
+function sizeAt(stop: number): { targetValue: string; targetUnit: TargetUnit } {
+  const kb = SIZES[Math.min(SIZES.length - 1, Math.max(0, Math.round(stop)))];
+  return kb >= 1024 ? { targetValue: String(Number((kb / 1024).toFixed(1))), targetUnit: "MB" } : { targetValue: String(kb), targetUnit: "KB" };
+}
 
+const QUALITY_MARKS = [20, 40, 65, 80, 90, 100];
 const PERCENT_PRESETS = [25, 40, 50, 65, 75, 85];
 
 const FORMAT_OPTIONS: { value: OutputFormat; label: string; description: string }[] = [
@@ -117,11 +113,11 @@ const FORMAT_OPTIONS: { value: OutputFormat; label: string; description: string 
   },
 ];
 
-const RESIZE_MODES: { id: ResizeMode; label: string; icon: LucideIcon }[] = [
-  { id: "original", label: "Keep original", icon: ImageIcon },
-  { id: "scale", label: "Scale by %", icon: Percent },
-  { id: "maxEdge", label: "Fit long edge", icon: MoveHorizontal },
-  { id: "custom", label: "Exact size", icon: Frame },
+const RESIZE_MODES: { value: ResizeMode; label: string }[] = [
+  { value: "original", label: "Keep original" },
+  { value: "scale", label: "Scale by %" },
+  { value: "maxEdge", label: "Fit long edge" },
+  { value: "custom", label: "Exact size" },
 ];
 
 const BG_COLOR_PRESETS = [
@@ -190,13 +186,6 @@ export function ImageCompressSettings({
     onPatch({ targetValue: next.toString() });
   }
 
-  const goalSummary =
-    settings.goal === "target"
-      ? `${settings.targetValue} ${settings.targetUnit}`
-      : settings.goal === "quality"
-        ? `${settings.quality}%`
-        : `−${settings.percent}%`;
-
   const resizeSummary = !hasImage
     ? undefined
     : settings.resizeMode === "scale"
@@ -209,7 +198,7 @@ export function ImageCompressSettings({
 
   return (
     <StudioRail label="Compression settings" action={action}>
-      <RailSection title="Compress by" aside={goalSummary}>
+      <section aria-label="Compress by" className="pb-7">
         <Segmented
           label="Compression goal"
           options={GOAL_OPTIONS}
@@ -217,104 +206,74 @@ export function ImageCompressSettings({
           onChange={(goal) => onPatch({ goal })}
         />
 
-        {settings.goal === "target" && (
-          <div className="mt-4">
-            <RailLabel
-              value={
-                originalBytes && targetEstimatedDelta !== null
-                  ? targetEstimatedDelta > 0
-                    ? `about ${targetEstimatedDelta}% smaller`
-                    : "already under this size"
-                  : undefined
-              }
-            >
-              Maximum file size
-            </RailLabel>
-
-            <RailStepper
-              label={`Target file size in ${settings.targetUnit}`}
-              min={1}
-              step={settings.targetUnit === "MB" ? 0.1 : 1}
-              value={settings.targetValue}
-              placeholder="100"
-              onChange={(targetValue) => onPatch({ targetValue })}
-              onStep={(direction) => adjustTarget(direction * (settings.targetUnit === "MB" ? 0.5 : 10))}
-            >
-              <Segmented
-                label="Size unit"
-                options={UNIT_OPTIONS}
-                value={settings.targetUnit}
-                onChange={(targetUnit) => onPatch({ targetUnit })}
-                className="w-[96px]"
+        <div className="mt-6">
+          {settings.goal === "target" && (
+            <>
+              <BigNumber
+                label={`Maximum file size in ${settings.targetUnit}`}
+                value={settings.targetValue}
+                placeholder="100"
+                onChange={(targetValue) => onPatch({ targetValue })}
+                onStep={(direction) => adjustTarget(direction * (settings.targetUnit === "MB" ? 0.5 : 10))}
+                steppers
+                unit={
+                  <button
+                    type="button"
+                    className="ti-unit"
+                    aria-label={`Size unit ${settings.targetUnit}. Change to ${settings.targetUnit === "KB" ? "MB" : "KB"}`}
+                    title={`Change to ${settings.targetUnit === "KB" ? "MB" : "KB"}`}
+                    onClick={() => onPatch({ targetUnit: settings.targetUnit === "KB" ? "MB" : "KB" })}
+                  >
+                    {settings.targetUnit}
+                  </button>
+                }
               />
-            </RailStepper>
+              <KnobRail
+                className="mt-1"
+                label="Maximum file size"
+                min={0}
+                max={SIZES.length - 1}
+                value={railOfSize(targetBytes / 1024)}
+                marks={SIZE_MARKS}
+                format={(stop) => {
+                  const size = sizeAt(stop);
+                  return `${size.targetValue} ${size.targetUnit}`;
+                }}
+                onChange={(stop) => onPatch(sizeAt(stop))}
+              />
+              <RailHint>
+                {targetEstimatedDelta === null
+                  ? "Best quality that fits."
+                  : targetEstimatedDelta > 0
+                    ? `About ${targetEstimatedDelta}% smaller, in the best quality that fits.`
+                    : "The original is already under this size."}{" "}
+                Scaled down only if it has to be.
+              </RailHint>
+            </>
+          )}
 
-            <RailPick
-              className="mt-2.5"
-              label="Common sizes"
-              value={`${settings.targetValue}${settings.targetUnit}`}
-              options={TARGET_PRESETS.map((preset) => ({
-                value: `${preset.value}${preset.unit}`,
-                label: preset.label,
-              }))}
-              onChange={(key) => {
-                const preset = TARGET_PRESETS.find((item) => `${item.value}${item.unit}` === key);
-                if (preset) onPatch({ targetValue: preset.value, targetUnit: preset.unit });
-              }}
-            />
-
-            <RailHint>
-              Best quality that fits. The image is scaled down only if it has to be.
-            </RailHint>
-          </div>
-        )}
-
-        {settings.goal === "quality" && (
-          <div className="mt-4">
-            <RailLabel className="!mb-0">{qualityBand(settings.quality)}</RailLabel>
-            <RailSlider
+          {settings.goal === "quality" && (
+            <PercentRail
               label="Quality percent"
               value={settings.quality}
-              min={10}
-              max={100}
-              onValueChange={(quality) => onPatch({ quality })}
-            />
-            <RailPick
-              className="mt-3"
-              columns={6}
-              label="Quality presets"
-              value={settings.quality}
-              options={QUALITY_PRESETS}
+              marks={QUALITY_MARKS}
+              aside={qualityBand(settings.quality)}
               onChange={(quality) => onPatch({ quality })}
             />
-          </div>
-        )}
+          )}
 
-        {settings.goal === "percent" && (
-          <div className="mt-4">
-            <RailLabel className="!mb-0">Cut off every image</RailLabel>
-            <RailSlider
+          {settings.goal === "percent" && (
+            <PercentRail
               label="Percentage reduction"
               value={settings.percent}
-              min={10}
               max={95}
-              onValueChange={(percent) => onPatch({ percent })}
-            />
-            <RailPick
-              className="mt-3"
-              columns={6}
-              label="Reduction presets"
-              value={settings.percent}
-              options={PERCENT_PRESETS.map((value) => ({
-                value,
-                label: `${value}%`,
-                ariaLabel: `Reduce by ${value} percent`,
-              }))}
+              marks={PERCENT_PRESETS}
+              aside="off every image"
               onChange={(percent) => onPatch({ percent })}
             />
-          </div>
-        )}
-      </RailSection>
+          )}
+        </div>
+      </section>
 
       <RailSection title="Output format" aside={activeFormatMeta.label}>
         <Segmented
@@ -323,7 +282,12 @@ export function ImageCompressSettings({
           value={settings.format}
           onChange={(format) => onPatch({ format })}
         />
-        <RailHint>{activeFormatMeta.description}</RailHint>
+        {/* Chrome shows AVIF but cannot write it; the file is then a WebP, and this says so. */}
+        <RailHint>
+          {settings.format === "avif" && !supportsFormat("avif")
+            ? "This browser cannot write AVIF, so the file is saved as WebP."
+            : activeFormatMeta.description}
+        </RailHint>
 
         {(settings.format === "jpg" || !settings.preserveAlpha) && (
           <div className="mt-4">
@@ -338,40 +302,24 @@ export function ImageCompressSettings({
       </RailSection>
 
       <RailSection title="Resize" aside={resizeSummary} defaultOpen={false}>
-        <RailCards
+        <RailPick
+          columns={2}
           label="Resize mode"
           value={settings.resizeMode}
           disabled={!hasImage}
-          options={RESIZE_MODES.map(({ id, label, icon: Icon }) => ({
-            value: id,
-            label,
-            icon: <Icon size={16} strokeWidth={1.9} aria-hidden />,
-          }))}
+          options={RESIZE_MODES}
           onChange={(resizeMode) => onPatch({ resizeMode })}
         />
 
         {!hasImage ? <RailHint>Add an image to set its size.</RailHint> : null}
 
         {hasImage && settings.resizeMode === "scale" && (
-          <div className="mt-4">
-            <RailLabel value={`${settings.scalePercent}% of original`}>Scale</RailLabel>
-            <RailSlider
+          <div className="mt-6">
+            <PercentRail
               label="Scale percent"
               value={settings.scalePercent}
-              min={10}
-              max={100}
-              onValueChange={(scalePercent) => onPatch({ scalePercent })}
-            />
-            <RailPick
-              className="mt-3"
-              columns={6}
-              label="Scale presets"
-              value={settings.scalePercent}
-              options={[100, 75, 50, 33, 25, 10].map((value) => ({
-                value,
-                label: `${value}%`,
-                ariaLabel: `${value} percent`,
-              }))}
+              marks={[10, 25, 50, 75, 100]}
+              aside="of the original"
               onChange={(scalePercent) => onPatch({ scalePercent })}
             />
           </div>
@@ -390,28 +338,16 @@ export function ImageCompressSettings({
         )}
 
         {hasImage && settings.resizeMode === "custom" && dimensions && (
-          <div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2">
-            <RailNumber
-              label="Width"
-              min={16}
-              max={dimensions.width * 2}
-              value={settings.customWidth}
-              onChange={(value) => onCustomWidth?.(value)}
-            />
-            <ToolIcon
-              label={settings.lockAspect ? "Unlock aspect ratio" : "Lock aspect ratio"}
-              active={settings.lockAspect}
-              onClick={() => onPatch({ lockAspect: !settings.lockAspect })}
-              className="!h-10 !w-10"
-            >
-              {settings.lockAspect ? <Lock size={16} strokeWidth={1.9} aria-hidden /> : <Unlock size={16} strokeWidth={1.9} aria-hidden />}
-            </ToolIcon>
-            <RailNumber
-              label="Height"
-              min={16}
-              max={dimensions.height * 2}
-              value={settings.customHeight}
-              onChange={(value) => onCustomHeight?.(value)}
+          <div className="mt-5">
+            <SizeFields
+              width={String(settings.customWidth)}
+              height={String(settings.customHeight)}
+              linked={settings.lockAspect}
+              linkLabel={settings.lockAspect ? "Unlock aspect ratio" : "Lock aspect ratio"}
+              max={{ width: dimensions.width * 2, height: dimensions.height * 2 }}
+              onWidth={(value) => Number(value) >= 16 && onCustomWidth?.(Number(value))}
+              onHeight={(value) => Number(value) >= 16 && onCustomHeight?.(Number(value))}
+              onLink={() => onPatch({ lockAspect: !settings.lockAspect })}
             />
           </div>
         )}
@@ -422,7 +358,7 @@ export function ImageCompressSettings({
         aside={hasCustomOptions ? "Customized" : undefined}
         defaultOpen={false}
       >
-        <RailLabel value="Helps after resizing">Sharpen</RailLabel>
+        <RailLabel>Sharpen</RailLabel>
         <Segmented
           label="Sharpen"
           options={SHARPEN_OPTIONS.map((option) => ({
@@ -442,13 +378,11 @@ export function ImageCompressSettings({
           />
           <RailSwitch
             label="Black and white"
-            description="Drops color for a smaller file."
             checked={Boolean(settings.grayscale)}
             onChange={(checked) => onPatch({ grayscale: checked })}
           />
           <RailSwitch
             label="Keep transparency"
-            description="Clear areas stay clear in PNG and WebP files."
             checked={settings.preserveAlpha}
             onChange={(checked) => onPatch({ preserveAlpha: checked })}
           />

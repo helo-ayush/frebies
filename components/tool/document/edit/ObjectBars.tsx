@@ -92,14 +92,14 @@ function Flips({ store, objects }: { store: EditorStore; objects: (ImageObject |
 
 function Sizes({ store, object, keep }: { store: EditorStore; object: EditObject; keep: boolean }) {
   return (
-    <span className="flex shrink-0 items-center gap-1.5 text-[13px] text-muted">
+    <span className="flex shrink-0 items-center gap-1.5 text-[13.5px] text-muted">
       W
       <NumberBox
         label="Width in points"
         value={Math.round(object.w * 10) / 10}
         min={1}
         max={5000}
-        width={56}
+        width={66}
         onChange={(w) =>
           store.patch<EditObject>(
             object.id,
@@ -114,7 +114,7 @@ function Sizes({ store, object, keep }: { store: EditorStore; object: EditObject
         value={Math.round(object.h * 10) / 10}
         min={1}
         max={5000}
-        width={56}
+        width={66}
         onChange={(h) =>
           store.patch<EditObject>(
             object.id,
@@ -314,7 +314,7 @@ export function ImageBar({
       >
         {() => (
           <div>
-            <span className="flex items-center gap-2 py-0.5 pl-4 pr-2.5 text-[13px]">
+            <span className="flex items-center gap-2 py-0.5 pl-5 pr-3.5 text-[14px]">
               <span className="flex-1">Colour</span>
               <ColorPick
                 label="Frame colour"
@@ -711,7 +711,7 @@ export function LinkBar({ store, object }: { store: EditorStore; object: LinkObj
             event.target.value === "page" ? { page: pages[0]?.id, url: "" } : { page: undefined },
           )
         }
-        className="fb-input !h-9 !w-[132px] shrink-0 !px-2.5 !text-[13.5px]"
+        className="ped-field !h-9 !w-[132px] shrink-0 !rounded-full !px-4 !text-[14px]"
       >
         <option value="url">Web or email</option>
         <option value="page">A page here</option>
@@ -721,7 +721,7 @@ export function LinkBar({ store, object }: { store: EditorStore; object: LinkObj
           aria-label="Page"
           value={object.page}
           onChange={(event) => store.patch<LinkObject>(object.id, { page: event.target.value })}
-          className="fb-input !h-9 !w-[120px] shrink-0 !px-2.5 !text-[13.5px]"
+          className="ped-field !h-9 !w-[120px] shrink-0 !rounded-full !px-4 !text-[14px]"
         >
           {pages.map((page, i) => (
             <option key={page.id} value={page.id}>
@@ -741,7 +741,7 @@ export function LinkBar({ store, object }: { store: EditorStore; object: LinkObj
           onKeyDown={(event) => {
             if (event.key === "Enter") store.select([]);
           }}
-          className="fb-input !h-9 min-w-[220px] max-w-[420px] !px-2.5 !text-[13.5px]"
+          className="ped-field !h-9 min-w-[220px] max-w-[420px] !rounded-full !px-4 !text-[14px]"
         />
       )}
       <Ends store={store} objects={[object]} plain />
@@ -753,17 +753,17 @@ export function FieldBar({ store, object }: { store: EditorStore; object: FieldO
   const [list, setList] = useState<string | null>(null);
   return (
     <>
-      <label className="flex shrink-0 items-center gap-2 text-[13px] text-muted">
+      <label className="flex shrink-0 items-center gap-2.5 pl-3.5 pr-2 text-[13.5px] text-muted">
         {object.kind === "radio" ? "Question" : "Name"}
         <input
           type="text"
           value={object.name}
           onChange={(event) => store.patch<FieldObject>(object.id, { name: event.target.value }, `name:${object.id}`)}
-          className="fb-input !h-9 !w-[150px] !px-2.5 !text-[13.5px]"
+          className="ped-field !h-9 !w-[150px] !rounded-full !px-4 !text-[14px]"
         />
       </label>
       {object.kind === "radio" ? (
-        <label className="flex shrink-0 items-center gap-2 text-[13px] text-muted">
+        <label className="flex shrink-0 items-center gap-2 text-[13.5px] text-muted">
           Answer
           <input
             type="text"
@@ -771,12 +771,12 @@ export function FieldBar({ store, object }: { store: EditorStore; object: FieldO
             onChange={(event) =>
               store.patch<FieldObject>(object.id, { value: event.target.value }, `answer:${object.id}`)
             }
-            className="fb-input !h-9 !w-[130px] !px-2.5 !text-[13.5px]"
+            className="ped-field !h-9 !w-[130px] !rounded-full !px-4 !text-[14px]"
           />
         </label>
       ) : null}
       {object.kind === "list" ? (
-        <label className="flex min-w-[240px] flex-1 items-center gap-2 text-[13px] text-muted">
+        <label className="flex min-w-[240px] flex-1 items-center gap-2 text-[13.5px] text-muted">
           Choices
           <input
             type="text"
@@ -796,17 +796,17 @@ export function FieldBar({ store, object }: { store: EditorStore; object: FieldO
             }}
             onBlur={() => setList(null)}
             placeholder="First, second, third"
-            className="fb-input !h-9 max-w-[420px] !px-2.5 !text-[13.5px]"
+            className="ped-field !h-9 max-w-[420px] !rounded-full !px-4 !text-[14px]"
           />
         </label>
       ) : null}
       {object.kind === "sign" ? null : (
-        <label className="flex shrink-0 items-center gap-2 px-1 text-[13px]">
+        <label className="flex shrink-0 cursor-pointer items-center gap-2.5 px-1.5 text-[13.5px]">
           <input
             type="checkbox"
             checked={Boolean(object.required)}
             onChange={(event) => store.patch<FieldObject>(object.id, { required: event.target.checked || undefined })}
-            className="h-4 w-4 accent-ink"
+            className="ped-check !m-0"
           />
           Has to be filled in
         </label>
@@ -840,12 +840,9 @@ export function NoteBar({ store, objects }: { store: EditorStore; objects: NoteO
             store.setPrefs({ note: item });
             if (ids.length > 0) store.patchMany(ids, () => ({ color: item }) as Partial<EditObject>);
           }}
-          className={`grid h-9 w-9 shrink-0 place-items-center rounded-md [@media(pointer:coarse)]:h-10 ${color === item ? "bg-active" : "hover:bg-hover"}`}
+          className="ped-inkpot"
         >
-          <span
-            className={`block h-5 w-5 rounded-full ${color === item ? "ring-2 ring-ink ring-offset-2 ring-offset-active" : ""}`}
-            style={{ background: item }}
-          />
+          <span style={{ background: item }} />
         </button>
       ))}
       {ids.length > 0 ? <Ends store={store} objects={objects} plain /> : <Hint>Click where the comment belongs.</Hint>}

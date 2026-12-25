@@ -1,9 +1,8 @@
 "use client";
 
 /**
- * The video player: the picture, a timeline that shows where the script's lines
- * fall, and one row of plain keys in the theme's colours. Audio files play
- * through it too, with their waveform where the picture would be.
+ * The video player: the picture lying on the stage, a thick way through it that shows where the script's lines fall,
+ * and a big time with one round key. Recordings play through it too: their bars stand where the picture would be.
  */
 
 import {
@@ -12,15 +11,19 @@ import {
   useId,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type RefObject,
 } from "react";
 import { Loader2, Maximize, Minimize, Volume2, VolumeX } from "lucide-react";
+import { PlayMark } from "@/components/tool/audio/AudioPlayer";
+import { SoundBars } from "@/components/tool/audio/SoundBars";
+import { levelAt } from "@/components/tool/audio/bars";
 import { formatTime } from "@/components/tool/audio/format";
-import { Waveform } from "@/components/tool/audio/Waveform";
 import { bringToFront, registerDeck, type Deck } from "./decks";
+import "@/components/tool/video/dub/dub.css";
 
 const RATES = [1, 1.25, 1.5, 2, 0.75];
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -40,6 +43,7 @@ export function VideoDeck({
   title,
   ratio,
   controls,
+  badge,
   className = "",
   children,
 }: {
@@ -59,8 +63,10 @@ export function VideoDeck({
   title: string;
   /** Width over height of the picture, once known. */
   ratio?: number;
-  /** What to hear and read: extra controls in the row of keys. */
+  /** What to read and hear: extra choices in the row of keys. */
   controls?: ReactNode;
+  /** A word beside the time, e.g. that the voice is made by AI. */
+  badge?: ReactNode;
   className?: string;
   children?: ReactNode;
 }) {
@@ -191,8 +197,41 @@ export function VideoDeck({
     event.preventDefault();
   }
 
-  const key =
-    "grid h-9 w-9 shrink-0 place-items-center rounded-md text-ink transition-colors hover:bg-hover max-lg:h-10 max-lg:w-10";
+  const lines =
+    total > 0
+      ? marks.map((mark) => {
+          const from = clamp(mark.start / total, 0, 1);
+          const to = clamp(mark.end / total, from, 1);
+          return (
+            <span
+              key={mark.id}
+              className={`dub-line-mark ${time >= mark.start && time <= mark.end ? "is-now" : ""}`}
+              style={{ left: `calc(${from * 100}% + 1px)`, width: `max(4px, calc(${(to - from) * 100}% - 3px))` }}
+            />
+          );
+        })
+      : null;
+
+  /** The way through the file: a thick bar under a picture, or the sound's own bars. */
+  const way = {
+    ref: trackRef,
+    role: "slider",
+    tabIndex: 0,
+    "data-sound": "none",
+    "aria-label": "Position",
+    "aria-valuemin": 0,
+    "aria-valuemax": Math.round(total),
+    "aria-valuenow": Math.round(time),
+    "aria-valuetext": `${formatTime(time)} of ${formatTime(total)}`,
+    onPointerDown: onTrackDown,
+    onPointerMove: onTrackMove,
+    onPointerUp: () => {
+      dragging.current = false;
+    },
+    onPointerCancel: () => {
+      dragging.current = false;
+    },
+  } as const;
 
   return (
     <div
@@ -202,17 +241,32 @@ export function VideoDeck({
       aria-label={title}
       aria-describedby={help}
       data-slot="video-deck"
-      className={`flex min-h-0 min-w-0 flex-col bg-panel text-ink ${className}`}
+      className={`dub-deck ${full ? "is-full" : ""} ${className}`}
     >
       <p id={help} className="sr-only">
         Space plays and pauses, arrows move three seconds, M mutes, F is full screen.
       </p>
 
+      {kind === "audio" ? (
+        <div {...way} data-room="video" className="dub-sound in-room snd-track">
+          <div className="dub-bars">
+            <SoundBars
+              peaks={peaks ?? []}
+              head={() => {
+                const share = total > 0 ? clamp((videoRef.current?.currentTime ?? 0) / total, 0, 1) : 0;
+                return { at: share, playing, level: playing ? levelAt(peaks ?? [], share) * volume : 0 };
+              }}
+              playing={playing}
+              position={time}
+            />
+          </div>
+          <div aria-hidden className="dub-rail">{lines}</div>
+          <span ref={hoverRef} aria-hidden data-time="" className="snd-tip" />
+        </div>
+      ) : null}
       <div
-        className={`relative min-h-0 overflow-hidden ${kind === "audio" ? "bg-panel" : "bg-black text-white"} ${
-          full ? "flex-1" : kind === "audio" ? "h-[clamp(140px,24vh,220px)]" : "max-h-[min(56vh,640px)] w-full"
-        }`}
-        style={kind === "video" && !full ? { aspectRatio: String(ratio || 16 / 9) } : undefined}
+        className={kind === "audio" ? "hidden" : "dub-picture"}
+        style={{ "--ratio": String(ratio || 16 / 9) } as CSSProperties}
         onClick={toggle}
       >
         <video
@@ -241,155 +295,73 @@ export function VideoDeck({
           onPlaying={() => setWaiting(false)}
           onCanPlay={() => setWaiting(false)}
           onError={() => setFailed(true)}
-          className={kind === "audio" ? "hidden" : "absolute inset-0 h-full w-full object-contain"}
         />
-        {kind === "audio" ? (
-          <div className="absolute inset-0 flex items-center px-6" onClick={(event) => event.stopPropagation()}>
-            <Waveform
-              peaks={peaks ?? []}
-              progress={progress}
-              played="rgb(var(--c-ink))"
-              idle="rgb(var(--c-line-strong))"
-              pitch={5}
-              onSeek={(fraction) => seek(fraction * total)}
-              className="h-[72%]"
-            />
-          </div>
-        ) : null}
         {waiting && playing ? (
           <span className="pointer-events-none absolute inset-0 grid place-items-center">
             <Loader2 size={30} className="animate-spin" aria-hidden />
           </span>
         ) : null}
         {failed ? (
-          <p className="absolute inset-0 grid place-items-center p-6 text-center text-[14px] text-white/80">
-            This browser cannot play this file, but it can still be dubbed.
+          <p className="absolute inset-0 grid place-items-center p-6 text-center text-[16px] text-white">
+            This browser can&rsquo;t play this file, but it can still be dubbed.
           </p>
         ) : null}
-        {captions ? (
-          <div className="pointer-events-none absolute inset-x-4 bottom-5 flex justify-center">{captions}</div>
-        ) : null}
+        {captions ? <div className="dub-caption">{captions}</div> : null}
         {children}
       </div>
+      {kind === "audio" && captions ? <div className="mt-4 flex justify-center text-center">{captions}</div> : null}
 
-      {/* Timeline */}
-      <div
-        ref={trackRef}
-        role="slider"
-        tabIndex={0}
-        data-sound="none"
-        aria-label="Position"
-        aria-valuemin={0}
-        aria-valuemax={Math.round(total)}
-        aria-valuenow={Math.round(time)}
-        aria-valuetext={`${formatTime(time)} of ${formatTime(total)}`}
-        onPointerDown={onTrackDown}
-        onPointerMove={onTrackMove}
-        onPointerUp={() => {
-          dragging.current = false;
-        }}
-        onPointerCancel={() => {
-          dragging.current = false;
-        }}
-        className="group/track relative mx-4 mt-1.5 h-6 shrink-0 cursor-pointer select-none rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ink sm:mx-5"
-        style={{ touchAction: "none" }}
-      >
-        <span aria-hidden className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-active" />
-        {total > 0
-          ? marks.map((mark) => {
-              const from = clamp(mark.start / total, 0, 1);
-              const to = clamp(mark.end / total, from, 1);
-              const on = time >= mark.start && time <= mark.end;
-              return (
-                <span
-                  key={mark.id}
-                  aria-hidden
-                  title={mark.label}
-                  className={`absolute top-1/2 h-1 -translate-y-1/2 rounded-full ${on ? "bg-muted" : "bg-faint/50"}`}
-                  style={{ left: `calc(${from * 100}% + 1px)`, width: `max(3px, calc(${(to - from) * 100}% - 2px))` }}
-                />
-              );
-            })
-          : null}
-        <span
-          aria-hidden
-          className="absolute left-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-accent"
-          style={{ width: `${progress * 100}%` }}
-        />
-        <span
-          aria-hidden
-          className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent ring-[3px] ring-panel transition-transform duration-150 group-hover/track:scale-125 motion-reduce:transition-none"
-          style={{ left: `${progress * 100}%` }}
-        />
-        <span
-          ref={hoverRef}
-          aria-hidden
-          data-time=""
-          className="pointer-events-none absolute inset-y-0 left-0 w-0 opacity-0 transition-opacity after:absolute after:bottom-full after:left-0 after:-translate-x-1/2 after:rounded-md after:bg-ink after:px-2 after:py-1 after:text-[12px] after:tabular-nums after:leading-none after:text-on-ink after:content-[attr(data-time)] group-hover/track:opacity-100"
-        />
-      </div>
+      {kind === "video" ? (
+        <div {...way} className="dub-way">
+          <div aria-hidden className="dub-rail">
+            <span className="dub-layer">{lines}</span>
+            <span className={`dub-layer is-gone ${marks.length ? "" : "is-plain"}`} style={{ clipPath: `inset(0 ${100 - progress * 100}% 0 0)` }}>
+              {lines}
+            </span>
+          </div>
+          <span aria-hidden className="dub-knob" style={{ left: `${progress * 100}%` }} />
+          <span ref={hoverRef} aria-hidden data-time="" className="snd-tip" />
+        </div>
+      ) : null}
 
-      <div className="flex shrink-0 flex-wrap items-center gap-x-1 gap-y-1 px-2 pb-2.5 pt-0.5 sm:px-3">
-        <button
-          type="button"
-          onClick={toggle}
-          data-playing={playing || undefined}
-          data-sound="none"
-          aria-label={playing ? "Pause" : "Play"}
-          className={key}
-        >
-          {playing ? (
-            <svg aria-hidden width="16" height="16" viewBox="0 0 12 12" fill="currentColor">
-              <rect x="2" y="1" width="3" height="10" rx="0.8" />
-              <rect x="7" y="1" width="3" height="10" rx="0.8" />
-            </svg>
-          ) : (
-            <svg aria-hidden width="16" height="16" viewBox="0 0 12 12" fill="currentColor">
-              <path d="M3 1.6c0-.6.7-1 1.2-.7l6 4.4c.5.3.5 1 0 1.4l-6 4.4c-.5.3-1.2 0-1.2-.7z" />
-            </svg>
-          )}
+      <div className="dub-keys">
+        <div className="dub-clock">
+          <span className="app-big">{formatTime(time, true)}</span>
+          <span className="snd-of fb-num">of {formatTime(total, true)}</span>
+          {badge}
+        </div>
+        <button type="button" onClick={toggle} data-playing={playing || undefined} data-sound="none" aria-label={playing ? "Pause" : "Play"} className="snd-play">
+          <PlayMark playing={playing} />
         </button>
-        <span className="fb-num whitespace-nowrap px-1 text-[13px] text-muted">
-          <span className="text-ink">{formatTime(time)}</span> / {formatTime(total)}
-        </span>
-        {controls ? (
-          // Beside the keys where there is room for all of them, else on a row of their own.
-          <span className="ml-auto mr-1 flex min-w-0 flex-wrap items-center justify-end gap-2 max-[1399px]:order-last max-[1399px]:mx-0 max-[1399px]:w-full max-[1399px]:justify-start max-[1399px]:px-1 max-[1399px]:pt-1">
-            {controls}
-          </span>
-        ) : null}
-        <span className={`flex items-center gap-0.5 ${controls ? "max-[1399px]:ml-auto" : "ml-auto"}`}>
-          <button
-            type="button"
-            onClick={() => changeVolume(volume > 0 ? 0 : 1)}
-            aria-label={volume > 0 ? "Mute" : "Unmute"}
-            className={key}
-          >
-            {volume > 0 ? <Volume2 size={18} aria-hidden /> : <VolumeX size={18} aria-hidden />}
-          </button>
-          <input
-            type="range"
-            min={0}
-            max={1}
-            step={0.01}
-            value={volume}
-            aria-label="Volume"
-            onChange={(event) => changeVolume(Number(event.target.value))}
-            className={`range fb-deck-range mr-2 hidden !w-[76px] ${controls ? "min-[1600px]:block" : "xl:block"}`}
-            style={{ ["--fill" as string]: `${volume * 100}%` }}
-          />
-          {kind === "video" ? (
-            <button
-              type="button"
-              onClick={() => void toggleFull()}
-              aria-label={full ? "Leave full screen" : "Full screen"}
-              title={full ? "Leave full screen" : "Full screen"}
-              className={key}
-            >
-              {full ? <Minimize size={18} aria-hidden /> : <Maximize size={18} aria-hidden />}
+        <div className="dub-more">
+          {controls}
+          <span className="dub-end flex items-center">
+            <button type="button" onClick={cycleRate} aria-label={`Playback speed ${rate}×`} title={`Playback speed ${rate}×`} className="snd-key fb-num">
+              {rate}×
             </button>
-          ) : null}
-        </span>
+            <button type="button" onClick={() => changeVolume(volume > 0 ? 0 : 1)} aria-label={volume > 0 ? "Mute" : "Unmute"} title={volume > 0 ? "Mute" : "Unmute"} className="snd-key">
+              {volume > 0 ? <Volume2 size={18} aria-hidden /> : <VolumeX size={18} aria-hidden />}
+            </button>
+            {controls ? null : (
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={volume}
+                aria-label="Volume"
+                onChange={(event) => changeVolume(Number(event.target.value))}
+                className="snd-range fb-bare"
+                style={{ ["--fill" as string]: `${volume * 100}%` }}
+              />
+            )}
+            {kind === "video" ? (
+              <button type="button" onClick={() => void toggleFull()} aria-label={full ? "Leave full screen" : "Full screen"} title={full ? "Leave full screen" : "Full screen"} className="snd-key">
+                {full ? <Minimize size={18} aria-hidden /> : <Maximize size={18} aria-hidden />}
+              </button>
+            ) : null}
+          </span>
+        </div>
       </div>
     </div>
   );

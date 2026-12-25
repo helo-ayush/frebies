@@ -1,46 +1,80 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, Eye, Scissors, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Download, Scissors, X } from "lucide-react";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import {
   ActionRow,
   DownloadAction,
-  FileRow,
-  Note,
-  OptionCard,
   PrimaryAction,
   QuickPick,
   ResultButton,
   SecondaryAction,
-  StageBar,
   StudioFrame,
   StudioStage,
-  ToolIcon,
   ToolTabs,
-  ToolText,
 } from "@/components/tool/kit";
-import { RailPick } from "@/components/tool/studio/RailControls";
+import { Outcome } from "@/components/tool/kit/Outcome";
+import { RailPick, RailStepper } from "@/components/tool/studio/RailControls";
 import { RailSection } from "@/components/tool/studio/RailSection";
 import { PdfLightbox, PdfReader } from "@/components/tool/viewer/PdfReader";
 import { downloadBlob } from "@/lib/image/encode";
-import { COLUMN, DoneLine, FileBadge, FileName, StageProblem, StageWait, TextRow, ToggleRow } from "../DocumentKit";
+import { StageProblem, StageWait, TextRow, ToggleRow } from "../DocumentKit";
 import { PdfJobCancelled, runSplit, type PdfJobRun } from "../jobs/pdf-jobs";
+import { MiniSheet, PaperChoice } from "../PaperChoice";
+import { DeskNote, DeskPill, DeskScroll, FilePill, JobPill, PaperDesk, PickPill } from "../PaperDesk";
 import { PdfDropzone } from "../PdfDropzone";
-import { DropOver } from "@/components/tool/viewer/DropOver";
-import { PAGE_SIZES, PageGridWait, PageSheet, PdfPageGrid, usePdfDocument, type PageSize } from "../PdfPages";
+import { PAGE_SIZES, PageGridWait, PdfPageGrid, usePdfDocument, type PageSize } from "../PdfPages";
 import { everyFew, fileStem, formatBytes, pagesOf, parseRanges, rangeLabel } from "../model";
 import { TOO_BIG_TO_SPLIT, isTooBig } from "../too-big";
 import { usePdfQueue } from "../usePdfQueue";
 import { zipBlobs } from "../zip";
+import { SplitPiles } from "./SplitPiles";
 import type { SplitOutput } from "./split-engine";
 
 type SplitMode = "extract" | "every" | "parity";
 
-const MODES: { id: SplitMode; title: string; detail: string }[] = [
-  { id: "extract", title: "Extract pages", detail: "Keep only the pages you pick" },
-  { id: "every", title: "Split every N pages", detail: "One file per chunk of N pages" },
-  { id: "parity", title: "Odd and even", detail: "One file of each" },
+/** The three ways to split, drawn: pick some, cut into parts, take turns. */
+const MODES: { value: SplitMode; label: string; title: string; art: ReactNode }[] = [
+  {
+    value: "extract",
+    label: "Pick pages",
+    title: "Pick pages: keep only the ones you choose",
+    art: (
+      <svg viewBox="0 0 64 44">
+        <MiniSheet x={0} y={14} faint />
+        <MiniSheet x={44} y={14} faint />
+        <MiniSheet x={21} y={4} w={22} h={30} />
+      </svg>
+    ),
+  },
+  {
+    value: "every",
+    label: "Every few",
+    title: "Every few pages: a new file after a set number of pages",
+    art: (
+      <svg viewBox="0 0 64 44">
+        <MiniSheet x={6} y={7} />
+        <MiniSheet x={1} y={11} />
+        <MiniSheet x={43} y={7} />
+        <MiniSheet x={38} y={11} />
+        <path d="M32 2v41" stroke="#f2552c" strokeWidth="2.6" strokeDasharray="4.5 4.6" strokeLinecap="round" />
+      </svg>
+    ),
+  },
+  {
+    value: "parity",
+    label: "Odd, even",
+    title: "Odd and even pages: one file of each",
+    art: (
+      <svg viewBox="0 0 64 44">
+        <MiniSheet x={0} y={2} w={15} h={21} lines={2} />
+        <MiniSheet x={16.3} y={19} w={15} h={21} lines={2} />
+        <MiniSheet x={32.6} y={2} w={15} h={21} lines={2} />
+        <MiniSheet x={49} y={19} w={15} h={21} lines={2} />
+      </svg>
+    ),
+  },
 ];
 
 const CHUNK_PRESETS = [1, 2, 5, 10];
@@ -50,34 +84,8 @@ const VIEWS = [
   { value: "read", label: "Read" },
 ] as const;
 
-/** Five little sheets, filled the way each choice deals out the pages. */
-const DEAL: Record<SplitMode, number[]> = {
-  extract: [0, 1, 0, 1, 0],
-  every: [1, 1, 0.45, 0.45, 0],
-  parity: [1, 0.35, 1, 0.35, 1],
-};
-
-function ModeIcon({ mode }: { mode: SplitMode }) {
-  return (
-    <svg aria-hidden width={34} height={18} viewBox="0 0 34 18" fill="none" className="text-ink">
-      {DEAL[mode].map((fill, index) => (
-        <rect
-          key={index}
-          x={0.75 + index * 6.8}
-          y={(mode === "extract" && fill) || (mode === "parity" && fill < 1) ? 1.75 : 4.75}
-          width={5}
-          height={11.5}
-          rx={1.5}
-          fill="currentColor"
-          fillOpacity={fill}
-          stroke="currentColor"
-          strokeOpacity={fill ? 0 : 0.5}
-          strokeWidth={1.2}
-        />
-      ))}
-    </svg>
-  );
-}
+/** The cuts stay in view this long, also when the files are ready sooner. */
+const CUT_MS = 720;
 
 function safeName(value: string) {
   return value.replace(/[<>:"/\\|?*\u0000-\u001f]+/g, "-").trim().slice(0, 90) || "document";
@@ -87,6 +95,7 @@ export function SplitPdfStudio() {
   const {
     activeItem,
     error: queueError,
+    setError: setQueueError,
     dragging,
     inputRef,
     openPicker,
@@ -117,12 +126,22 @@ export function SplitPdfStudio() {
   const [readPage, setReadPage] = useState<number | null>(null);
   const [openOutput, setOpenOutput] = useState<SplitOutput | null>(null);
   const [zipping, setZipping] = useState(false);
+  /** The scissors are at work on the desk. */
+  const [cutting, setCutting] = useState(false);
+  const cutTimer = useRef(0);
   const jobRef = useRef<PdfJobRun<void> | null>(null);
   /** One file came out: it is shown on the stage instead of a list. */
   const single = outputs?.length === 1 ? outputs[0] : null;
+  const laid = cutting ? null : outputs;
   const openDoc = usePdfDocument((openOutput ?? single)?.blob ?? null);
 
-  useEffect(() => () => jobRef.current?.cancel(), []);
+  useEffect(
+    () => () => {
+      jobRef.current?.cancel();
+      window.clearTimeout(cutTimer.current);
+    },
+    [],
+  );
 
   // A new document starts with nothing picked, so the choice is always deliberate.
   useEffect(() => {
@@ -131,6 +150,7 @@ export function SplitPdfStudio() {
     setRanges("");
     setOutputs(null);
     setRunError(null);
+    setCutting(false);
     setView("pages");
   }, [activeItem?.id]);
 
@@ -182,6 +202,8 @@ export function SplitPdfStudio() {
       setBusy(false);
       setProgress(0);
     }
+    window.clearTimeout(cutTimer.current);
+    setCutting(false);
     setOutputs(null);
     setRunError(null);
   }
@@ -217,7 +239,12 @@ export function SplitPdfStudio() {
     if (!activeItem || !doc.pdf || groups.length === 0) return;
     setBusy(true);
     setProgress(0);
+    setQueueError(null);
     setRunError(null);
+    setView("pages");
+    setCutting(true);
+    window.clearTimeout(cutTimer.current);
+    const began = performance.now();
     // Off the page, in a worker: each part arrives as a finished file as soon as it is written.
     const made: SplitOutput[] = [];
     const show = everyFew((value: number) => setProgress(value), 120, (value) => value >= 1);
@@ -228,9 +255,14 @@ export function SplitPdfStudio() {
     jobRef.current = job;
     try {
       await job.result;
-      if (jobRef.current === job) setOutputs(made);
+      if (jobRef.current !== job) return;
+      setProgress(1);
+      setOutputs(made);
+      const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      cutTimer.current = window.setTimeout(() => setCutting(false), calm ? 0 : Math.max(160, CUT_MS - (performance.now() - began)));
     } catch (error) {
       if (error instanceof PdfJobCancelled) return;
+      setCutting(false);
       setRunError(
         error instanceof Error && error.message ? error.message : "Something went wrong while splitting. Try again.",
       );
@@ -246,6 +278,7 @@ export function SplitPdfStudio() {
     jobRef.current?.cancel();
     jobRef.current = null;
     setBusy(false);
+    setCutting(false);
     setProgress(0);
   }
 
@@ -275,6 +308,21 @@ export function SplitPdfStudio() {
     touch();
   }
 
+  function setChunk(value: string) {
+    setEvery(value.replace(/[^\d]/g, "").slice(0, 5));
+    touch();
+  }
+
+  /** Which file a page goes to; the same function while nothing changed, so the pages are not drawn again. */
+  const tagOf = useCallback(
+    (page: number) => {
+      const index = groupOfPage.get(page);
+      if (index === undefined) return null;
+      return { label: mode === "parity" ? (page % 2 === 1 ? "Odd" : "Even") : `File ${index + 1}`, tone: index };
+    },
+    [groupOfPage, mode],
+  );
+
   const ready = Boolean(doc.pdf) && groups.length > 0;
   const actionLabel =
     mode === "extract"
@@ -303,174 +351,102 @@ export function SplitPdfStudio() {
             onDrop={onDrop}
           />
         ) : (
-          <div
-            className="relative flex min-h-0 flex-1 flex-col"
+          <PaperDesk
             onDragOver={onDragOver}
             onDragLeave={onDragLeave}
             onDrop={onDrop}
-          >
-            <FileRow
-              flush
-              className="border-b border-line"
-              icon={<FileBadge />}
-              name={activeItem.name}
-              meta={`${formatBytes(activeItem.size)}${pageCount ? ` · ${pageCount} page${pageCount === 1 ? "" : "s"}` : ""}`}
-              onReplace={() => openPicker(activeItem.id)}
-              onRemove={reset}
-            />
-
-            {outputs ? (
-              <>
-                <StageBar>
-                  <DoneLine
-                    title={single ? single.name : `${outputs.length} files ready`}
-                    meta={single ? undefined : `from ${pageCount} pages`}
-                  />
-                </StageBar>
-                {single ? (
-                  <div className="flex min-h-[60svh] flex-1 flex-col lg:min-h-0">
-                    {openDoc.pdf ? (
-                      <PdfReader
-                        pdf={openDoc.pdf}
-                        pageCount={openDoc.pageCount}
-                        firstPage={openDoc.firstPage}
-                        title={single.name}
-                      />
-                    ) : openDoc.error ? (
-                      <StageProblem>This PDF could not be shown here. Download it to open in your PDF reader.</StageProblem>
-                    ) : (
-                      <StageWait>Opening the PDF…</StageWait>
-                    )}
-                  </div>
-                ) : (
-                  <div className="studio-main app-desk-edge min-h-[280px] flex-1 overflow-y-auto px-3 py-3 sm:px-6 sm:py-6 lg:min-h-0">
-                    <ul className={`${COLUMN} flex flex-col gap-2`}>
-                      {outputs.map((output) => (
-                        <li
-                          key={output.name}
-                          className="flex items-center gap-4 rounded-xl border border-line bg-panel py-2.5 pl-4 pr-2 transition-colors hover:border-line-strong sm:pr-3"
-                        >
-                          {doc.pdf ? (
-                            <PageSheet pdf={doc.pdf} page={output.pages[0] ?? 1} pages={output.pages.length} />
-                          ) : null}
-                          <span className="min-w-0 flex-1">
-                            <FileName
-                              name={output.name}
-                              tail={Math.max(4, Math.min(16, output.name.length - baseName.length))}
-                              className="text-[14.5px] font-semibold tracking-[-0.012em]"
-                            />
-                            <span className="fb-num mt-1 block truncate text-[13px] text-muted">
-                              {output.pages.length === 1 ? "Page" : "Pages"} {rangeLabel(output.pages)} ·{" "}
-                              {formatBytes(output.size)}
-                            </span>
-                          </span>
-                          <span className="flex shrink-0 gap-0.5">
-                            <ToolIcon
-                              label={`Read ${output.name}`}
-                              slot="viewer-open"
-                              onClick={() => setOpenOutput(output)}
-                              className="max-sm:h-10 max-sm:w-10"
-                            >
-                              <Eye size={17} strokeWidth={1.9} aria-hidden />
-                            </ToolIcon>
-                            <ToolIcon
-                              label={`Download ${output.name}`}
-                              onClick={() => downloadBlob(output.blob, output.name)}
-                              className="max-sm:h-10 max-sm:w-10"
-                            >
-                              <Download size={17} strokeWidth={1.9} aria-hidden />
-                            </ToolIcon>
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </>
-            ) : doc.error ? (
-              <StageProblem>{doc.error}</StageProblem>
-            ) : (
-              <>
-                <StageBar
-                  end={
-                    view === "pages" ? (
-                      <>
-                        {mode === "extract" && pageCount > 0 ? (
-                          <span className="flex gap-0.5">
-                            <ToolText quiet onClick={() => setPages(pagesOf(pageCount))}>
-                              Pick all
-                            </ToolText>
-                            <ToolText
-                              quiet
-                              disabled={selectedPages.length === 0}
-                              onClick={() => setPages([])}
-                            >
-                              Clear
-                            </ToolText>
-                          </span>
-                        ) : null}
-                        <span className="max-sm:hidden">
-                          <ToolTabs label="Page size" options={PAGE_SIZES} value={size} onChange={setSize} />
-                        </span>
-                      </>
-                    ) : null
-                  }
-                >
-                  <ToolTabs label="Stage view" options={VIEWS} value={view} onChange={setView} />
-                  {pageCount > 0 ? (
-                    <span className={`fb-num pl-1 text-[13px] text-muted ${mode === "extract" ? "max-sm:hidden" : ""}`}>
-                      {mode === "extract"
-                        ? selectedPages.length === 0
-                          ? "Click pages to pick them"
-                          : `${selectedPages.length} of ${pageCount} picked`
-                        : `${pageCount} pages into ${groups.length} file${groups.length === 1 ? "" : "s"}`}
-                    </span>
+            dropLabel={dragging ? "Drop to split this one" : null}
+            left={
+              <FilePill
+                name={laid && single ? single.name : activeItem.name}
+                meta={laid && single ? undefined : pageCount ? `${pageCount} ${pageCount === 1 ? "page" : "pages"}` : formatBytes(activeItem.size)}
+                onReplace={() => openPicker(activeItem.id)}
+                onRemove={reset}
+              />
+            }
+            right={
+              doc.pdf && !laid && !cutting ? (
+                <>
+                  <DeskPill>
+                    <ToolTabs label="Stage view" options={VIEWS} value={view} onChange={setView} />
+                  </DeskPill>
+                  {view === "pages" && pageCount > 1 ? (
+                    <DeskPill className="max-sm:hidden">
+                      <ToolTabs label="Page size" options={PAGE_SIZES} value={size} onChange={setSize} />
+                    </DeskPill>
                   ) : null}
-                </StageBar>
-
-                {view === "read" && doc.pdf ? (
-                  <PdfReader
+                </>
+              ) : null
+            }
+            foot={
+              error && !doc.error ? (
+                <DeskNote
+                  tone="error"
+                  onClose={() => {
+                    setQueueError(null);
+                    setRunError(null);
+                  }}
+                >
+                  {error}
+                </DeskNote>
+              ) : cutting ? (
+                <JobPill share={progress}>
+                  {Math.round(progress * groups.length)} of {groups.length === 1 ? "1 file" : `${groups.length} files`}
+                </JobPill>
+              ) : mode === "extract" && view === "pages" && doc.pdf && !laid && !cutting ? (
+                <PickPill picked={selectedPages.length} total={pageCount} empty="Click the pages you want" onAll={() => setPages(pagesOf(pageCount))} onNone={() => setPages([])} />
+              ) : null
+            }
+          >
+            {laid ? (
+              single ? (
+                <div className="flex min-h-[72svh] flex-1 flex-col lg:min-h-0">
+                  {openDoc.pdf ? (
+                    <PdfReader pdf={openDoc.pdf} pageCount={openDoc.pageCount} firstPage={openDoc.firstPage} title={single.name} initialFit="page" />
+                  ) : openDoc.error ? (
+                    <StageProblem>This PDF is made, but it could not be shown here.</StageProblem>
+                  ) : (
+                    <StageWait>Opening the PDF…</StageWait>
+                  )}
+                </div>
+              ) : (
+                <DeskScroll>
+                  <SplitPiles pdf={doc.pdf} outputs={laid} baseName={baseName} onRead={setOpenOutput} />
+                </DeskScroll>
+              )
+            ) : doc.error ? (
+              <StageProblem
+                action={
+                  <button type="button" onClick={() => openPicker(activeItem.id)} className="fb-btn">
+                    Choose another PDF
+                  </button>
+                }
+              >
+                {doc.error}
+              </StageProblem>
+            ) : view === "read" && doc.pdf ? (
+              <PdfReader pdf={doc.pdf} pageCount={pageCount} firstPage={doc.firstPage} title={activeItem.name} className="max-lg:min-h-[72svh]" />
+            ) : (
+              <DeskScroll>
+                {doc.pdf ? (
+                  <PdfPageGrid
                     pdf={doc.pdf}
                     pageCount={pageCount}
-                    firstPage={doc.firstPage}
-                    title={activeItem.name}
-                    className="max-lg:min-h-[60svh]"
+                    size={size}
+                    selected={mode === "extract" ? selected : undefined}
+                    onToggle={mode === "extract" && !cutting ? togglePage : undefined}
+                    onRange={mode === "extract" && !cutting ? pickRange : undefined}
+                    onOpen={cutting ? undefined : setReadPage}
+                    cuts={mode === "every"}
+                    made={cutting ? Math.round(progress * groups.length) : undefined}
+                    tagOf={mode === "extract" ? undefined : tagOf}
                   />
-                ) : (
-                  <div className="studio-main app-desk-edge flex min-h-[280px] flex-1 flex-col overflow-y-auto p-4 sm:p-6 lg:min-h-0">
-                    {doc.pdf ? (
-                      <PdfPageGrid
-                        pdf={doc.pdf}
-                        pageCount={pageCount}
-                        size={size}
-                        selected={mode === "extract" ? selected : undefined}
-                        onToggle={mode === "extract" && !busy ? togglePage : undefined}
-                        onRange={mode === "extract" && !busy ? pickRange : undefined}
-                        onOpen={setReadPage}
-                        joined={mode === "every"}
-                        tagOf={
-                          mode === "extract"
-                            ? undefined
-                            : (page) => {
-                                const index = groupOfPage.get(page);
-                                if (index === undefined) return null;
-                                return {
-                                  label: mode === "parity" ? (page % 2 === 1 ? "Odd" : "Even") : `File ${index + 1}`,
-                                  tone: index,
-                                };
-                              }
-                        }
-                      />
-                    ) : doc.loading ? (
-                      <PageGridWait label="Reading pages…" />
-                    ) : null}
-                  </div>
-                )}
-              </>
+                ) : doc.loading ? (
+                  <PageGridWait label="Reading pages…" />
+                ) : null}
+              </DeskScroll>
             )}
-
-            {dragging ? <DropOver label="Drop to replace" /> : null}
-          </div>
+          </PaperDesk>
         )}
 
         <input
@@ -485,7 +461,11 @@ export function SplitPdfStudio() {
 
         {/* Drives the finished / problem sounds */}
         <span aria-hidden className="hidden" data-success={outputs ? `split-${outputs.length}` : undefined} data-error={error ?? undefined} />
-        {error && !doc.error ? <Note tone="error" className="m-3 shrink-0">{error}</Note> : null}
+        {error && !activeItem ? (
+          <DeskNote over tone="error">
+            {error}
+          </DeskNote>
+        ) : null}
 
         <PdfLightbox
           open={readPage !== null && Boolean(doc.pdf)}
@@ -495,7 +475,7 @@ export function SplitPdfStudio() {
           firstPage={doc.firstPage}
           page={readPage ?? 1}
           title={activeItem?.name ?? "PDF"}
-          meta={pageCount ? `${pageCount} pages` : undefined}
+          meta={pageCount ? `${pageCount} ${pageCount === 1 ? "page" : "pages"}` : undefined}
         />
         <PdfLightbox
           open={openOutput !== null}
@@ -504,7 +484,7 @@ export function SplitPdfStudio() {
           pageCount={openDoc.pageCount}
           firstPage={openDoc.firstPage}
           title={openOutput?.name ?? "PDF"}
-          meta={openOutput ? `${openOutput.pages.length} pages · ${formatBytes(openOutput.size)}` : undefined}
+          meta={openOutput ? `${openOutput.pages.length} ${openOutput.pages.length === 1 ? "page" : "pages"} · ${formatBytes(openOutput.size)}` : undefined}
           actions={
             openOutput ? (
               <ResultButton
@@ -535,9 +515,16 @@ export function SplitPdfStudio() {
                 onClick={() => void downloadAll()}
                 disabled={zipping}
                 hint={
-                  single
-                    ? `${single.pages.length} page${single.pages.length === 1 ? "" : "s"} · ${formatBytes(totalBytes)}`
-                    : `${formatBytes(totalBytes)} in total`
+                  single ? (
+                    <Outcome
+                      value={single.pages.length}
+                      figure={single.pages.length.toLocaleString("en-IN")}
+                      word={`${single.pages.length === 1 ? "page" : "pages"} of ${pageCount}`}
+                      line={formatBytes(totalBytes)}
+                    />
+                  ) : (
+                    <Outcome value={outputs.length} figure={outputs.length.toLocaleString("en-IN")} word={`files from ${pageCount} pages`} line={`${formatBytes(totalBytes)} in all`} />
+                  )
                 }
               />
               <ActionRow>
@@ -553,9 +540,9 @@ export function SplitPdfStudio() {
                   label="How to split"
                   value={mode}
                   options={[
-                    { value: "extract", label: "Extract" },
-                    { value: "every", label: "Every N pages" },
-                    { value: "parity", label: "Odd and even" },
+                    { value: "extract", label: "Pick pages" },
+                    { value: "every", label: "Every few" },
+                    { value: "parity", label: "Odd, even" },
                   ]}
                   onChange={(value: SplitMode) => {
                     setMode(value);
@@ -585,21 +572,15 @@ export function SplitPdfStudio() {
         }
       >
         <RailSection title="How to split">
-          <div className="space-y-2">
-            {MODES.map((option) => (
-              <OptionCard
-                key={option.id}
-                active={mode === option.id}
-                icon={<ModeIcon mode={option.id} />}
-                title={option.title}
-                detail={option.detail}
-                onClick={() => {
-                  setMode(option.id);
-                  touch();
-                }}
-              />
-            ))}
-          </div>
+          <PaperChoice
+            label="How to split"
+            options={MODES}
+            value={mode}
+            onChange={(value) => {
+              setMode(value);
+              touch();
+            }}
+          />
         </RailSection>
 
         {mode === "extract" && (
@@ -613,7 +594,7 @@ export function SplitPdfStudio() {
                 value={ranges}
                 onChange={applyRanges}
                 placeholder="1-3, 5, 8-10"
-                hint="Or click pages. Shift-click picks a run."
+                hint="Shift-click picks a run of pages"
               />
               <ToggleRow
                 label="One file per page"
@@ -632,28 +613,15 @@ export function SplitPdfStudio() {
             title="Pages per file"
             aside={pageCount ? `${groups.length} file${groups.length === 1 ? "" : "s"}` : undefined}
           >
+            <RailStepper label="Pages per file" min={1} value={every} placeholder="1" onChange={setChunk} onStep={(by) => setChunk(String(Math.max(1, Math.min(Math.max(1, pageCount || 999), everyCount + by))))} />
             <RailPick
               label="Pages per file"
+              className="mt-3"
               columns={4}
               value={everyCount}
               options={CHUNK_PRESETS.map((preset) => ({ value: preset, label: preset }))}
-              onChange={(preset) => {
-                setEvery(String(preset));
-                touch();
-              }}
+              onChange={(preset) => setChunk(String(preset))}
             />
-            <div className="mt-4">
-              <TextRow
-                label="Custom"
-                value={every}
-                inputMode="numeric"
-                onChange={(value) => {
-                  setEvery(value.replace(/[^\d]/g, ""));
-                  touch();
-                }}
-                placeholder="2"
-              />
-            </div>
           </RailSection>
         )}
 
@@ -671,7 +639,6 @@ export function SplitPdfStudio() {
             />
             <ToggleRow
               label="Keep document details"
-              description="Copies the title, author and dates into each file."
               checked={keepMetadata}
               onChange={(checked) => {
                 setKeepMetadata(checked);

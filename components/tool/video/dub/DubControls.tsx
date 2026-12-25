@@ -1,24 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowRight, Plus, X } from "lucide-react";
+import type { ReactNode } from "react";
 import type { SavedCustomVoice } from "@/components/tool/audio/tts/model";
-import { PaidSlider, PaidToggle } from "@/components/tool/paid/PaidControls";
 import { RailPick } from "@/components/tool/studio/RailControls";
 import { RailSection } from "@/components/tool/studio/RailSection";
+import { RailSlider } from "@/components/tool/studio/RailSlider";
+import { RailSwitch } from "@/components/tool/studio/RailSwitch";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
 import type { PoolStatusSnapshot } from "@/lib/audio/tts-manager";
-import {
-  DUB_SOURCE_LANGUAGES,
-  DUB_TARGET_LANGUAGES,
-  DUB_TONES,
-  MAX_DUB_LANGUAGES_PER_RUN,
-  type DubLanguageCode,
-  type DubSettings,
-  type DubTargetLanguageCode,
-  type DubTone,
-} from "@/lib/video/dub-types";
+import { DUB_TONES, type DubSettings, type DubTone } from "@/lib/video/dub-types";
 import { DubCast, type CastEntry, type ScriptSpeaker } from "./DubCast";
+import { LanguagePick } from "./LanguagePick";
 
 export type DubControlsProps = {
   /** The primary action (run / download). Docked at the top of the rail. */
@@ -36,30 +28,10 @@ export type DubControlsProps = {
   pool?: PoolStatusSnapshot | null;
 };
 
-const RECENT_TARGET_STORAGE_KEY = "frebies.dub.recentTargetLangs.v1";
-const DEFAULT_RECENT_TARGETS: DubTargetLanguageCode[] = ["en", "hi", "es"];
-
 /** Short names for the delivery styles, so the four fit one compact grid. */
-const STYLE_NAMES: Record<string, string> = {
-  natural: "Natural",
+const STYLE_NAMES: Partial<Record<DubTone, string>> = {
   conversational: "Casual",
-  documentary: "Documentary",
-  energetic: "Energetic",
 };
-
-function readRecentTargets(): DubTargetLanguageCode[] {
-  if (typeof window === "undefined") return DEFAULT_RECENT_TARGETS;
-  try {
-    const parsed = JSON.parse(window.localStorage.getItem(RECENT_TARGET_STORAGE_KEY) || "[]");
-    const valid = new Set(DUB_TARGET_LANGUAGES.map((l) => l.code));
-    const cleaned = Array.isArray(parsed)
-      ? parsed.filter((c): c is DubTargetLanguageCode => typeof c === "string" && valid.has(c as DubTargetLanguageCode))
-      : [];
-    return Array.from(new Set([...cleaned, ...DEFAULT_RECENT_TARGETS])).slice(0, 3);
-  } catch {
-    return DEFAULT_RECENT_TARGETS;
-  }
-}
 
 export function DubControls({
   action,
@@ -71,184 +43,50 @@ export function DubControls({
   scriptSpeakers,
   onSeek,
 }: DubControlsProps) {
-  const [recentTargets, setRecentTargets] = useState<DubTargetLanguageCode[]>(DEFAULT_RECENT_TARGETS);
-  useEffect(() => setRecentTargets(readRecentTargets()), []);
-
-  const { topTargets, otherTargets } = useMemo(() => {
-    const recent = new Set(recentTargets);
-    return {
-      topTargets: recentTargets
-        .map((code) => DUB_TARGET_LANGUAGES.find((l) => l.code === code))
-        .filter((l): l is (typeof DUB_TARGET_LANGUAGES)[number] => Boolean(l)),
-      otherTargets: DUB_TARGET_LANGUAGES.filter((l) => !recent.has(l.code)),
-    };
-  }, [recentTargets]);
-  const extras = settings.extraTargetLanguages ?? [];
-  const pickedCount = 1 + extras.length;
-  const addable = DUB_TARGET_LANGUAGES.filter(
-    (l) => l.indexttsSupported !== false && l.code !== settings.targetLanguage && !extras.includes(l.code),
-  );
+  const count = 1 + (settings.extraTargetLanguages?.length ?? 0);
+  const styleName = (tone: DubTone) => STYLE_NAMES[tone] ?? DUB_TONES.find((entry) => entry.value === tone)?.label ?? tone;
+  const sound = settings.keepBackground ? `Music at ${Math.round(settings.backgroundLevel * 100)}%` : "Voice only";
 
   return (
     <StudioRail sticky label="Dubbing settings" className="lg:col-start-2 lg:row-span-2 lg:row-start-1" action={action}>
-      <RailSection
-        title="Languages"
-        aside={pickedCount > 1 ? `${pickedCount} languages` : undefined}
-      >
-        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2">
-          <label className="block min-w-0">
-            <span className="mb-1.5 block text-[13px] text-muted">From</span>
-            <select
-              aria-label="Spoken in"
-              value={settings.sourceLanguage}
-              onChange={(e) => onChange({ sourceLanguage: e.target.value as DubLanguageCode })}
-              className="fb-input cursor-pointer"
-            >
-              <option value="auto">Detect it</option>
-              {DUB_SOURCE_LANGUAGES.filter((l) => l.code !== "auto").map((lang) => (
-                <option key={lang.code} value={lang.code}>
-                  {lang.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <ArrowRight size={16} className="mb-3 text-faint" aria-hidden />
-          <label className="block min-w-0">
-            <span className="mb-1.5 block text-[13px] text-muted">To</span>
-            <select
-              aria-label="Dub into"
-              value={settings.targetLanguage}
-              onChange={(e) => {
-                const val = e.target.value as DubTargetLanguageCode;
-                const next = [val, ...recentTargets.filter((c) => c !== val)].slice(0, 3);
-                setRecentTargets(next);
-                try {
-                  window.localStorage.setItem(RECENT_TARGET_STORAGE_KEY, JSON.stringify(next));
-                } catch {
-                  // The list is only a convenience.
-                }
-                // The main language is never also an extra one.
-                onChange({ targetLanguage: val, extraTargetLanguages: extras.filter((c) => c !== val) });
-              }}
-              className="fb-input cursor-pointer"
-            >
-              <optgroup label="Recent">
-                {topTargets.map((lang) => (
-                  <option key={lang.code} value={lang.code} disabled={lang.indexttsSupported === false}>
-                    {lang.label}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="All languages">
-                {otherTargets.map((lang) => (
-                  <option key={lang.code} value={lang.code} disabled={lang.indexttsSupported === false}>
-                    {lang.label}
-                  </option>
-                ))}
-              </optgroup>
-            </select>
-          </label>
-        </div>
-
-        {/* More languages from the same upload: the voice is separated and transcribed once for all of them. */}
-        {extras.length > 0 ? (
-          <ul aria-label="Also dub into" className="mt-3 flex flex-wrap gap-1.5">
-            {extras.map((code) => {
-              const lang = DUB_TARGET_LANGUAGES.find((l) => l.code === code);
-              return (
-                <li
-                  key={code}
-                  className="inline-flex h-8 items-center rounded-full bg-active pl-3 text-[13px] font-medium max-lg:h-10"
-                >
-                  {lang?.label ?? code}
-                  <button
-                    type="button"
-                    aria-label={`Remove ${lang?.label ?? code}`}
-                    onClick={() => onChange({ extraTargetLanguages: extras.filter((c) => c !== code) })}
-                    className="grid h-full w-8 place-items-center rounded-full text-muted transition-colors hover:text-ink max-lg:w-10"
-                  >
-                    <X size={14} aria-hidden />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        ) : null}
-        {pickedCount < MAX_DUB_LANGUAGES_PER_RUN ? (
-          <label className="relative -ml-2.5 mt-2 inline-flex h-9 cursor-pointer items-center gap-2 rounded-md px-2.5 text-[13px] font-medium text-muted transition-colors focus-within:ring-2 focus-within:ring-ink hover:bg-hover hover:text-ink max-lg:h-10">
-            <Plus size={15} aria-hidden />
-            {extras.length > 0 ? "Add another language" : "Dub into more languages at once"}
-            <select
-              aria-label="Add a language"
-              value=""
-              onChange={(e) => {
-                const val = e.target.value as DubTargetLanguageCode;
-                if (val) onChange({ extraTargetLanguages: [...extras, val] });
-              }}
-              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-            >
-              <option value="">Add a language</option>
-              {addable.map((lang) => (
-                <option key={lang.code} value={lang.code}>
-                  {lang.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
+      <RailSection title="Dub into" aside={count > 1 ? `${count} languages` : undefined}>
+        <LanguagePick settings={settings} onChange={onChange} />
       </RailSection>
 
       <RailSection title="Voices" aside={cast.length === 1 ? "1 speaker" : `${cast.length} speakers`}>
-        <DubCast
-          cast={cast}
-          onCast={onCast}
-          saved={savedCustomVoices}
-          scriptSpeakers={scriptSpeakers}
-          onSeek={onSeek}
-        />
+        <DubCast cast={cast} onCast={onCast} saved={savedCustomVoices} scriptSpeakers={scriptSpeakers} onSeek={onSeek} />
       </RailSection>
 
-      <RailSection title="Style">
+      <RailSection title="Style" aside={styleName(settings.tone)} defaultOpen={false}>
         <RailPick
           label="Delivery style"
           columns={2}
-          options={DUB_TONES.map((tone) => ({
-            value: tone.value as DubTone,
-            label: STYLE_NAMES[tone.value] ?? tone.label,
-            title: tone.hint,
-          }))}
+          options={DUB_TONES.map((tone) => ({ value: tone.value as DubTone, label: styleName(tone.value), title: tone.hint }))}
           value={settings.tone}
           onChange={(tone) => onChange({ tone })}
         />
       </RailSection>
 
-      <RailSection title="Sound and timing">
+      <RailSection title="Sound and timing" aside={sound} defaultOpen={false}>
         <div className="space-y-5">
-          <PaidToggle
-            title="Retain background audio"
-            description="Keeps music and effects behind the voice."
-            checked={settings.keepBackground}
-            onChange={(checked) => onChange({ keepBackground: checked })}
-          />
+          <RailSwitch label="Keep music and background" checked={settings.keepBackground} onChange={(checked) => onChange({ keepBackground: checked })} />
           {settings.keepBackground ? (
-            <PaidSlider
-              label="Background level"
-              value={Math.round(settings.backgroundLevel * 100)}
-              min={5}
-              max={85}
-              step={1}
-              suffix="%"
-              left="Subtle"
-              right="Audible"
-              onChange={(v) => onChange({ backgroundLevel: v / 100 })}
-            />
+            <div className="fb-unfold">
+              <p className="flex items-end justify-between gap-3">
+                <span className="pb-1 text-[14px] text-muted">How loud it stays</span>
+                <span className="app-big !text-[34px]">{Math.round(settings.backgroundLevel * 100)}%</span>
+              </p>
+              <RailSlider
+                label="Background level"
+                value={Math.round(settings.backgroundLevel * 100)}
+                min={5}
+                max={85}
+                step={1}
+                onValueChange={(value) => onChange({ backgroundLevel: value / 100 })}
+              />
+            </div>
           ) : null}
-          <PaidToggle
-            title="Match original timing"
-            description="Longer lines are fitted into their original time slots."
-            checked={settings.syncToTimeline}
-            onChange={(checked) => onChange({ syncToTimeline: checked })}
-          />
+          <RailSwitch label="Fit each line in its original time" checked={settings.syncToTimeline} onChange={(checked) => onChange({ syncToTimeline: checked })} />
         </div>
       </RailSection>
     </StudioRail>

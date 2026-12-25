@@ -3,13 +3,13 @@
  * paint it with --room, write on it with --on-room, and an object inside it throws its shadow in --clay-shade.
  */
 :root, [data-room="plain"] { --room: #f1efec; --room-2: #e6e3df; --on-room: #17161a; --on-room-2: #5d5960; --clay-shade: #5c5650; --clay-floor: #f1efec; --clay-depth: 0.42; }
-[data-room="image"] { --room: #f2552c; --room-2: #e2461e; --on-room: #1c0701; --on-room-2: #3a0f03; --clay-shade: #8f1f02; --clay-floor: #f2552c; --clay-depth: 0.62; }
+[data-room="image"] { --room: #f2552c; --room-2: #e2461e; --on-room: #1c0701; --on-room-2: #2c0a02; --clay-shade: #8f1f02; --clay-floor: #f2552c; --clay-depth: 0.62; }
 [data-room="document"] { --room: #f8b62d; --room-2: #eda51a; --on-room: #1f1500; --on-room-2: #4a3300; --clay-shade: #8a5200; --clay-floor: #f8b62d; --clay-depth: 0.6; }
 [data-room="audio"] { --room: #125544; --room-2: #0d4637; --on-room: #fff6e6; --on-room-2: #c6ddd3; --clay-shade: #021d15; --clay-floor: #125544; --clay-depth: 0.66; }
 [data-room="video"] { --room: #f7c4b2; --room-2: #efb29d; --on-room: #2a0f07; --on-room-2: #5c2c1d; --clay-shade: #9c4a30; --clay-floor: #f7c4b2; --clay-depth: 0.5; }
 :root[data-app="dark"], :root[data-app="dark"] [data-room="plain"] { --room: #2b2b2f; --room-2: #343439; --on-room: #eeeef1; --on-room-2: #b9b9c1; --clay-shade: #000000; --clay-floor: #2b2b2f; --clay-depth: 0.55; }
 /* In the dark theme the rooms are the same clay with the light turned down a little. */
-:root[data-app="dark"] [data-room="image"] { --room: #d8481f; --room-2: #c63d16; --clay-floor: #d8481f; --clay-shade: #6b1500; }
+:root[data-app="dark"] [data-room="image"] { --room: #de4c21; --room-2: #cb4018; --on-room-2: #200500; --clay-floor: #de4c21; --clay-shade: #6b1500; }
 :root[data-app="dark"] [data-room="document"] { --room: #dda023; --room-2: #cb9017; --clay-floor: #dda023; --clay-shade: #6a3f00; }
 :root[data-app="dark"] [data-room="audio"] { --room: #12493b; --room-2: #0f3e32; --clay-floor: #12493b; --clay-shade: #01150f; }
 :root[data-app="dark"] [data-room="video"] { --room: #dfa794; --room-2: #d2967f; --clay-floor: #dfa794; --clay-shade: #7d3821; }

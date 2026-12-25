@@ -86,10 +86,10 @@ export function MarginMenu({ store }: { store: EditorStore }) {
     ...(files > 1 ? [{ value: "all" as Reach, label: "All pages" }] : []),
   ];
   return (
-    <Drop label="Margins" head="Margins" icon={<SquareDashed {...ICON} />} text={`Margins: ${label}`} width={372}>
+    <Drop label="Margins" head="Margins" icon={<SquareDashed {...ICON} />} text={`Margins: ${label}`} width={384}>
       {(close) => (
         <div>
-          <div role="group" aria-label="Which pages" className={`mx-4 mb-2 ${TRACK}`}>
+          <div role="group" aria-label="Which pages" className={`mx-5 mb-3 ${TRACK}`}>
             {reaches.map((item) => (
               <button
                 key={item.value}
@@ -104,7 +104,7 @@ export function MarginMenu({ store }: { store: EditorStore }) {
             ))}
           </div>
           {mixed ? (
-            <p className="mx-4 mb-2 rounded-md bg-hover px-3 py-2 text-[12.5px] leading-snug text-muted">
+            <p className="mx-5 mb-3 text-[13px] leading-snug text-muted">
               Pages here have different margins: every file keeps its own until you change it.
             </p>
           ) : null}
@@ -121,12 +121,12 @@ export function MarginMenu({ store }: { store: EditorStore }) {
                   setMargin(store, item.margin, reach);
                   close();
                 }}
-                className={`mx-1.5 flex w-[calc(100%-0.75rem)] items-center gap-3 rounded-md px-2.5 py-1.5 text-left transition-colors ${on ? "fb-ed-row-on" : "hover:bg-hover"}`}
+                className={`ped-row !gap-3.5 ${on ? "is-on" : ""}`}
               >
                 <MarginArt margin={item.margin} />
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[13.5px] leading-5">{item.label}</span>
-                  <span className="fb-num block truncate text-[12.5px] leading-4 text-muted">{item.hint}</span>
+                  <span className="block text-[14px] leading-5">{item.label}</span>
+                  <span className="fb-num block truncate text-[13px] font-normal leading-[18px] text-muted">{item.hint}</span>
                 </span>
                 {on ? <Check size={15} strokeWidth={2} className="shrink-0" aria-hidden /> : null}
               </button>
@@ -146,16 +146,16 @@ export function MarginMenu({ store }: { store: EditorStore }) {
             aria-expanded={custom}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => setCustom((value) => !value)}
-            className={`mx-1.5 flex min-h-[36px] w-[calc(100%-0.75rem)] items-center gap-2 rounded-md px-2.5 text-left text-[13.5px] transition-colors ${!preset && page.margin ? "fb-ed-row-on" : "hover:bg-hover"}`}
+            className={`ped-row ${!preset && page.margin ? "is-on" : ""}`}
           >
             Custom
-            <span className="fb-num ml-auto truncate pl-3 text-[12.5px] text-muted">
+            <span className="fb-num ml-auto truncate pl-3 text-[13px] font-normal text-muted">
               {page.margin ? marginText(page.margin, unit) : ""}
             </span>
             <Caret open={custom} />
           </button>
           {custom || (!preset && page.margin) ? (
-            <div className="px-4 py-2.5">
+            <div className="px-5 py-3.5">
               <MarginBoxes
                 value={page.margin ?? { top: 72, right: 72, bottom: 72, left: 72 }}
                 unit={unit}
@@ -181,9 +181,8 @@ export function MarginArt({ margin }: { margin: Margin | null }) {
   const k = 26 / 595;
   const m = margin ?? { top: 0, right: 0, bottom: 0, left: 0 };
   return (
-    <svg width="26" height="36" viewBox="0 0 26 36" className="shrink-0 rounded-[2px] bg-white text-[#171717]" aria-hidden>
-      <rect x="0.5" y="0.5" width="25" height="35" fill="none" stroke="currentColor" strokeOpacity="0.28" />
-      <rect
+    <svg width="26" height="36" viewBox="0 0 26 36" className="shrink-0 rounded-[2.5px] bg-white text-[#171717] shadow-[0_0_0_0.5px_rgb(var(--ped-shade)/0.35),0_2px_4px_-1px_rgb(var(--ped-shade)/0.3)]" aria-hidden>
+            <rect
         x={Math.max(1.5, m.left * k)}
         y={Math.max(1.5, m.top * k)}
         width={Math.max(4, 26 - Math.max(1.5, m.left * k) - Math.max(1.5, m.right * k))}

@@ -133,7 +133,7 @@ function SignUpView({
                   placeholder="you@domain.com"
                   value={email}
                   onChange={(e) => onEmailChange(e.target.value)}
-                  className="fb-input !h-11 !text-[16px]"
+                  className="au-field"
                 />
               </AuthField>
 
@@ -226,7 +226,7 @@ function SignUpView({
                       placeholder="Alex"
                       value={firstName}
                       onChange={(e) => onFirstNameChange(e.target.value)}
-                      className="fb-input !h-11 !text-[16px]"
+                      className="au-field"
                     />
                   </AuthField>
                 )}
@@ -240,7 +240,7 @@ function SignUpView({
                       placeholder="Rivera"
                       value={lastName}
                       onChange={(e) => onLastNameChange(e.target.value)}
-                      className="fb-input !h-11 !text-[16px]"
+                      className="au-field"
                     />
                   </AuthField>
                 )}
@@ -257,7 +257,7 @@ function SignUpView({
                   placeholder="alexrivera"
                   value={username}
                   onChange={(e) => onUsernameChange(e.target.value)}
-                  className="fb-input !h-11 !text-[16px]"
+                  className="au-field"
                 />
               </AuthField>
             )}

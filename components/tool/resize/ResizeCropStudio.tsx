@@ -1,26 +1,27 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Crop, Download, ImagePlus, MoveDiagonal2, Pencil, Plus, Square } from "lucide-react";
+import { Crop, ImagePlus, MoveDiagonal2, Pencil, Square } from "lucide-react";
 import { StudioDropzone } from "@/components/tool/studio/StudioDropzone";
 import { SizeMeter } from "@/components/tool/compress/SizeMeter";
+import { Spread } from "@/components/tool/compress/Spread";
+import { PILL_ROOM, StageFile } from "@/components/tool/compress/StageFile";
 import { stripSource, useImageQueue } from "@/components/tool/studio/useImageQueue";
 import {
   ActionRow,
   DownloadAction,
-  FileRow,
   Note,
   PrimaryAction,
   SecondaryAction,
   StartOverAction,
   StudioFrame,
   StudioStage,
-  ToolIcon,
-  ToolText,
 } from "@/components/tool/kit";
+import { useHeldFile } from "@/components/tool/paid/useHeldFile";
+import { Roll } from "@/components/ui/Roll";
 import { DropOver } from "@/components/tool/viewer/DropOver";
-import { FileThumb, Filmstrip } from "@/components/tool/viewer/Filmstrip";
-import { ImageViewer, ViewTabs, type ViewMode } from "@/components/tool/viewer/ImageViewer";
+import { Filmstrip } from "@/components/tool/viewer/Filmstrip";
+import { ImageViewer, type ViewMode } from "@/components/tool/viewer/ImageViewer";
 import {
   canvasToBlob,
   downloadBlob,
@@ -31,8 +32,10 @@ import {
 import { assertCanvasFits, breathe, decodeImage, releaseCanvas } from "@/lib/image/decode";
 import { failureSummary, imageErrorMessage } from "@/lib/image/errors";
 import { zipFiles } from "@/lib/image/zip";
+import { asFileList } from "@/lib/held-file";
 import { CropCanvas } from "./CropCanvas";
-import { ImageResizeSettings } from "./ImageResizeSettings";
+import { SizeCorners } from "./ClayCorner";
+import { ImageResizeSettings, type SizeLead } from "./ImageResizeSettings";
 import { renderResize } from "./render";
 import {
   DEFAULT_RESIZE_SETTINGS,
@@ -41,8 +44,11 @@ import {
   cropForRatio,
   cropRatioValue,
   cropPixels,
+  cropToSize,
   estimateResizeBytes,
+  keepShare,
   reshapeCrop,
+  turnCrop,
   type CropRect,
   type CropRatioId,
   type ResizeSettings,
@@ -57,6 +63,85 @@ type ResizeResult = {
   height: number;
   originalBytes: number;
 };
+
+/** What each image keeps for itself; everything else in the settings is shared. */
+type PerItemCustomSettings = {
+  crop?: CropRect | null;
+  cropRatio?: CropRatioId;
+  width?: string;
+  height?: string;
+  linked?: boolean;
+  percent?: number;
+  rotation?: number;
+  flipX?: boolean;
+  flipY?: boolean;
+};
+
+const ownOf = (from: ResizeSettings): PerItemCustomSettings => ({
+  crop: from.crop,
+  cropRatio: from.cropRatio,
+  width: from.width,
+  height: from.height,
+  linked: from.linked,
+  percent: from.percent,
+  rotation: from.rotation,
+  flipX: from.flipX,
+  flipY: from.flipY,
+});
+
+const isTurned = (rotation?: number) => rotation === 90 || rotation === 270;
+
+/** One change applied to the settings of an image of `imageW` × `imageH`: turns swap its sides, a new ratio reshapes its crop. */
+function applyPatch(current: ResizeSettings, next: Partial<ResizeSettings>, imageW: number, imageH: number): ResizeSettings {
+  const merged = { ...current, ...next };
+  const turned = isTurned(merged.rotation);
+  if (next.rotation !== undefined && turned !== isTurned(current.rotation) && current.width && current.height) {
+    merged.width = current.height;
+    merged.height = current.width;
+  }
+  const aspect = imageW && imageH ? (turned ? imageH / imageW : imageW / imageH) : 0;
+  if (aspect) {
+    const ratio = cropRatioValue(merged.cropRatio);
+    const degrees = merged.rotation - current.rotation;
+    let crop = current.crop;
+    if (crop && next.crop === undefined) {
+      // The crop stays on the same part of the picture, however that is turned or mirrored.
+      const wasTurned = isTurned(current.rotation);
+      if (merged.flipX !== current.flipX) crop = wasTurned ? { ...crop, y: 1 - crop.y - crop.height } : { ...crop, x: 1 - crop.x - crop.width };
+      if (merged.flipY !== current.flipY) crop = wasTurned ? { ...crop, x: 1 - crop.x - crop.width } : { ...crop, y: 1 - crop.y - crop.height };
+      const held = cropRatioValue(current.cropRatio);
+      if (degrees) {
+        const round = turnCrop(crop, degrees);
+        // Turned on its side, the crop has the ratio upside down; it goes back to the one that is picked.
+        const lying = degrees % 180 ? 1 / (held ?? 1) : (held ?? 1);
+        crop = held ? keepShare(round, { ratio: lying, aspect }, { ratio: held, aspect }) : round;
+      }
+      if (ratio && merged.cropRatio !== current.cropRatio) {
+        crop = held ? keepShare(crop, { ratio: held, aspect }, { ratio, aspect }) : reshapeCrop(crop, ratio, aspect);
+      }
+      merged.crop = crop;
+    }
+    if (merged.mode === "crop" && !merged.crop) merged.crop = cropForRatio(aspect, ratio);
+  }
+  return merged;
+}
+
+/** What a change means for one image: a turn adds to its own, and with the shape locked the other side follows its own shape. */
+function changeFor(next: Partial<ResizeSettings>, own: ResizeSettings, imageW: number, imageH: number, by: SizeLead): Partial<ResizeSettings> {
+  if (by.turn) return { ...next, rotation: (own.rotation + by.turn + 360) % 360 };
+  if (by.mirror) {
+    // The file is mirrored before it is turned: on its side, left to right is its top to bottom.
+    return (by.mirror === "x") !== isTurned(own.rotation) ? { ...next, flipX: !own.flipX } : { ...next, flipY: !own.flipY };
+  }
+  const lead = by.lead ?? "width";
+  const linked = next.linked ?? own.linked;
+  const number = Number.parseInt(next[lead] ?? "", 10);
+  if (!linked || !(number > 0) || !imageW || !imageH) return next;
+  const turned = isTurned(own.rotation);
+  const [w, h] = turned ? [imageH, imageW] : [imageW, imageH];
+  const follow = String(Math.max(1, Math.round(lead === "width" ? (number * h) / w : (number * w) / h)));
+  return lead === "width" ? { ...next, height: follow } : { ...next, width: follow };
+}
 
 export function ResizeCropStudio() {
   const {
@@ -73,6 +158,7 @@ export function ResizeCropStudio() {
     onDrop,
     removeItem,
     clearAll,
+    acceptFiles,
   } = useImageQueue({
     // No limit on file size or count: everything runs on this device.
     formatHint: "JPG, PNG, WebP, AVIF, HEIC or BMP",
@@ -80,20 +166,15 @@ export function ResizeCropStudio() {
     thumbnails: true,
   });
 
-  type PerItemCustomSettings = {
-    crop?: CropRect | null;
-    cropRatio?: CropRatioId;
-    width?: string;
-    height?: string;
-    linked?: boolean;
-    percent?: number;
-    rotation?: number;
-    flipX?: boolean;
-    flipY?: boolean;
-  };
+  useHeldFile(activeItem?.file ?? null, (file, _settings, more) => acceptFiles(asFileList(file, more)));
 
+  /** A batch opens as prints on a table, where a change goes to all of them; a click on one opens it alone. */
+  const [table, setTable] = useState(true);
+  const onTable = items.length > 1 && table;
+  /** What was changed for the whole table, for images that are still being read or come later. */
+  const common = useRef<{ own: Partial<PerItemCustomSettings>; lead: "width" | "height" }>({ own: {}, lead: "width" });
   const [settings, setSettings] = useState<ResizeSettings>(DEFAULT_RESIZE_SETTINGS);
-  const [viewMode, setViewMode] = useState<ViewMode>("after");
+  const [viewMode, setViewMode] = useState<ViewMode>("compare");
   const [notice, setNotice] = useState<string | null>(null);
   const [noticeTone, setNoticeTone] = useState<"success" | "error" | "info">("success");
   const [busy, setBusy] = useState(false);
@@ -207,47 +288,44 @@ export function ResizeCropStudio() {
     };
   }, [activeItem?.id, activeItem?.preview, activeRotation, activeFlipX, activeFlipY]);
 
-  // Synchronize per-item settings when active item changes or dimensions load
+  /** Where an image starts: whole, at its own size, with whatever was already set for the table. */
+  function startOf(width: number, height: number): PerItemCustomSettings {
+    const { own, lead } = common.current;
+    const cropRatio = own.cropRatio ?? settings.cropRatio ?? "free";
+    const blank: ResizeSettings = {
+      ...settings,
+      crop: cropForRatio(width / height, cropRatioValue(cropRatio)),
+      cropRatio,
+      width: String(width),
+      height: String(height),
+      linked: true,
+      percent: 100,
+      rotation: 0,
+      flipX: false,
+      flipY: false,
+    };
+    const { rotation, ...rest } = own;
+    const turned = rotation ? applyPatch(blank, { rotation }, width, height) : blank;
+    return ownOf(applyPatch(turned, changeFor(rest, turned, width, height, { lead }), width, height));
+  }
+
+  // Every image gets settings of its own as soon as its size is known.
+  const sizesKey = items.map((item) => `${item.id}:${item.width ?? 0}`).join("|");
   useEffect(() => {
-    if (!activeItem) return;
-    const itemId = activeItem.id;
-    const itemW = activeItem.width;
-    const itemH = activeItem.height;
+    const fresh = items.filter((item) => item.width && item.height && !perItemMapRef.current[item.id]);
+    if (!fresh.length) return;
+    const added = Object.fromEntries(fresh.map((item) => [item.id, startOf(item.width!, item.height!)]));
+    setPerItemMap((prev) => ({ ...added, ...prev }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sizesKey]);
 
-    const existing = perItemMapRef.current[itemId];
-    if (existing) {
-      setSettings((current) => ({
-        ...current,
-        ...existing,
-      }));
-      return;
-    }
-
-    if (itemW && itemH) {
-      const defaultCrop = cropForRatio(itemW / itemH, cropRatioValue(settings.cropRatio || "free"));
-      const initialItemState: PerItemCustomSettings = {
-        crop: defaultCrop,
-        cropRatio: settings.cropRatio || "free",
-        width: String(itemW),
-        height: String(itemH),
-        linked: true,
-        percent: 100,
-        rotation: 0,
-        flipX: false,
-        flipY: false,
-      };
-
-      setPerItemMap((prev) => ({
-        ...prev,
-        [itemId]: initialItemState,
-      }));
-
-      setSettings((current) => ({
-        ...current,
-        ...initialItemState,
-      }));
-    }
-  }, [activeItem?.id, activeItem?.width, activeItem?.height]);
+  // The controls show the settings of the image that is open.
+  const activeOwn = activeItem ? Boolean(perItemMap[activeItem.id]) : false;
+  useEffect(() => {
+    const own = activeItem ? perItemMapRef.current[activeItem.id] : undefined;
+    if (own) setSettings((current) => ({ ...current, ...own }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeItem?.id, activeOwn]);
 
   // Measure the canvas so the image can use all the room it has
   useLayoutEffect(() => {
@@ -272,58 +350,27 @@ export function ResizeCropStudio() {
     setDone(false);
   }, [itemsKey]);
 
-  function patch(next: Partial<ResizeSettings>) {
-    setSettings((current) => {
-      const merged = { ...current, ...next };
-      const currentRotated = (current.rotation === 90 || current.rotation === 270);
-      const nextRotated = (merged.rotation === 90 || merged.rotation === 270);
-
-      // Swap width & height if rotation changed between horizontal and vertical
-      if (next.rotation !== undefined && nextRotated !== currentRotated) {
-        if (current.width && current.height) {
-          merged.width = current.height;
-          merged.height = current.width;
-        }
+  function patch(change: Partial<ResizeSettings>, by: SizeLead = {}) {
+    // On the table the lock that shows counts for every image.
+    const next = onTable && by.lead ? { linked: settings.linked, ...change } : change;
+    // Typed sizes are already worked out for the image that is showing; turns are not.
+    const mine = (current: ResizeSettings) => (by.turn || by.mirror ? changeFor(next, current, originalWidth, originalHeight, by) : next);
+    setSettings((current) => applyPatch(current, mine(current), originalWidth, originalHeight));
+    if (onTable) {
+      const own = Object.fromEntries(Object.entries(mine(settings)).filter(([key]) => key in ownOf(settings)));
+      common.current = { own: { ...common.current.own, ...own }, lead: by.lead ?? common.current.lead };
+    }
+    setPerItemMap((prev) => {
+      const changed = { ...prev };
+      for (const item of onTable ? items : activeItem ? [activeItem] : []) {
+        const width = item.width ?? 0;
+        const height = item.height ?? 0;
+        if (onTable && !prev[item.id]) continue;
+        const own: ResizeSettings = { ...settings, ...prev[item.id] };
+        const its = item.id === activeItem?.id ? mine(own) : changeFor(next, own, width, height, by);
+        changed[item.id] = ownOf(applyPatch(own, its, width, height));
       }
-
-      const curSourceW = nextRotated ? originalHeight : originalWidth;
-      const curSourceH = nextRotated ? originalWidth : originalHeight;
-      const aspect = curSourceW && curSourceH ? curSourceW / curSourceH : 0;
-      if (aspect) {
-        const ratio = cropRatioValue(merged.cropRatio);
-        // If rotation or ratio changed, re-shape crop for the new orientation
-        if (
-          (next.rotation !== undefined && next.rotation !== current.rotation) ||
-          (next.cropRatio && next.cropRatio !== current.cropRatio)
-        ) {
-          merged.crop = ratio
-            ? reshapeCrop(current.crop ?? cropForRatio(aspect, ratio), ratio, aspect)
-            : current.crop ?? cropForRatio(aspect, null);
-        }
-        if (merged.mode === "crop" && !merged.crop) {
-          merged.crop = cropForRatio(aspect, ratio);
-        }
-      }
-
-      if (activeItem) {
-        setPerItemMap((prev) => ({
-          ...prev,
-          [activeItem.id]: {
-            ...prev[activeItem.id],
-            crop: merged.crop,
-            cropRatio: merged.cropRatio,
-            width: merged.width,
-            height: merged.height,
-            linked: merged.linked,
-            percent: merged.percent,
-            rotation: merged.rotation,
-            flipX: merged.flipX,
-            flipY: merged.flipY,
-          },
-        }));
-      }
-
-      return merged;
+      return changed;
     });
     setNotice(null);
     setDone(false);
@@ -331,33 +378,37 @@ export function ResizeCropStudio() {
 
   function handleReset() {
     setDone(false);
-    if (!originalWidth || !originalHeight) {
-      setSettings(DEFAULT_RESIZE_SETTINGS);
+    setNotice(null);
+    if (onTable) common.current = { own: {}, lead: "width" };
+    const fresh = (width: number, height: number): PerItemCustomSettings => ({
+      ...ownOf(DEFAULT_RESIZE_SETTINGS),
+      width: String(width),
+      height: String(height),
+      crop: cropForRatio(width / height, cropRatioValue(DEFAULT_RESIZE_SETTINGS.cropRatio)),
+      percent: 100,
+    });
+    const targets = (onTable ? items : activeItem ? [activeItem] : []).filter((item) => item.width && item.height);
+    setPerItemMap((prev) => ({ ...prev, ...Object.fromEntries(targets.map((item) => [item.id, fresh(item.width!, item.height!)])) }));
+    setSettings({
+      ...DEFAULT_RESIZE_SETTINGS,
+      ...(originalWidth && originalHeight ? fresh(originalWidth, originalHeight) : {}),
+    });
+  }
+
+  /** A corner of the whole picture was pulled. */
+  function pullSize(width: number, height: number) {
+    if (settings.mode === "percent") {
+      const percent = Math.round((width / Math.max(1, sourceWidth)) * 100);
+      patch({ percent: Math.min(settings.neverUpscale ? 100 : 200, Math.max(10, percent)) });
       return;
     }
-    const freshItemState: PerItemCustomSettings = {
-      width: String(originalWidth),
-      height: String(originalHeight),
-      crop: cropForRatio(originalWidth / originalHeight, cropRatioValue(DEFAULT_RESIZE_SETTINGS.cropRatio)),
-      cropRatio: DEFAULT_RESIZE_SETTINGS.cropRatio,
-      linked: true,
-      percent: 100,
-      rotation: 0,
-      flipX: false,
-      flipY: false,
-    };
-    if (activeItem) {
-      setPerItemMap((prev) => ({
-        ...prev,
-        [activeItem.id]: freshItemState,
-      }));
+    let [w, h] = [width, height];
+    if (settings.neverUpscale) {
+      const hold = settings.linked ? Math.min(1, sourceWidth / w, sourceHeight / h) : 0;
+      w = Math.round(hold ? w * hold : Math.min(w, sourceWidth));
+      h = Math.round(hold ? h * hold : Math.min(h, sourceHeight));
     }
-    setSettings((current) => ({
-      ...current,
-      ...DEFAULT_RESIZE_SETTINGS,
-      ...freshItemState,
-    }));
-    setNotice(null);
+    patch({ width: String(Math.max(1, w)), height: String(Math.max(1, h)) });
   }
 
   function handleCropChange(crop: CropRect) {
@@ -389,6 +440,8 @@ export function ResizeCropStudio() {
     transformedUrlsRef.current = {};
     setTransformedMap({});
     setPerItemMap({});
+    common.current = { own: {}, lead: "width" };
+    setTable(true);
     clearAll();
     setFailures({});
     setNotice(null);
@@ -421,9 +474,15 @@ export function ResizeCropStudio() {
       })
     : 0;
 
-  // Room for the picture inside the crop stage
-  const availableW = Math.max(120, stageSize.width - 56);
-  const availableH = Math.max(120, stageSize.height - 56);
+  // Room for the picture inside the crop stage: its corners lie outside it.
+  const availableW = Math.max(120, stageSize.width - (stageSize.width < 520 ? 52 : 96));
+  const availableH = Math.max(120, stageSize.height);
+
+  /** All the settings one image is made with: its own, and the shared ones. */
+  function settingsFor(item: (typeof items)[number], own = perItemMap[item.id]): ResizeSettings {
+    const start = own ?? (item.width && item.height ? startOf(item.width, item.height) : {});
+    return { ...settings, ...start };
+  }
 
   const activeResult = activeItem ? results[activeItem.id] : null;
 
@@ -431,12 +490,12 @@ export function ResizeCropStudio() {
   async function handleExecute() {
     if (items.length === 0 || busy) return;
     setBusy(true);
+    setTable(true);
     setNotice(null);
     setDone(false);
     stopRef.current = false;
     setStopping(false);
 
-    const isBatch = items.length > 1;
     const isCrop = settings.mode === "crop";
     const processedFiles: { blob: Blob; name: string }[] = [];
     const newResults: Record<string, ResizeResult> = { ...results };
@@ -454,30 +513,7 @@ export function ResizeCropStudio() {
         const item = targetItems[i];
         setProgress({ current: i + 1, total: targetItems.length, name: item.file.name });
 
-        // Merge tool-wide settings with per-item customization
-        const itemSaved = perItemMapRef.current[item.id] || {};
-        let itemSettings: ResizeSettings = {
-          ...settings,
-          ...itemSaved,
-          mode: settings.mode,
-          format: settings.format,
-          quality: settings.quality,
-          fit: settings.fit,
-          background: settings.background,
-          customBackground: settings.customBackground,
-          sharpen: settings.sharpen,
-          grayscale: settings.grayscale,
-          neverUpscale: settings.neverUpscale,
-          removeMetadata: settings.removeMetadata,
-        };
-
-        // For batch dimensions mode, maintain proportional scaling per image if aspect ratio locked
-        if (isBatch && settings.mode === "dimensions" && settings.linked && item.width && item.height) {
-          const targetW = Number(settings.width) || item.width;
-          const ratio = item.height / item.width;
-          itemSettings.width = String(targetW);
-          itemSettings.height = String(Math.max(1, Math.round(targetW * ratio)));
-        }
+        const itemSettings = settingsFor(item, perItemMapRef.current[item.id]);
 
         try {
           // A result this browser cannot hold is reported before the picture is decoded.
@@ -518,6 +554,8 @@ export function ResizeCropStudio() {
             originalBytes: item.file.size,
           };
           processedFiles.push({ blob, name });
+          // Each print on the table changes as soon as it is done.
+          setResults({ ...newResults });
         } catch (thrown) {
           // This one image did not work out; say why and carry on with the rest.
           console.error("Resize failed:", thrown);
@@ -643,120 +681,174 @@ export function ResizeCropStudio() {
             onDrop={onDrop}
             className="flex min-h-0 flex-1 flex-col"
           >
-            <FileRow
-              flush
-              className={`border-b border-line ${
-                items.length === 1 && (isCrop || !outputReady) ? "max-lg:[&_.fb-filerow-extras]:hidden" : ""
-              }`}
-              icon={<FileThumb src={stripSource(activeItem)} />}
-              name={activeItem.file.name}
-              meta={
-                originalWidth && originalHeight ? (
-                  <span className="fb-num">
-                    {originalWidth === outputWidth && originalHeight === outputHeight ? null : (
-                      <>
-                        <span className="sr-only">Original size </span>
-                        {originalWidth} × {originalHeight} →{" "}
-                      </>
-                    )}
-                    <span className="sr-only">Output size </span>
-                    {outputWidth} × {outputHeight} px
-                  </span>
-                ) : (
-                  "Reading image…"
-                )
-              }
-              onReplace={() => openPicker(activeItem.id)}
-              onRemove={() => handleRemoveItem(activeItem.id)}
-            >
-              {!isCrop && outputReady && activeResult ? (
-                <ViewTabs mode={viewMode} onChange={setViewMode} afterLabel="Resized" />
-              ) : null}
-              {items.length === 1 ? (
-                <ToolText className="max-lg:hidden" onClick={() => openPicker()} icon={<Plus size={16} strokeWidth={1.9} aria-hidden />}>
-                  Add more
-                </ToolText>
-              ) : outputReady && activeResult ? (
-                <ToolIcon
-                  label={`Save only ${activeResult.name}`}
-                  onClick={() => downloadBlob(activeResult.blob, activeResult.name)}
-                >
-                  <Download size={16} aria-hidden />
-                </ToolIcon>
-              ) : (
-                <ToolText quiet onClick={handleClearAll}>Clear all</ToolText>
-              )}
-            </FileRow>
-
-            {isCrop ? (
-              <div ref={setStageEl} className="app-desk relative min-h-[max(320px,50svh)] min-w-0 flex-1 overflow-hidden lg:min-h-0">
-                <div className="absolute inset-0">
-                  <CropCanvas
-                    key={activeItem.id}
-                    src={currentPreview}
-                    naturalWidth={sourceWidth}
-                    naturalHeight={sourceHeight}
-                    crop={activeCrop}
-                    ratioId={settings.cropRatio}
-                    stageWidth={availableW}
-                    stageHeight={availableH}
-                    onChange={handleCropChange}
-                  />
-                </div>
-                {dragging ? <DropOver /> : null}
-              </div>
-            ) : (
-              <ImageViewer
-                title={activeItem.file.name}
-                before={{
-                  src: currentPreview,
-                  width: sourceWidth || 1,
-                  height: sourceHeight || 1,
-                  label: "Original",
-                  note: `${sourceWidth} × ${sourceHeight}`,
-                  alt: `Original ${activeItem.file.name}`,
-                }}
-                after={
-                  outputReady && activeResult
-                    ? {
-                        src: activeResult.previewUrl,
-                        width: activeResult.width,
-                        height: activeResult.height,
-                        label: "Resized",
-                        note: `${activeResult.width} × ${activeResult.height} · ${formatBytes(activeResult.bytes)}`,
-                        alt: `Resized ${activeItem.file.name}`,
-                      }
-                    : outputWidth && outputHeight
-                      ? {
-                          src: currentPreview,
-                          width: outputWidth,
-                          height: outputHeight,
-                          label: "New size",
-                          note: `${outputWidth} × ${outputHeight}`,
-                          alt: `Preview of ${activeItem.file.name}`,
-                          objectFit:
-                            settings.mode !== "dimensions" || settings.fit === "stretch"
-                              ? "fill"
-                              : settings.fit === "fill"
-                                ? "cover"
-                                : "contain",
-                          backdrop:
-                            settings.mode === "dimensions" && settings.fit === "fit"
-                              ? backgroundValue(settings) || undefined
-                              : undefined,
-                        }
-                      : null
-                }
-                mode={outputReady ? viewMode : "after"}
-                onModeChange={outputReady ? setViewMode : undefined}
-                busy={busy}
-                busyLabel={progress && progress.total > 1 ? `${progress.current} of ${progress.total}` : "Resizing"}
-                progress={progress && progress.total > 1 ? (progress.current - 0.5) / progress.total : undefined}
+            {onTable ? (
+              <Spread
+                label="Images in this batch"
+                running={busy}
+                progress={progress ? Math.max(0, (progress.current - 0.5) / progress.total) : undefined}
+                busyLabel={progress ? `${progress.current} of ${progress.total}` : undefined}
                 dragging={dragging}
-              />
+                onAdd={() => openPicker()}
+                onRemove={handleRemoveItem}
+                onOpen={(id) => {
+                  setActiveId(id);
+                  setTable(false);
+                }}
+                pieces={items.map((item, index) => {
+                  const own = settingsFor(item);
+                  const plan = computeResizeOutput(own, item.width ?? 0, item.height ?? 0);
+                  const made = outputReady || (busy && progress && index < progress.current - 1) ? results[item.id] : undefined;
+                  const failure = made || busy ? undefined : failures[item.id];
+                  return {
+                    id: item.id,
+                    name: item.file.name,
+                    src: stripSource(item),
+                    width: made?.width ?? plan.width,
+                    height: made?.height ?? plan.height,
+                    crop: isCrop ? own.crop : undefined,
+                    turn: { rotation: own.rotation, flipX: own.flipX, flipY: own.flipY, aspect: plan.sourceWidth / Math.max(1, plan.sourceHeight) },
+                    fit: settings.mode === "dimensions" && own.fit !== "fill" ? (own.fit === "stretch" ? "fill" : "contain") : "cover",
+                    backdrop: settings.mode === "dimensions" && own.fit === "fit" ? backgroundValue(settings) || undefined : undefined,
+                    state: made ? "done" : failure ? "failed" : busy && progress?.current === index + 1 ? "busy" : undefined,
+                    figure: failure ? "Not done" : plan.width ? `${made?.width ?? plan.width} × ${made?.height ?? plan.height}` : "Reading",
+                    line: made ? formatBytes(made.bytes) : item.file.name,
+                    title: failure ? `${item.file.name} · ${failure}` : item.file.name,
+                  };
+                })}
+              >
+                <div className="ti-over">
+                  <div className="ti-file">
+                    <div className="vw-pill ti-name">
+                      <p className="!px-4">
+                        <span>{items.length} images</span>
+                        <span>{formatBytes(items.reduce((sum, item) => sum + item.file.size, 0))}</span>
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </Spread>
+            ) : (
+              <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+                {isCrop ? (
+                  <div className="relative min-h-[max(400px,58svh)] min-w-0 flex-1 overflow-hidden lg:min-h-0">
+                    <div ref={setStageEl} className="absolute inset-x-0 bottom-[84px] top-[86px] max-lg:bottom-[72px] max-lg:top-[78px]">
+                      <CropCanvas
+                        key={activeItem.id}
+                        src={currentPreview}
+                        naturalWidth={sourceWidth}
+                        naturalHeight={sourceHeight}
+                        crop={activeCrop}
+                        ratioId={settings.cropRatio}
+                        stageWidth={availableW}
+                        stageHeight={availableH}
+                        onChange={handleCropChange}
+                      />
+                    </div>
+                    {dragging ? <DropOver /> : null}
+                    {busy ? (
+                      <span className="sr-only" role="status">
+                        Cropping
+                      </span>
+                    ) : null}
+                  </div>
+                ) : (
+                  <ImageViewer
+                    title={activeItem.file.name}
+                    topRoom={PILL_ROOM}
+                    lean
+                    fitTo={outputReady ? undefined : { width: sourceWidth || 1, height: sourceHeight || 1 }}
+                    attach={
+                      outputReady || busy || !outputWidth
+                        ? undefined
+                        : (box) => (
+                            <SizeCorners
+                              box={box}
+                              width={outputWidth}
+                              height={outputHeight}
+                              linked={settings.mode === "percent" || settings.linked}
+                              onSize={pullSize}
+                            />
+                          )
+                    }
+                    before={{
+                      src: currentPreview,
+                      width: sourceWidth || 1,
+                      height: sourceHeight || 1,
+                      label: "Original",
+                      note: `${sourceWidth} × ${sourceHeight}`,
+                      alt: `Original ${activeItem.file.name}`,
+                    }}
+                    after={
+                      outputReady && activeResult
+                        ? {
+                            src: activeResult.previewUrl,
+                            width: activeResult.width,
+                            height: activeResult.height,
+                            label: "Resized",
+                            note: `${activeResult.width} × ${activeResult.height}`,
+                            alt: `Resized ${activeItem.file.name}`,
+                          }
+                        : outputWidth && outputHeight
+                          ? {
+                              src: currentPreview,
+                              width: outputWidth,
+                              height: outputHeight,
+                              // The big figure says it; the picture's corners stay free.
+                              label: "",
+                              alt: `Preview of ${activeItem.file.name}`,
+                              objectFit:
+                                settings.mode !== "dimensions" || settings.fit === "stretch"
+                                  ? "fill"
+                                  : settings.fit === "fill"
+                                    ? "cover"
+                                    : "contain",
+                              backdrop:
+                                settings.mode === "dimensions" && settings.fit === "fit"
+                                  ? backgroundValue(settings) || undefined
+                                  : undefined,
+                            }
+                          : null
+                    }
+                    mode={outputReady ? viewMode : "after"}
+                    onModeChange={outputReady ? setViewMode : undefined}
+                    busy={busy}
+                    busyLabel="Resizing"
+                    dragging={dragging}
+                  />
+                )}
+                {dragging ? null : (
+                  <StageFile
+                    src={stripSource(activeItem)}
+                    name={activeItem.file.name}
+                    meta={originalWidth && originalHeight ? `${originalWidth} × ${originalHeight}` : "Reading image…"}
+                    count={items.length}
+                    onAll={() => setTable(true)}
+                    onReplace={() => openPicker(activeItem.id)}
+                    onRemove={() => handleRemoveItem(activeItem.id)}
+                    onAdd={items.length === 1 ? () => openPicker() : undefined}
+                    onSave={
+                      items.length > 1 && outputReady && activeResult
+                        ? () => downloadBlob(activeResult.blob, activeResult.name)
+                        : undefined
+                    }
+                    saveLabel={activeResult ? `Save only ${activeResult.name}` : undefined}
+                    tabs={!isCrop && outputReady && activeResult ? { mode: viewMode, onChange: setViewMode, afterLabel: "Resized" } : null}
+                  >
+                    {hasOutputSize && !(outputReady && !isCrop) ? (
+                      <div className="ti-size">
+                        <p>
+                          <Roll value={outputWidth} text={String(outputWidth)} />
+                          <i>×</i>
+                          <Roll value={outputHeight} text={String(outputHeight)} />
+                        </p>
+                      </div>
+                    ) : null}
+                  </StageFile>
+                )}
+              </div>
             )}
 
-            {items.length > 1 ? (
+            {!onTable && items.length > 1 ? (
               <Filmstrip
                 label="Images in this batch"
                 addLabel="Add more images"
@@ -772,15 +864,18 @@ export function ResizeCropStudio() {
                     name: made
                       ? `${item.file.name}, exported at ${made.width} by ${made.height} pixels`
                       : item.file.name,
-                    src: transformedMap[item.id] || stripSource(item),
+                    src: stripSource(item),
+                    turn: perItemMap[item.id],
                     done: Boolean(made),
                     badge: made ? `${made.width}×${made.height}` : failure ? "Not done" : undefined,
                     title: failure ? `${item.file.name} · ${failure}` : item.file.name,
                   };
                 })}
               />
-            ) : (
-              <div className="app-desk-edge flex shrink-0 gap-2 px-3 pb-3 lg:hidden [&>*]:flex-1">
+            ) : null}
+
+            {busy ? null : (
+              <div className="flex shrink-0 gap-2 px-3 pb-3 pt-1 lg:hidden [&>*]:flex-1">
                 <SecondaryAction onClick={() => openPicker()} icon={<ImagePlus size={16} strokeWidth={1.9} aria-hidden />}>
                   Add images
                 </SecondaryAction>
@@ -842,7 +937,10 @@ export function ResizeCropStudio() {
                 <SecondaryAction onClick={() => setDone(false)} icon={<Pencil size={15} strokeWidth={1.9} aria-hidden />}>
                   Keep editing
                 </SecondaryAction>
-                {readyResults.length > 1 ? <StartOverAction onClick={handleClearAll} /> : null}
+                {/* On phones this key sits under the picture already. */}
+                <span className="max-lg:hidden [&>button]:w-full">
+                  <StartOverAction onClick={handleClearAll} />
+                </span>
               </ActionRow>
             </>
           ) : (
@@ -872,9 +970,23 @@ export function ResizeCropStudio() {
                 </SecondaryAction>
               </ActionRow>
             ) : null}
+            {!busy && items.length > 1 ? (
+              <div className="max-lg:hidden">
+                <ActionRow>
+                  <StartOverAction onClick={handleClearAll} />
+                </ActionRow>
+              </div>
+            ) : null}
             </>
           )
         }
+        everyone={onTable ? items.length : 0}
+        single={items.length > 1 && !table}
+        onCropSize={(size) => {
+          if (sourceWidth && sourceHeight) {
+            patch({ crop: cropToSize(activeCrop, size, sourceWidth, sourceHeight, cropRatioValue(settings.cropRatio)) });
+          }
+        }}
         settings={settings}
         onPatch={patch}
         onReset={handleReset}

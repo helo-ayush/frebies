@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useId, useState } from "react";
-import { ArrowRight } from "lucide-react";
-import { AppIcon } from "@/components/icons/AppIcon";
-import { Segmented } from "@/components/tool/kit";
+import { Clay } from "@/components/clay/Clay";
+import { roomOf } from "@/components/clay/rooms";
+import { Roll } from "@/components/ui/Roll";
 import { DAILY_FREE_CREDITS, MONTHLY_PLANS } from "@/lib/billing/catalog";
 import { dubCost, sttCost, ttsCost, upscaleCost, vocalCost } from "@/lib/billing/prices";
+import "./billing.css";
 
 type Job = {
   path: string;
@@ -85,49 +86,44 @@ function coverage(credits: number): string {
   return times > 1 ? `A ${pass.name} pass covers this ${times} times` : `A ${pass.name} pass covers this`;
 }
 
-/** Pick a job, drag the amount, read the credits. */
+/** Pick a job, drag the amount, read the credits. The tool's own object does as much of its job as you drag. */
 export function CostCalculator() {
   const [at, setAt] = useState(0);
   const [amounts, setAmounts] = useState(() => JOBS.map((job) => job.start));
-  const [languages, setLanguages] = useState<"1" | "2" | "3">("1");
+  const [languages, setLanguages] = useState(1);
   const sliderId = useId();
   const job = JOBS[at];
   const amount = amounts[at];
-  const credits = job.cost(amount, Number(languages));
+  const credits = job.cost(amount, languages);
+  const share = (amount - job.min) / (job.max - job.min);
 
   return (
-    <div className="grid overflow-hidden rounded-2xl border border-line bg-panel md:grid-cols-[minmax(0,240px)_minmax(0,1fr)]">
-      <div role="radiogroup" aria-label="Job" className="flex gap-1 overflow-x-auto border-line p-2 max-md:border-b md:flex-col md:border-r">
-        {JOBS.map((item, index) => {
-          const on = index === at;
-          return (
-            <button
-              key={item.path}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              onClick={() => setAt(index)}
-              className={`flex h-11 shrink-0 items-center gap-3 rounded-lg px-3 text-left text-[14px] transition-colors ${
-                on ? "bg-active font-semibold" : "font-medium text-muted hover:bg-hover hover:text-ink"
-              }`}
-            >
-              <AppIcon path={item.path} size={17} />
-              {item.name}
-            </button>
-          );
-        })}
+    <div data-room={roomOf(job.path)} data-clay-area className="bl-cost in-room">
+      <Clay key={job.path} name={job.path} job={share} lively />
+
+      <div role="radiogroup" aria-label="Job" className="bl-jobs">
+        {JOBS.map((item, index) => (
+          <button key={item.path} type="button" role="radio" aria-checked={index === at} onClick={() => setAt(index)}>
+            {item.name}
+          </button>
+        ))}
       </div>
 
-      <div className="flex flex-col p-6 sm:p-8">
-        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2" aria-live="polite">
-          <label htmlFor={sliderId} className="fb-num text-[19px] font-semibold tracking-[-0.025em]">
-            {job.amount(amount)}
-          </label>
-          <p className="fb-num">
-            <span className="text-[46px] font-semibold leading-none tracking-[-0.055em]">{credits.toLocaleString("en-IN")}</span>
-            <span className="ml-2 text-[15px] font-medium text-muted">{credits === 1 ? "credit" : "credits"}</span>
-          </p>
-        </div>
+      <div className="bl-figure" aria-live="polite">
+        <strong>
+          <Roll value={credits} text={credits.toLocaleString("en-IN")} />
+          <small>{credits === 1 ? "credit" : "credits"}</small>
+        </strong>
+        <p>
+          {coverage(credits)}.{" "}
+          <Link href={job.path} className="whitespace-nowrap font-medium text-[var(--on-room)] underline decoration-1 underline-offset-4 hover:decoration-2">
+            Open the tool
+          </Link>
+        </p>
+      </div>
+
+      <div className="bl-drag">
+        <label htmlFor={sliderId}>{job.amount(amount)}</label>
         <input
           id={sliderId}
           type="range"
@@ -137,35 +133,18 @@ export function CostCalculator() {
           value={amount}
           aria-valuetext={`${job.amount(amount)}, ${credits} credits`}
           onChange={(event) => setAmounts((now) => now.map((value, index) => (index === at ? Number(event.target.value) : value)))}
-          className="range mt-6"
-          style={{ ["--fill" as string]: `${((amount - job.min) / (job.max - job.min)) * 100}%` }}
+          className="bl-range"
+          style={{ ["--fill" as string]: `${share * 100}%` }}
         />
-        {/* The row keeps its height for every job, so the panel does not jump. */}
-        <div className="mt-5 flex min-h-[38px] items-center justify-between gap-4">
-          {job.path === "/video/dubbing" ? (
-            <>
-              <span className="text-[14px] font-medium text-muted">Languages</span>
-              <Segmented
-                label="Languages"
-                value={languages}
-                onChange={setLanguages}
-                options={[
-                  { value: "1", label: "1" },
-                  { value: "2", label: "2" },
-                  { value: "3", label: "3" },
-                ]}
-                className="w-[150px]"
-              />
-            </>
-          ) : null}
-        </div>
-        <p className="mt-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-line pt-5 text-[14px]">
-          <span className="text-muted">{coverage(credits)}</span>
-          <Link href={job.path} className="group inline-flex items-center gap-1.5 font-semibold">
-            Open the tool
-            <ArrowRight size={16} strokeWidth={2} className="transition-transform duration-200 group-hover:translate-x-0.5" aria-hidden />
-          </Link>
-        </p>
+        {job.path === "/video/dubbing" ? (
+          <div role="radiogroup" aria-label="Languages" className="bl-langs">
+            {[1, 2, 3].map((n) => (
+              <button key={n} type="button" role="radio" aria-checked={languages === n} aria-label={many(n, "language", "languages")} onClick={() => setLanguages(n)}>
+                {languages === n ? many(n, "language", "languages") : n}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
     </div>
   );

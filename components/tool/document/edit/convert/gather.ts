@@ -1,6 +1,6 @@
 import { fontLabel, isBold, isItalic, pdfFont } from "../engine/fonts";
 import { apply, bounds, corners, objectBounds, placement, type Box } from "../engine/matrix";
-import { inkPath, scaledPath, toSvg } from "../engine/shapes";
+import { inkParts, scaledPath, toSvg } from "../engine/shapes";
 import { layTable } from "../engine/table";
 import { SOFT, loadBody } from "../engine/text-dom";
 import { gridOf, touching, type Unit } from "../engine/vectors";
@@ -165,17 +165,20 @@ async function drawn(object: InkObject | PathObject): Promise<FlowImage | null> 
   c.scale(scale, scale);
   c.translate(pad, pad);
   c.globalAlpha = object.opacity;
-  const path = new Path2D(toSvg(object.type === "ink" ? inkPath(object) : scaledPath(object)));
-  if (object.type === "path" && object.fill) {
-    c.fillStyle = object.fill;
-    c.fill(path, object.evenOdd ? "evenodd" : "nonzero");
-  }
-  if (object.stroke && object.width > 0) {
-    c.strokeStyle = object.stroke;
-    c.lineWidth = object.width;
-    c.lineCap = "round";
-    c.lineJoin = "round";
-    c.stroke(path);
+  const parts = object.type === "ink" ? inkParts(object) : [{ ...object, path: scaledPath(object) }];
+  for (const part of parts) {
+    const path = new Path2D(toSvg(part.path));
+    if (part.fill) {
+      c.fillStyle = part.fill;
+      c.fill(path, part.evenOdd ? "evenodd" : "nonzero");
+    }
+    if (part.stroke && part.width > 0) {
+      c.strokeStyle = part.stroke;
+      c.lineWidth = part.width;
+      c.lineCap = "round";
+      c.lineJoin = "round";
+      c.stroke(path);
+    }
   }
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
   if (!blob) return null;

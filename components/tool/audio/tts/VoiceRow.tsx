@@ -3,8 +3,9 @@
 import type { ReactNode } from "react";
 import { Check, Loader2 } from "lucide-react";
 import { faceStyle } from "@/components/tool/audio/SoundStage";
+import "./say.css";
 
-/** The voice's face, which plays or stops its sample. A ring runs round it while it plays. */
+/** The voice's face, which plays or stops its sample. A ring runs round it while it speaks. */
 export function SampleKey({
   voice,
   label,
@@ -13,6 +14,7 @@ export function SampleKey({
   loading = false,
   progress = null,
   onToggle,
+  size,
 }: {
   /** Its name, for the colours. */
   voice: string;
@@ -23,6 +25,8 @@ export function SampleKey({
   /** 0 to 1 while the sample plays. */
   progress?: number | null;
   onToggle: () => void;
+  /** Its width, when it is not the usual 48. */
+  size?: number;
 }) {
   return (
     <button
@@ -36,12 +40,11 @@ export function SampleKey({
         onToggle();
       }}
       data-playing={playing || undefined}
-      style={faceStyle(voice)}
-      className="snd-face relative grid h-9 w-9 shrink-0 place-items-center rounded-full transition-transform duration-150 hover:scale-105 active:scale-95 motion-reduce:transition-none max-lg:h-10 max-lg:w-10"
+      style={{ ...faceStyle(voice), ...(size ? { width: size, height: size } : null) }}
+      className="say-face snd-face"
     >
       {playing ? (
-        <svg aria-hidden viewBox="0 0 44 44" className="absolute -inset-1 -rotate-90 text-accent" fill="none" strokeWidth="2.5">
-          <circle cx="22" cy="22" r="20" className="stroke-line-strong" />
+        <svg aria-hidden viewBox="0 0 44 44" className="absolute -inset-1 h-[calc(100%+8px)] w-[calc(100%+8px)] -rotate-90 text-accent" fill="none" strokeWidth="2.6">
           <circle
             cx="22"
             cy="22"
@@ -54,13 +57,13 @@ export function SampleKey({
         </svg>
       ) : null}
       {loading ? (
-        <Loader2 size={14} className="animate-spin" aria-hidden />
+        <Loader2 size={17} className="animate-spin" aria-hidden />
       ) : playing ? (
-        <svg aria-hidden width="10" height="10" viewBox="0 0 10 10" fill="currentColor">
-          <rect x="1" y="1" width="8" height="8" rx="1.5" />
+        <svg aria-hidden width="13" height="13" viewBox="0 0 10 10" fill="currentColor">
+          <rect x="1" y="1" width="8" height="8" rx="2" />
         </svg>
       ) : (
-        <svg aria-hidden width="12" height="12" viewBox="0 0 12 12" fill="currentColor" className="translate-x-[0.5px]">
+        <svg aria-hidden width="15" height="15" viewBox="0 0 12 12" fill="currentColor" className="translate-x-[1px]">
           <path d="M3 1.6c0-.6.7-1 1.2-.7l6 4.4c.5.3.5 1 0 1.4l-6 4.4c-.5.3-1.2 0-1.2-.7z" />
         </svg>
       )}
@@ -68,7 +71,7 @@ export function SampleKey({
   );
 }
 
-/** One voice in a list: hear it on the left, pick it with the rest of the row. */
+/** One person in a list of voices: press the face to hear them, the name to pick them. */
 export function VoiceRow({
   name,
   detail,
@@ -77,6 +80,7 @@ export function VoiceRow({
   sample,
   onPick,
   end,
+  alone = true,
 }: {
   name: string;
   detail: string;
@@ -87,26 +91,22 @@ export function VoiceRow({
   onPick: () => void;
   /** Extra keys at the end of the row. */
   end?: ReactNode;
+  /** Paints its own soft seat when picked. A list with a sliding seat turns this off. */
+  alone?: boolean;
 }) {
   return (
-    <div
-      className={`flex items-center rounded-lg pl-2 transition-colors ${end ? "pr-1" : ""} ${
-        selected ? "bg-active" : "hover:bg-hover"
-      }`}
-    >
+    <div className={`say-person ${end ? "pr-2" : ""} ${selected && alone ? "is-alone" : ""}`}>
       {sample}
-      <button
-        type="button"
-        aria-pressed={selected}
-        title={title}
-        onClick={onPick}
-        className="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-2 pl-3 pr-3 text-left max-lg:py-2.5 focus-visible:!outline-offset-[-2px]"
-      >
+      <button type="button" aria-pressed={selected} title={title} onClick={onPick} className="say-pick">
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[14px] font-medium leading-[19px]">{name}</span>
-          <span className="block truncate text-[12.5px] leading-[17px] text-muted">{detail}</span>
+          <span className="say-name">{name}</span>
+          <span className="say-how">{detail}</span>
         </span>
-        {selected ? <Check size={16} strokeWidth={2.2} className="shrink-0" aria-hidden /> : null}
+        {selected ? (
+          <span aria-hidden className="say-tick">
+            <Check size={14} strokeWidth={3} />
+          </span>
+        ) : null}
       </button>
       {end}
     </div>

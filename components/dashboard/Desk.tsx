@@ -74,7 +74,7 @@ export function Desk({ search }: { search: ReactNode }) {
 
   return (
     <section data-clay-area data-light data-room={file ? roomOfFile(file) : "plain"} data-over={over || undefined} className="desk" aria-label="Start here">
-      <Clay name="catcher" open={over} job={file ? 1 : 0} lively playable className="desk-clay" />
+      <Clay name="catcher" open={over} job={file ? 1 : 0} lively playable fit={{ base: file ? 0 : 58 }} className="desk-clay" />
       <div className="desk-words" key={file ? "file" : "start"}>
         {file ? (
           <>

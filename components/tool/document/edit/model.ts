@@ -179,6 +179,8 @@ export type InkObject = Base & {
   stroke: string;
   width: number;
   marker: boolean;
+  /** Written as with a real pen, thicker and thinner. Drawings from before this have it unset and stay even. */
+  nib?: boolean;
 };
 
 export type MarkObject = Base & {

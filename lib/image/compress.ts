@@ -48,9 +48,13 @@ export type CompressOutcome = {
 const QUALITY_FLOOR = 5;
 const QUALITY_CEILING = 98;
 /** Pictures above this many pixels get a small trial encode before a size search. */
-const PROBE_ABOVE_PIXELS = 16_000_000;
+const PROBE_ABOVE_PIXELS = 3_000_000;
 /** Size of that trial copy, in pixels. */
 const PROBE_PIXELS = 1_000_000;
+/** A result this close under the wanted size is good enough: the next step up is one or two points of quality. */
+const CLOSE_ENOUGH = 0.96;
+/** How fast a file grows with quality at the low end, as a first guess (the slope of ln(bytes)). */
+const USUAL_GROWTH = 0.025;
 
 function scaleCanvas(source: HTMLCanvasElement, width: number, height: number): HTMLCanvasElement {
   const canvas = createCanvas(width, height);
@@ -70,13 +74,17 @@ async function encodeAt(canvas: HTMLCanvasElement, format: EncodeFormat, quality
 }
 
 /**
- * Encode a canvas at the highest quality that fits `targetBytes`.
+ * Encode a canvas at the highest quality that fits `targetBytes`, or just under it.
  * Returns the smallest result when even the floor overshoots.
+ *
+ * Every try is a full encode, about a second for a phone photo, so each one is aimed: file size grows roughly
+ * exponentially with quality, and a line through the last tries on that scale lands close in two or three steps.
  */
 async function encodeWithin(
   canvas: HTMLCanvasElement,
   format: EncodeFormat,
   targetBytes: number,
+  signal?: AbortSignal,
 ): Promise<{ blob: Blob; quality: number }> {
   if (!isLossy(format)) {
     const blob = await encodeAt(canvas, format, 100);
@@ -86,20 +94,31 @@ async function encodeWithin(
   // When even the lowest quality is too big, searching higher ones cannot help.
   // Checking that first saves a run of slow encodes on big pictures.
   const floor = await encodeAt(canvas, format, QUALITY_FLOOR);
+  signal?.throwIfAborted();
   if (floor.size > targetBytes) return { blob: floor, quality: QUALITY_FLOOR };
 
-  let low = QUALITY_FLOOR + 1;
-  let high = QUALITY_CEILING;
   let best = { blob: floor, quality: QUALITY_FLOOR };
+  /** The best quality known to fit, and the lowest one known not to. */
+  let fits = { quality: QUALITY_FLOOR, bytes: floor.size };
+  let over: { quality: number; bytes: number } | null = null;
+  let growth = USUAL_GROWTH;
 
-  while (low <= high) {
-    const quality = Math.round((low + high) / 2);
+  for (let step = 0; best.blob.size < targetBytes * CLOSE_ENOUGH; step += 1) {
+    const from: number = fits.quality + 1;
+    const to: number = over ? over.quality - 1 : QUALITY_CEILING;
+    if (from > to) break;
+    if (over) growth = Math.log(over.bytes / fits.bytes) / (over.quality - fits.quality);
+    // Aim a little under the target. A picture that does not follow the usual curve gets plain halving after a while.
+    const aimed = fits.quality + Math.log((targetBytes * 0.985) / fits.bytes) / Math.max(growth, 0.001);
+    const quality: number = Math.min(to, Math.max(from, Math.round(step < 4 ? aimed : (from + to) / 2)));
     const blob = await encodeAt(canvas, format, quality);
+    signal?.throwIfAborted();
     if (blob.size <= targetBytes) {
+      if (!over && blob.size > fits.bytes) growth = Math.log(blob.size / fits.bytes) / (quality - fits.quality);
       if (blob.size > best.blob.size) best = { blob, quality };
-      low = quality + 1;
+      fits = { quality, bytes: blob.size };
     } else {
-      high = quality - 1;
+      over = { quality, bytes: blob.size };
     }
   }
 
@@ -133,7 +152,10 @@ function outputSize(naturalWidth: number, naturalHeight: number, request: Compre
 export async function compressFile(
   file: File,
   request: CompressRequest,
+  /** Stops the work between two steps, for a job whose settings have already changed. */
+  signal?: AbortSignal,
 ): Promise<CompressOutcome> {
+  signal?.throwIfAborted();
   const known = request.sourceSize;
   if (known?.width && known.height) {
     const planned = outputSize(known.width, known.height, request);
@@ -163,6 +185,11 @@ export async function compressFile(
     decoded.release();
   }
 
+  if (signal?.aborted) {
+    releaseCanvas(canvas);
+    signal.throwIfAborted();
+  }
+
   const targetBytes =
     request.goal === "target"
       ? Math.max(1024, request.targetBytes)
@@ -180,8 +207,8 @@ export async function compressFile(
 
   try {
     if (targetBytes > 0) {
-      // Very big pictures: one full-size encode can take most of a minute. Encode a
-      // small copy first to guess how far it has to shrink, and start from there.
+      // Big pictures: a full-size encode is slow, and one squeezed to the lowest quality looks worse than a smaller
+      // picture at a good one. Encode a small copy first to guess how far it has to shrink, and start from there.
       const pixels = canvas.width * canvas.height;
       if (isLossy(request.format) && pixels > PROBE_ABOVE_PIXELS) {
         const probeScale = Math.sqrt(PROBE_PIXELS / pixels);
@@ -209,7 +236,7 @@ export async function compressFile(
         }
       }
 
-      const fitted = await encodeWithin(canvas, request.format, targetBytes);
+      const fitted = await encodeWithin(canvas, request.format, targetBytes, signal);
       blob = fitted.blob;
       quality = fitted.quality;
 
@@ -223,7 +250,7 @@ export async function compressFile(
         const smaller = scaleCanvas(canvas, nextWidth, nextHeight);
         releaseCanvas(canvas);
         canvas = smaller;
-        const next = await encodeWithin(canvas, request.format, targetBytes);
+        const next = await encodeWithin(canvas, request.format, targetBytes, signal);
         blob = next.blob;
         quality = next.quality;
       }

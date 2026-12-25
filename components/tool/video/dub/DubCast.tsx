@@ -1,16 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Loader2, Mic, Plus, Square, Upload, X } from "lucide-react";
+import { Check, ChevronDown, Loader2, Mic, Play, Plus, Square, Upload, X } from "lucide-react";
 import type { SavedCustomVoice, VoiceId } from "@/components/tool/audio/tts/model";
 import { VOICES } from "@/components/tool/audio/tts/model";
 import { VoiceFace } from "@/components/tool/audio/SoundStage";
 import { SampleKey, VoiceRow } from "@/components/tool/audio/tts/VoiceRow";
 import { savedVoiceSampleUrl } from "@/components/tool/audio/tts/voice-clone-utils";
 import { formatTime } from "@/components/tool/audio/format";
-import { buttonClasses } from "@/components/ui/Button";
 import { normalizeCustomCloneAudioFile } from "./video-audio-utils";
 import { voiceSampleUrl } from "@/lib/worker/client";
+import "./dub.css";
 
 /** What one speaker sounds like in the dub. */
 export type CastVoice =
@@ -207,14 +207,14 @@ function SpeakerCard({
 
   const studio = voice.kind === "studio" ? VOICES.find((v) => v.id === voice.voiceId) : null;
   const own = voice.kind === "saved" ? saved.find((s) => s.id === voice.voiceId) : null;
-  const summary =
+  const voiceName =
     voice.kind === "studio"
-      ? `${studio?.name ?? "Studio voice"} · studio`
+      ? (studio?.name ?? "Studio voice")
       : voice.kind === "saved"
-        ? `${own?.name ?? "Saved voice"} · my voice`
+        ? (own?.name ?? "Saved voice")
         : voice.kind === "custom"
-          ? `${voice.name} · ${voice.durationSeconds}s recording`
-          : "Own voice, cloned";
+          ? voice.name
+          : "Their own voice";
   const preview: { key: string; url: string } | null =
     voice.kind === "studio"
       ? { key: `studio-${voice.voiceId}`, url: voiceSampleUrl(voice.voiceId) }
@@ -232,68 +232,50 @@ function SpeakerCard({
   ];
 
   return (
-    <div className="rounded-xl border border-line-strong bg-raised">
-      <div className="flex items-center gap-3 py-2.5 pl-3 pr-2">
+    <div className="dub-person" data-open={open || undefined}>
+      <div className="dub-person-row">
         {preview ? (
           <SampleKey
-            voice={summary.split(" · ")[0]}
-            label={playing === preview.key ? `Stop ${summary}` : `Play ${summary}`}
+            voice={voiceName}
+            label={playing === preview.key ? `Stop ${voiceName}` : `Play ${voiceName}`}
             playing={playing === preview.key}
             onToggle={() => onPlay(preview.key, preview.url)}
           />
         ) : (
-          <VoiceFace name={`Speaker ${index + 1}`}>{index + 1}</VoiceFace>
+          <VoiceFace name={`Speaker ${index + 1}`} className="h-12 w-12 text-[17px]">
+            {index + 1}
+          </VoiceFace>
         )}
-        <span className="min-w-0 flex-1">
-          <span className="flex items-baseline gap-2">
-            <button
-              type="button"
-              onClick={onToggle}
-              aria-expanded={open}
-              className="shrink-0 rounded-sm text-left text-[14px] font-medium"
-            >
-              Speaker {index + 1}
-            </button>
-            {scriptSpeaker && onSeek ? (
-              <button
-                type="button"
-                onClick={() => onSeek(scriptSpeaker.firstSec)}
-                title="Hear where this speaker first talks"
-                className="fb-num relative shrink-0 rounded-sm text-[12.5px] text-muted underline decoration-line-strong underline-offset-[3px] transition-colors after:absolute after:-inset-2 hover:text-ink"
-              >
-                {formatTime(scriptSpeaker.firstSec, true)}
-              </button>
-            ) : null}
-          </span>
-          <span className="block truncate text-[12.5px] text-muted">{summary}</span>
-        </span>
         <button
           type="button"
           onClick={onToggle}
-          className="h-9 shrink-0 rounded-md px-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-hover hover:text-ink max-lg:h-10"
+          aria-expanded={open}
+          aria-label={`Change the voice of speaker ${index + 1}, now ${voiceName}`}
+          title={open ? undefined : "Change the voice"}
+          className="dub-person-key"
         >
-          {open ? "Done" : "Change"}
+          <span className="min-w-0">
+            <span className="say-name">{voiceName}</span>
+            <span className="say-how fb-num">Speaker {index + 1}</span>
+          </span>
+          <ChevronDown size={18} aria-hidden />
         </button>
-        {canRemove ? (
-          <button
-            type="button"
-            aria-label={`Remove speaker ${index + 1}`}
-            data-slot="speaker-remove"
-            onClick={onRemove}
-            className="-ml-2.5 grid h-9 w-9 shrink-0 place-items-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink max-lg:h-10"
-          >
-            <X size={15} aria-hidden />
-          </button>
-        ) : null}
       </div>
 
       {open ? (
-        <div className="px-3 pb-3">
-          <div
-            role="radiogroup"
-            aria-label={`Voice for speaker ${index + 1}`}
-            className="grid grid-flow-col rounded-lg bg-active p-[3px]"
-          >
+        <div className="fb-unfold px-3 pb-3.5">
+          {scriptSpeaker && onSeek ? (
+            <button
+              type="button"
+              onClick={() => onSeek(scriptSpeaker.firstSec)}
+              title="Hear where this speaker first talks"
+              className="fb-num -mt-1 mb-2.5 inline-flex h-10 items-center gap-2 rounded-full px-2 text-[14px] text-muted transition-colors hover:bg-active hover:text-ink"
+            >
+              <Play size={13} aria-hidden className="fill-current" />
+              First talks at {formatTime(scriptSpeaker.firstSec, true)}
+            </button>
+          ) : null}
+          <div role="radiogroup" aria-label={`Voice for speaker ${index + 1}`} className="grid grid-cols-2 gap-1.5">
             {tabs.map((t) => {
               const on = tab === t.value;
               return (
@@ -306,8 +288,8 @@ function SpeakerCard({
                     setTab(t.value);
                     if (t.value === "auto") onChange({ kind: "auto" });
                   }}
-                  className={`h-8 min-w-0 whitespace-nowrap rounded-md px-1.5 text-[13px] font-medium transition-colors max-lg:h-10 ${
-                    on ? "bg-key text-ink" : "text-muted hover:text-ink"
+                  className={`h-11 min-w-0 whitespace-nowrap !rounded-full px-2 text-[14px] font-medium ${on ? "app-key is-on" : "app-key !bg-active"} ${
+                    tabs.length === 3 && t.value === "auto" ? "col-span-2" : ""
                   }`}
                 >
                   {t.label}
@@ -317,11 +299,9 @@ function SpeakerCard({
           </div>
 
           {tab === "auto" ? (
-            <p className="mt-3 text-[13px] leading-normal text-muted">
-              The clearest stretch of this speaker talking alone, 12 to 22 seconds, becomes their voice.
-            </p>
+            <p className="mt-3.5 px-1 text-[14px] leading-[1.45] text-muted">Taken from 12 to 22 clear seconds of them talking alone.</p>
           ) : tab === "saved" ? (
-            <div className="studio-main -mx-1 mt-2 max-h-[240px] space-y-0.5 overflow-y-auto">
+            <div className="dub-voices mt-2">
               {saved.map((s) => (
                 <Row
                   key={s.id}
@@ -335,7 +315,7 @@ function SpeakerCard({
               ))}
             </div>
           ) : tab === "studio" ? (
-            <div className="studio-main -mx-1 mt-2 max-h-[260px] space-y-0.5 overflow-y-auto">
+            <div className="dub-voices mt-2">
               {VOICES.map((v) => (
                 <Row
                   key={v.id}
@@ -364,46 +344,53 @@ function SpeakerCard({
                 }}
               />
               {busy ? (
-                <p className="flex h-10 items-center gap-2 text-[13px] text-muted" role="status">
-                  <Loader2 size={14} className="animate-spin" aria-hidden />
+                <p className="flex h-12 items-center justify-center gap-2.5 text-[14.5px] text-muted" role="status">
+                  <Loader2 size={16} className="animate-spin" aria-hidden />
                   Preparing the voice…
                 </p>
               ) : (
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
                     onClick={() => (recorder.recording ? recorder.stop() : void recorder.start())}
-                    className={
-                      recorder.recording
-                        ? "inline-flex h-10 items-center justify-center gap-2 rounded-md bg-danger-soft text-[13.5px] font-medium tabular-nums text-danger ring-1 ring-inset ring-danger"
-                        : buttonClasses("secondary", "md", "!h-10")
-                    }
+                    className="fb-num inline-flex h-12 items-center justify-center gap-2 rounded-full bg-ink text-[14.5px] font-medium text-on-ink transition-transform duration-200 active:scale-95"
                   >
-                    {recorder.recording ? <Square size={11} className="fill-current" aria-hidden /> : <Mic size={15} aria-hidden />}
-                    {recorder.recording ? `Stop · ${recorder.seconds}s` : "Record"}
+                    {recorder.recording ? <Square size={12} className="fill-current" aria-hidden /> : <Mic size={16} aria-hidden />}
+                    {recorder.recording ? `Stop, ${recorder.seconds}s` : "Record"}
                   </button>
                   <button
                     type="button"
                     onClick={() => fileInput.current?.click()}
-                    className={buttonClasses("secondary", "md", "!h-10")}
+                    className="inline-flex h-12 items-center justify-center gap-2 rounded-full bg-active text-[14.5px] font-medium transition-[background-color,transform] duration-200 hover:bg-line-strong active:scale-95"
                   >
-                    <Upload size={15} aria-hidden />
+                    <Upload size={16} aria-hidden />
                     Upload
                   </button>
                 </div>
               )}
-              <p className="mt-2.5 text-[13px] leading-normal text-muted">
-                {voice.kind === "custom"
-                  ? `Using “${voice.name}”, ${voice.durationSeconds}s. Record or upload again to replace it.`
-                  : "10 to 30 seconds of one person talking clearly, without music."}
+              <p className="mt-3 flex items-start gap-2 px-1 text-[14px] leading-[1.45] text-muted">
+                {voice.kind === "custom" ? <Check size={16} strokeWidth={2.6} aria-hidden className="mt-0.5 shrink-0 text-ink" /> : null}
+                {voice.kind === "custom" ? `Using “${voice.name}”, ${voice.durationSeconds}s.` : "10 to 30 seconds of one person, without music."}
               </p>
               {recorder.problem || problem ? (
-                <p role="alert" className="mt-1.5 text-[13px] text-danger">
+                <p role="alert" className="mt-2 px-1 text-[14px] leading-[1.45] text-danger">
                   {recorder.problem || problem}
                 </p>
               ) : null}
             </div>
           )}
+          {canRemove ? (
+            <button
+              type="button"
+              aria-label={`Remove speaker ${index + 1}`}
+              data-slot="speaker-remove"
+              onClick={onRemove}
+              className="mt-2 inline-flex h-10 items-center gap-2 rounded-full px-3 text-[14px] font-medium text-muted transition-colors hover:bg-active hover:text-ink"
+            >
+              <X size={15} aria-hidden />
+              Remove this speaker
+            </button>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -445,7 +432,7 @@ export function DubCast({
   };
 
   const found = scriptSpeakers.length;
-  let note: ReactNode = "Matched in the order they first talk. Anyone not listed keeps their own voice.";
+  let note: ReactNode = cast.length > 1 ? "In the order they first talk. Anyone else keeps their own voice." : null;
   if (found > cast.length) {
     note = (
       <>
@@ -453,18 +440,18 @@ export function DubCast({
         <button
           type="button"
           onClick={() => onCast([...cast, ...Array.from({ length: found - cast.length }, () => newCastEntry())])}
-          className="font-medium text-ink underline decoration-line-strong underline-offset-[3px] hover:decoration-ink"
+          className="relative font-medium text-ink underline decoration-line-strong underline-offset-[3px] after:absolute after:-inset-2.5 hover:decoration-ink"
         >
           Add {found - cast.length} more
         </button>{" "}
-        or leave them to be cloned.
+        or leave them in their own voice.
       </>
     );
   }
 
   return (
     <div>
-      <div className="space-y-2">
+      <div className="space-y-1">
         {cast.map((entry, i) => (
           <SpeakerCard
             key={entry.id}
@@ -483,6 +470,7 @@ export function DubCast({
           />
         ))}
       </div>
+      {note ? <p className="my-2.5 text-[14px] leading-[1.45] text-muted">{note}</p> : null}
       <button
         type="button"
         onClick={() => {
@@ -491,14 +479,11 @@ export function DubCast({
           setOpenId(next.id);
         }}
         disabled={cast.length >= 12}
-        className="mt-2 flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-dashed border-line-strong text-[13px] font-medium text-muted transition-colors hover:border-faint hover:bg-hover hover:text-ink disabled:pointer-events-none disabled:opacity-45"
+        className="dub-wide mt-2"
       >
-        <Plus size={15} aria-hidden />
+        <Plus size={17} aria-hidden />
         Add a speaker
       </button>
-      <p className="mt-3 text-[13px] leading-normal text-muted">
-        {note}
-      </p>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
+import { Clay } from "@/components/clay/Clay";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { MONTHLY_PLANS, TOPUP_PACKS, formatInr } from "@/lib/billing/catalog";
 import { PRICE_TABLE, type PricedTool } from "@/lib/billing/prices";
@@ -7,6 +8,7 @@ import { DUB_REVOICE_PRICE, tools } from "@/lib/registry/tools";
 import { breadcrumbJsonLd } from "@/lib/seo/schema";
 import { CREDITS_LIVE, PAYMENTS_LIVE, POLICY_UPDATED, checkBusinessDetails, type Shown } from "@/lib/site/business";
 import { Contents } from "./Contents";
+import "./legal.css";
 
 export type LegalSection = {
   /** Anchor for the section, also used by the contents list. */
@@ -35,15 +37,6 @@ function longDate(iso: string): string {
   const [year, month, day] = iso.split("-").map(Number);
   return `${day} ${MONTHS[month - 1]} ${year}`;
 }
-
-/** Body text of a section: quiet, about 70 characters a line, underlined links. */
-const PROSE = [
-  "space-y-3.5 text-[15.5px] leading-[1.65] text-ink-2",
-  "[&_strong]:font-semibold [&_strong]:text-ink",
-  "[&_a]:text-ink [&_a]:underline [&_a]:decoration-faint/60 [&_a]:underline-offset-[3px] [&_a]:transition-colors",
-  "[&_a:hover]:text-accent-text [&_a:hover]:decoration-current",
-  "[&_code]:rounded-sm [&_code]:bg-hover [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[0.88em]",
-].join(" ");
 
 /** The paid tools' names as the site lists them, so the policies call each tool by the same name. */
 const nameOf = (path: string, fallback: string) => tools.find((tool) => tool.path === path)?.name ?? fallback;
@@ -77,9 +70,19 @@ export const creditsNotice: ReactNode | undefined = !CREDITS_LIVE ? (
   </>
 ) : undefined;
 
+/** Each page's room and object: a letter to write to us, papers under a seal, the coin that comes back. */
+const LOOKS: Record<string, { room: string; object: string }> = {
+  "/about": { room: "video", object: "catcher" },
+  "/contact": { room: "audio", object: "letter" },
+  "/terms": { room: "document", object: "shield" },
+  "/privacy": { room: "video", object: "key" },
+  "/refund-policy": { room: "audio", object: "coin" },
+  "/shipping-policy": { room: "document", object: "letter" },
+};
+
 /**
- * The shared layout of the policy, contact and about pages, inside the app's shell: a title with the date
- * the text last changed, the sections, and a contents list that stays beside them on wide screens.
+ * The shared layout of the policy, contact and about pages, inside the app's shell: a colour room with
+ * the title, the date the text last changed and one object, then the sections with a contents list beside them on wide screens.
  */
 export function LegalPage({
   title,
@@ -102,6 +105,7 @@ export function LegalPage({
 }) {
   checkBusinessDetails();
 
+  const look = LOOKS[path] ?? LOOKS["/about"];
   const contents = <Contents sections={sections.map(({ id, title: name }) => ({ id, title: name }))} />;
 
   return (
@@ -115,53 +119,48 @@ export function LegalPage({
           ]),
         }}
       />
-      <div className="mx-auto grid max-w-[592px] px-4 pb-24 pt-8 sm:pt-12 xl:max-w-[964px] xl:grid-cols-[minmax(0,556px)_240px] xl:justify-between xl:px-8">
-        <article className="min-w-0">
-          <header>
-            <h1 className="break-words text-[28px] font-semibold leading-[1.15] tracking-[-0.03em] sm:text-[34px]">{title}</h1>
-            <p className="fb-num mt-2.5 text-[13.5px] text-faint">
-              Last updated <time dateTime={updated}>{longDate(updated)}</time>
-            </p>
-            {intro ? <div className="mt-5 space-y-3 text-pretty text-[16.5px] leading-[1.6] text-muted">{intro}</div> : null}
+      <div className="lg-page">
+        <header data-room={look.room} data-clay-area className="lg-room in-room">
+          <Clay name={look.object} eager lively playable />
+          <h1 className="app-h1">{title}</h1>
+          {intro ? <div className="lg-intro">{intro}</div> : null}
+          <p className="lg-date">
+            Last updated <time dateTime={updated}>{longDate(updated)}</time>
+          </p>
+        </header>
+
+        <div className="lg-body">
+          <nav aria-label="On this page" className="max-[1100px]:hidden">
+            <div className="lg-list">{contents}</div>
+          </nav>
+
+          <article className="lg-text">
+            {/* Narrower screens: the contents fold away, so the first section is on the first screen. */}
+            <details className="group mb-8 rounded-2xl bg-hover min-[1101px]:hidden">
+              <summary className="flex min-h-[52px] cursor-pointer list-none items-center justify-between rounded-2xl px-5 text-[16px] font-medium text-ink [&::-webkit-details-marker]:hidden">
+                On this page
+                <ChevronDown size={19} strokeWidth={1.7} aria-hidden className="text-muted transition-transform duration-200 group-open:rotate-180" />
+              </summary>
+              <nav aria-label="On this page" className="px-1.5 pb-2">
+                {contents}
+              </nav>
+            </details>
             {notice ? (
-              <div role="note" className="mt-6 rounded-xl border border-line bg-panel px-4 py-3.5 text-[14.5px] leading-[1.55] text-muted">
+              <div role="note" className="mb-9 rounded-2xl bg-hover px-5 py-4 text-[15.5px] leading-[1.55] text-muted">
                 {notice}
               </div>
             ) : null}
-          </header>
 
-          {/* Narrower screens: the contents fold away, so the first section is on the first screen. */}
-          <details className="group mt-6 rounded-xl border border-line bg-panel xl:hidden">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between rounded-xl px-4 text-[14px] font-medium transition-colors hover:bg-hover [&::-webkit-details-marker]:hidden">
-              On this page
-              <ChevronDown size={17} aria-hidden className="text-faint transition-transform duration-150 group-open:rotate-180" />
-            </summary>
-            <nav aria-label="On this page" className="px-4 pb-4 pt-1">
-              {contents}
-            </nav>
-          </details>
-
-          {sections.map((section) => (
-            <section
-              key={section.id}
-              id={section.id}
-              aria-labelledby={`${section.id}-title`}
-              className="scroll-mt-[calc(var(--fb-bar)+12px)] pt-11"
-            >
-              <h2 id={`${section.id}-title`} className="text-[20px] font-semibold leading-[1.3] tracking-[-0.02em]">
-                {section.title}
-              </h2>
-              <div className={`mt-3 ${PROSE}`}>{section.content}</div>
-            </section>
-          ))}
-        </article>
-
-        <nav aria-label="On this page" className="max-xl:hidden">
-          <div className="studio-rail sticky top-[calc(var(--fb-bar)+32px)] max-h-[calc(100dvh-var(--fb-bar)-64px)] overflow-y-auto">
-            <p className="pb-2.5 text-[13px] font-semibold">On this page</p>
-            {contents}
-          </div>
-        </nav>
+            {sections.map((section) => (
+              <section key={section.id} id={section.id} aria-labelledby={`${section.id}-title`}>
+                <h2 id={`${section.id}-title`} className="app-h2 text-ink">
+                  {section.title}
+                </h2>
+                <div className="lg-prose">{section.content}</div>
+              </section>
+            ))}
+          </article>
+        </div>
       </div>
     </>
   );
@@ -170,12 +169,9 @@ export function LegalPage({
 /** A plain list with small round marks. */
 export function Bullets({ items }: { items: ReactNode[] }) {
   return (
-    <ul className="space-y-2">
+    <ul>
       {items.map((item, index) => (
-        <li key={index} className="relative pl-5">
-          <span aria-hidden className="absolute left-1 top-[0.7em] h-[5px] w-[5px] rounded-full bg-faint" />
-          {item}
-        </li>
+        <li key={index}>{item}</li>
       ))}
     </ul>
   );
@@ -209,11 +205,11 @@ export function DetailList({
   const shown = rows.filter((row) => row.value);
   if (shown.length === 0) return null;
   return (
-    <dl className="divide-y divide-line rounded-xl border border-line bg-panel">
+    <dl className="lg-rows">
       {shown.map((row) => (
-        <div key={row.label} className="grid gap-0.5 px-4 py-3 text-[14.5px] leading-[1.55] sm:grid-cols-[128px_minmax(0,1fr)] sm:gap-6 sm:px-5">
-          <dt className="text-muted max-sm:text-[13px]">{row.label}</dt>
-          <dd className="fb-num min-w-0 break-words font-medium text-ink">
+        <div key={row.label}>
+          <dt>{row.label}</dt>
+          <dd className="fb-num">
             <Detail value={row.value} href={row.href} />
           </dd>
         </div>
@@ -261,7 +257,7 @@ export function PriceTable() {
   return (
     <>
       <LegalTable head={["Tool", "Price in credits"]} rows={PRICE_TABLE.map((line) => [names[line.tool] ?? line.name, line.summary])} />
-      <p className="text-[14px] text-muted">{PRICE_NOTES.join(" ")}</p>
+      <p className="text-[15px] text-muted">{PRICE_NOTES.join(" ")}</p>
     </>
   );
 }
@@ -273,38 +269,34 @@ export function PriceTable() {
 export function LegalTable({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
   return (
     <>
-      <div className="overflow-hidden rounded-xl border border-line bg-panel max-sm:hidden">
-        <table className="w-full border-collapse text-left text-[14px] leading-[1.5]">
-          <thead>
-            <tr className="border-b border-line bg-canvas">
-              {head.map((cell) => (
-                <th key={cell} scope="col" className="px-4 py-2.5 align-bottom text-[13px] font-medium text-muted">
-                  {cell}
-                </th>
+      <table className="lg-table max-sm:hidden">
+        <thead>
+          <tr>
+            {head.map((cell) => (
+              <th key={cell} scope="col">
+                {cell}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            <tr key={index}>
+              {row.map((cell, at) => (
+                <td key={at}>{cell}</td>
               ))}
             </tr>
-          </thead>
-          <tbody>
-            {rows.map((row, index) => (
-              <tr key={index} className="border-line align-top [&+&]:border-t">
-                {row.map((cell, at) => (
-                  <td key={at} className={`px-4 py-3 ${at === 0 ? "font-medium text-ink" : ""}`}>
-                    {cell}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="divide-y divide-line rounded-xl border border-line bg-panel sm:hidden">
+          ))}
+        </tbody>
+      </table>
+      <div className="lg-stack sm:hidden">
         {rows.map((row, index) => (
-          <div key={index} className="px-4 py-3.5 text-[14.5px] leading-[1.5]">
+          <div key={index}>
             <p className="font-medium text-ink">{row[0]}</p>
-            <dl className="mt-2 space-y-1.5">
+            <dl className="mt-1.5 space-y-1.5">
               {row.slice(1).map((cell, at) => (
                 <div key={at}>
-                  <dt className="text-[13px] text-muted">{head[at + 1]}</dt>
+                  <dt className="text-[14.5px] text-muted">{head[at + 1]}</dt>
                   <dd>{cell}</dd>
                 </div>
               ))}

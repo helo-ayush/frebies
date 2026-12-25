@@ -186,6 +186,8 @@ export async function renderPagesToImages(
   options: RenderOptions,
   onProgress?: (done: number, total: number) => void,
   isCancelled?: () => boolean,
+  /** Each picture as soon as it exists. */
+  onImage?: (image: PageImage) => void,
 ): Promise<{ images: PageImage[]; failed: PageFailure[] }> {
   const results: (PageImage | undefined)[] = [];
   const failed: PageFailure[] = [];
@@ -207,7 +209,7 @@ export async function renderPagesToImages(
     made
       .then(
         (blob) => {
-          results[index] = {
+          const image: PageImage = {
             page: pageNumber,
             name: `${options.baseName}-${String(pageNumber).padStart(digits, "0")}.${EXTENSION[options.format]}`,
             blob,
@@ -215,6 +217,8 @@ export async function renderPagesToImages(
             width,
             height,
           };
+          results[index] = image;
+          onImage?.(image);
         },
         (error) => fail(pageNumber, error),
       )

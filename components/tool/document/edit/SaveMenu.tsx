@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronRight, Download, FileText, Loader2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowDown, ChevronRight, Download } from "lucide-react";
 import { useEditor, type EditorStore, type Format } from "./store";
 import { Caret, Pop } from "./ui";
 
@@ -35,10 +36,22 @@ export function SaveKey({
 }) {
   const busy = useEditor(store, (s) => s.view.busy);
   const saving = busy?.label.startsWith("Saving") ? busy : null;
+  const saved = useEditor(store, (s) => s.view.saved);
+  // A moment of "Saved" each time a file has been given back.
+  const [done, setDone] = useState(false);
+  const before = useRef(saved);
+  useEffect(() => {
+    const more = saved > before.current;
+    before.current = saved;
+    if (!more) return;
+    setDone(true);
+    const timer = setTimeout(() => setDone(false), 2400);
+    return () => clearTimeout(timer);
+  }, [saved]);
   return (
     <Pop
       label="Save"
-      width={336}
+      width={352}
       align="right"
       button={(open, toggle, ref) => (
         <button
@@ -51,20 +64,31 @@ export function SaveKey({
           aria-label={saving ? "Saving" : "Save"}
           data-slot="save-key"
           data-sound={open ? "close" : "open"}
-          className="fb-run h-full !min-h-0 min-w-0 flex-1 !px-3.5 !text-[13.5px]"
+          data-busy={saving ? "" : undefined}
+          data-done={done && !saving ? "" : undefined}
+          className="ped-save w-full items-center justify-center gap-2 pl-[18px] pr-[14px] text-[15px] font-medium"
         >
           {saving ? (
-            <span
-              aria-hidden
-              className="fb-run-fill"
-              style={{ width: `${Math.max(6, (saving.progress ?? 0) * 100)}%` }}
-            />
+            <span aria-hidden className="ped-save-fill" style={{ transform: `scaleX(${Math.max(0.05, saving.progress ?? 0)})` }} />
           ) : null}
-          <span className="fb-run-icon">
-            {saving ? <Loader2 className="animate-spin" aria-hidden /> : <Download aria-hidden />}
-          </span>
-          <span className="fb-run-label">{saving ? "Saving…" : "Save"}</span>
-          {saving ? null : <Caret open={open} size={14} />}
+          {saving ? (
+            <span key="saving" className="ped-in whitespace-nowrap pr-1">
+              Saving…
+            </span>
+          ) : done ? (
+            <span key="done" className="ped-in flex items-center gap-2 whitespace-nowrap pr-1">
+              <svg className="ped-tick" width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M3.4 9.6 7.4 13.4 14.8 5" />
+              </svg>
+              Saved
+            </span>
+          ) : (
+            <span key="save" className="flex items-center gap-2 whitespace-nowrap">
+              <Download size={17} strokeWidth={2} aria-hidden />
+              Save
+              <Caret open={open} size={14} />
+            </span>
+          )}
         </button>
       )}
     >
@@ -101,25 +125,16 @@ function SaveMenu({
   const documents = others.filter((kind) => !PICTURES.includes(kind.value));
   const why = origin?.why ?? "Keeps every page exactly as it looks";
   return (
-    <div className="p-1.5">
-      <button
-        type="button"
-        data-slot="primary-action"
-        data-tone="done"
-        onClick={() => onSave(best.value)}
-        className="group flex w-full items-center gap-3 rounded-lg bg-hover p-2.5 pr-3.5 text-left transition-colors hover:bg-active"
-      >
-        <span className="grid h-10 w-10 shrink-0 place-items-center text-muted">
-          <FileText size={19} strokeWidth={1.9} aria-hidden />
-        </span>
+    <div className="p-2.5">
+      <button type="button" data-slot="primary-action" data-tone="done" onClick={() => onSave(best.value)} className="ped-best">
         <span className="min-w-0 flex-1">
-          <span className="block text-[14px] font-semibold leading-5">Save as {best.label}</span>
-          <span className="block text-[12.5px] leading-[18px] text-muted">{why}</span>
+          <span className="app-h2 block !text-[25px]">Save as {best.label}</span>
+          <span className="mt-1.5 block text-[13.5px] leading-snug text-[#5a4210]">{why}</span>
         </span>
-        <Download size={17} strokeWidth={1.9} aria-hidden className="shrink-0 text-muted transition-colors group-hover:text-ink" />
+        <ArrowDown size={24} strokeWidth={1.5} aria-hidden className="ped-drop shrink-0" />
       </button>
-      <p className="px-2.5 pb-1 pt-3.5 text-[12px] font-medium text-faint">Documents</p>
-      <div className="grid grid-cols-2 gap-x-1">
+      <p className="px-3 pb-1.5 pt-4 text-[13px] text-faint">Documents</p>
+      <div className="grid grid-cols-2">
         {documents.map((kind, i) => (
           <button
             key={kind.value}
@@ -128,15 +143,15 @@ function SaveMenu({
             data-slot="primary-action"
             data-tone="done"
             onClick={() => onSave(kind.value)}
-            className={`flex min-h-[34px] items-center justify-between gap-2 rounded-md px-2.5 text-left text-[13.5px] transition-colors hover:bg-hover [@media(pointer:coarse)]:min-h-[42px] ${i === 0 && documents.length % 2 === 1 ? "col-span-2" : ""}`}
+            className={`flex min-h-[36px] items-center justify-between gap-2 rounded-[13px] px-3 text-left text-[14px] transition-colors hover:bg-hover [@media(pointer:coarse)]:min-h-[44px] ${i === 0 && documents.length % 2 === 1 ? "col-span-2" : ""}`}
           >
             <span className="min-w-0 truncate">{kind.label}</span>
-            <span className="shrink-0 text-[12px] text-faint">.{kind.ext.toLowerCase()}</span>
+            <span className="shrink-0 text-[12.5px] text-faint">.{kind.ext.toLowerCase()}</span>
           </button>
         ))}
       </div>
-      <p className="px-2.5 pb-1.5 pt-3 text-[12px] font-medium text-faint">A picture of each page</p>
-      <div className="flex gap-1.5 px-2.5 pb-1.5">
+      <p className="px-3 pb-2 pt-3.5 text-[13px] text-faint">A picture of each page</p>
+      <div className="flex gap-1.5 px-2">
         {pictures.map((kind) => (
           <button
             key={kind.value}
@@ -145,20 +160,19 @@ function SaveMenu({
             data-slot="primary-action"
             data-tone="done"
             onClick={() => onSave(kind.value)}
-            className="h-[34px] flex-1 rounded-md border border-line-strong text-[13px] font-medium transition-colors hover:bg-hover [@media(pointer:coarse)]:h-[42px]"
+            className="ped-soft !h-[38px] flex-1 !px-2 [@media(pointer:coarse)]:!h-11"
           >
             {kind.label}
           </button>
         ))}
       </div>
-      <div className="-mx-1.5 my-1.5 border-t border-line" />
       <button
         type="button"
         onClick={onMore}
-        className="flex min-h-[36px] w-full items-center justify-between rounded-md px-2.5 text-[13.5px] transition-colors [@media(pointer:coarse)]:min-h-[42px] hover:bg-hover"
+        className="mt-3 flex min-h-[42px] w-full items-center justify-between rounded-[14px] px-3 text-[14px] transition-colors hover:bg-hover [@media(pointer:coarse)]:min-h-[44px]"
       >
         Pages, file size and password
-        <ChevronRight size={16} aria-hidden className="text-muted" />
+        <ChevronRight size={17} aria-hidden className="text-muted" />
       </button>
     </div>
   );

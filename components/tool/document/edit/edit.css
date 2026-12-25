@@ -1,0 +1,331 @@
+/*
+ * The PDF editor's table: pages lie on it as paper, and everything you can do to them floats over it in pills.
+ * Everything here starts with ped-. The paper itself (.fb-ed-paper) is in app/app-theme.css.
+ */
+
+:root[data-app] {
+  /* The document room's yellow, thinned down to something to look at for hours. */
+  --ped-table: #f8ecd0;
+  --ped-on: #1f1500;
+  --ped-on-2: #66501f;
+  --ped-shade: 104 62 8;
+  --ped-pill: 255 255 255;
+  --ped-pick: #fbdf9b;
+  --ped-lift: 0 0 0 0.5px rgb(var(--ped-shade) / 0.22), 0 1px 2px rgb(var(--ped-shade) / 0.14), 0 14px 22px -14px rgb(var(--ped-shade) / 0.42), 0 34px 48px -28px rgb(var(--ped-shade) / 0.5);
+  --ped-float: 0 1px 2px rgb(var(--ped-shade) / 0.12), 0 12px 24px -14px rgb(var(--ped-shade) / 0.5);
+  --ped-spring: cubic-bezier(0.3, 1.45, 0.5, 1);
+  --ped-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+:root[data-app="dark"] {
+  --ped-table: #202023;
+  --ped-on: #eeeef1;
+  --ped-on-2: #b4b4bc;
+  --ped-shade: 0 0 0;
+  --ped-pill: 46 46 51;
+  --ped-pick: rgb(var(--c-active));
+  --ped-lift: 0 0 0 0.5px rgb(0 0 0 / 0.5), 0 1px 2px rgb(0 0 0 / 0.4), 0 18px 26px -14px rgb(0 0 0 / 0.7), 0 40px 56px -28px rgb(0 0 0 / 0.8);
+  --ped-float: 0 1px 2px rgb(0 0 0 / 0.3), 0 14px 28px -14px rgb(0 0 0 / 0.75);
+}
+
+/* ---------- The table ---------- */
+.ped-table { position: relative; display: flex; min-height: 0; flex: 1; flex-direction: column; background: var(--ped-table); color: var(--ped-on); container: ped / inline-size; }
+@media (min-width: 1024px) {
+  .ped-shell:not([data-full]) { padding: 0 12px 12px; }
+  .ped-shell:not([data-full]) > .ped-table { border-radius: var(--r-room); overflow: clip; }
+}
+.ped-table :focus-visible { outline-color: rgb(var(--c-ink)); }
+
+/* ---------- Pills ---------- */
+.ped-pill { display: flex; align-items: center; min-width: 0; border-radius: 999px; background: rgb(var(--ped-pill)); color: rgb(var(--c-ink)); box-shadow: var(--ped-float); }
+.ped-top, .ped-under { position: relative; z-index: 4; }
+.ped-top { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 12px 0; }
+.ped-under { display: flex; flex: none; justify-content: center; padding: 8px 12px 10px; }
+.ped-strip { display: flex; align-items: center; min-width: 0; overflow-x: auto; border-radius: inherit; scrollbar-width: none; }
+.ped-strip::-webkit-scrollbar { display: none; }
+.ped-pill.ped-strip { border-radius: 999px; }
+/* Two groups of keys in one pill. */
+.ped-gap { flex: none; width: 7px; }
+.ped-top > .ped-pill { flex: none; height: 54px; padding: 0 4px; }
+.ped-top > .ped-file { padding-left: 8px; }
+.ped-top > .ped-tools { flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }
+.ped-tools::-webkit-scrollbar { display: none; }
+.ped-phone { display: none; }
+/* The file's name, to read and to type over. */
+.ped-name { display: flex; width: 112px; height: 44px; flex-direction: column; justify-content: center; margin-right: 4px; padding: 0 12px; border-radius: 22px; cursor: text; transition: background-color 0.16s, box-shadow 0.16s; }
+.ped-name:hover { background: rgb(var(--c-hover)); }
+.ped-name:focus-within { background: rgb(var(--ped-pill)); box-shadow: inset 0 0 0 1.5px rgb(var(--c-ink)); }
+/* What a bar ends with stays in reach, however long the bar gets. */
+.ped-ends { position: sticky; z-index: 1; right: -5px; display: flex; flex: none; align-items: center; align-self: stretch; margin-left: auto; padding: 0 5px 0 8px; border-radius: 0 23px 23px 0; background: rgb(var(--ped-pill)); }
+.ped-ends::before { content: ""; position: absolute; inset: 0 100% 0 auto; width: 20px; background: linear-gradient(to left, rgb(var(--ped-pill)), transparent); pointer-events: none; }
+.ped-hint { display: none; flex: none; padding: 0 14px 0 16px; white-space: nowrap; font-size: 13px; color: rgb(var(--c-faint)); }
+@container ped (min-width: 1000px) { .ped-hint { display: block; } }
+.ped-picked { background: var(--ped-pick); }
+/* A rubber stamp: a little crooked, and it presses down. */
+.ped-stamp { overflow: hidden; padding: 9px 6px 8px; border: 2px solid currentColor; border-radius: 8px; background: transparent; font-size: 13px; font-weight: 700; line-height: 1; letter-spacing: 0.02em; text-overflow: ellipsis; white-space: nowrap; rotate: -1.3deg; transition: transform 0.35s var(--ped-spring), background-color 0.16s; }
+.ped-stamp:nth-child(even) { rotate: 0.9deg; }
+.ped-stamp:nth-child(3n) { rotate: -0.4deg; }
+.ped-stamp:hover { background: color-mix(in srgb, currentColor 10%, transparent); transform: translateY(-2px); }
+.ped-stamp:active { transform: scale(0.92); }
+/* Stamp inks are made for white paper, so on the dark menu each stamp keeps its piece of paper. */
+:root[data-app="dark"] .ped-stamp { background: #fffaf0; }
+:root[data-app="dark"] .ped-stamp:hover { background: color-mix(in srgb, currentColor 12%, #fffaf0); }
+
+/* A tool: a picture over its word. */
+.ped-key { display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 46px; min-width: 49px; padding: 0 4px; border-radius: 16px; color: rgb(var(--c-muted)); transition: background-color 0.16s, color 0.16s, transform 0.3s var(--ped-spring); }
+.ped-key > span:first-child { transition: transform 0.4s var(--ped-spring); }
+.ped-key:hover { background: rgb(var(--c-hover)); color: rgb(var(--c-ink)); }
+.ped-key[aria-expanded="true"] { background: rgb(var(--c-hover)); color: rgb(var(--c-ink)); }
+.ped-key[aria-pressed="true"] { background: var(--ped-pick); color: rgb(var(--c-ink)); }
+.ped-key:active { transform: scale(0.93); }
+.ped-key:disabled { pointer-events: none; opacity: 0.35; }
+.ped-word { white-space: nowrap; font-size: 13px; font-weight: 500; line-height: 1; letter-spacing: -0.012em; }
+@media (hover: hover) { .ped-key:hover > span:first-child { transform: translateY(-1.5px); } }
+
+/* A small round key. */
+.ped-round { display: grid; flex: none; place-items: center; min-width: 36px; height: 36px; padding: 0 7px; border-radius: 999px; color: rgb(var(--c-muted)); transition: background-color 0.16s, color 0.16s, opacity 0.16s, transform 0.3s var(--ped-spring); }
+.ped-round:hover { background: rgb(var(--c-hover)); color: rgb(var(--c-ink)); }
+.ped-round:active { transform: scale(0.9); }
+.ped-round:disabled { pointer-events: none; opacity: 0.32; }
+.ped-round[aria-pressed="true"], .ped-round.is-on { background: var(--ped-pick); color: rgb(var(--c-ink)); }
+.ped-round:focus-visible, .ped-key:focus-visible { outline-offset: -2px; }
+/* The same with a word in it. */
+.ped-text { display: inline-flex; flex: none; align-items: center; gap: 8px; height: 36px; padding: 0 13px; border-radius: 999px; white-space: nowrap; font-size: 13.5px; font-weight: 500; transition: background-color 0.16s, color 0.16s, transform 0.3s var(--ped-spring); }
+.ped-text:hover { background: rgb(var(--c-hover)); }
+.ped-text:active { transform: scale(0.96); }
+.ped-text:disabled { pointer-events: none; opacity: 0.35; }
+.ped-text[aria-pressed="true"] { background: var(--ped-pick); }
+/* A quiet button: soft, no outline. */
+.ped-soft { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 18px; border-radius: 999px; background: rgb(var(--c-hover)); white-space: nowrap; font-size: 14px; font-weight: 500; transition: background-color 0.16s, transform 0.3s var(--ped-spring); }
+.ped-soft:hover { background: rgb(var(--c-active)); }
+.ped-soft:active { transform: scale(0.97); }
+.ped-soft:disabled { pointer-events: none; opacity: 0.4; }
+@media (pointer: coarse) { .ped-round { min-width: 40px; height: 40px; } .ped-text { height: 40px; } }
+
+/* A bigger soft choice: a tile that is picked or not. */
+.ped-tile { border-radius: var(--r-lg); background: rgb(var(--c-hover)); transition: background-color 0.16s, box-shadow 0.16s, transform 0.3s var(--ped-spring); }
+.ped-tile:hover { background: rgb(var(--c-active)); }
+.ped-tile:active { transform: scale(0.97); }
+.ped-tile[aria-pressed="true"], .ped-tile.is-on { background: var(--ped-pick); }
+
+/* A field without a box around it. */
+.ped-field { width: 100%; height: 44px; padding: 0 16px; border: 0; border-radius: var(--r-lg); background: rgb(var(--c-hover)); color: rgb(var(--c-ink)); font-size: 14.5px; outline: none; transition: background-color 0.16s, box-shadow 0.16s; }
+.ped-field::placeholder { color: rgb(var(--c-faint)); }
+.ped-field:hover { background: rgb(var(--c-active)); }
+.ped-field:focus { background: rgb(var(--c-raised)); box-shadow: inset 0 0 0 1.5px rgb(var(--c-ink)); }
+textarea.ped-field { height: auto; padding: 12px 16px; line-height: 1.45; resize: vertical; }
+select.ped-field { appearance: none; padding-right: 32px; cursor: pointer; background-repeat: no-repeat; background-position: right 13px center; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23807a75' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 4l4 4 4-4'/%3E%3C/svg%3E"); }
+/* The box that the ready-made pieces go into. */
+.ped-aim { background: var(--ped-pick); }
+/* A tick drawn with a pen. */
+.ped-check { flex: none; width: 21px; height: 21px; margin: -1px 0 0; appearance: none; border-radius: 7px; background: rgb(var(--c-active)) center / 15px no-repeat; cursor: pointer; transition: background-color 0.16s, transform 0.3s var(--ped-spring); }
+.ped-check:not(:checked) { background-color: transparent; box-shadow: inset 0 0 0 1.5px rgb(var(--c-faint)); }
+.ped-check:not(:checked):hover { background-color: rgb(var(--c-hover)); }
+.ped-check:active { transform: scale(0.86); }
+.ped-check:checked { background-color: rgb(var(--c-ink)); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23fff' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8.6c1.3.9 2.3 2 3.2 3.5C7.6 8.700 9.800 5.700 13.200 3.400'/%3E%3C/svg%3E"); }
+:root[data-app="dark"] .ped-check:checked { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%231a1a1d' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8.6c1.3.9 2.3 2 3.2 3.5C7.6 8.700 9.800 5.700 13.200 3.400'/%3E%3C/svg%3E"); }
+/* A key of the keyboard. */
+.ped-cap { display: grid; place-items: center; min-width: 25px; height: 25px; padding: 0 7px; border-radius: 8px; background: rgb(var(--c-hover)); box-shadow: inset 0 -2px 0 rgb(var(--c-line-strong) / 0.75); font-family: inherit; font-size: 12.5px; font-weight: 500; line-height: 1; padding-bottom: 2px; }
+/* A number, in a bar or a panel. */
+.ped-num { display: inline-flex; flex: none; align-items: center; height: 34px; overflow: hidden; border-radius: 12px; background: rgb(var(--c-hover)); transition: background-color 0.16s, box-shadow 0.16s; }
+.ped-num:hover { background: rgb(var(--c-active)); }
+.ped-num:focus-within { background: rgb(var(--c-raised)); box-shadow: inset 0 0 0 1.5px rgb(var(--c-ink)); }
+@media (pointer: coarse) { .ped-num { height: 40px; } }
+
+/* ---------- Panels ---------- */
+.ped-pop { position: fixed; z-index: 120; overflow-y: auto; overscroll-behavior: contain; border-radius: 22px; background: rgb(var(--c-raised)); color: rgb(var(--c-ink)); box-shadow: var(--fb-shadow-pop); }
+.ped-pop[data-placed] { animation: ped-pop 0.24s var(--ped-soft) both; transform-origin: var(--ped-from, 30%) 0; }
+.ped-pop[data-placed][data-up] { transform-origin: var(--ped-from, 30%) 100%; }
+@keyframes ped-pop { from { opacity: 0; transform: translateY(-5px) scale(0.965); } }
+.ped-row { display: flex; width: calc(100% - 16px); min-height: 40px; align-items: center; gap: 11px; margin: 0 8px; padding: 6px 12px; border-radius: 14px; text-align: left; font-size: 14px; transition: background-color 0.14s, transform 0.3s var(--ped-spring); }
+.ped-row:first-child { margin-top: 8px; }
+.ped-row:last-child { margin-bottom: 8px; }
+.ped-row:hover { background: rgb(var(--c-hover)); }
+.ped-row:active { transform: scale(0.985); }
+.ped-row.is-on { background: var(--ped-pick); font-weight: 500; }
+@media (pointer: coarse) { .ped-row { min-height: 44px; } }
+/* A switch at the end of a row. */
+.ped-switch { display: flex; flex: none; width: 36px; height: 22px; padding: 3px; border-radius: 99px; background: rgb(var(--c-line-strong)); transition: background-color 0.18s; }
+.ped-switch > span { width: 16px; height: 16px; border-radius: 99px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); transition: transform 0.34s var(--ped-spring), background-color 0.18s; }
+.ped-switch[data-on] { background: rgb(var(--c-ink)); }
+.ped-switch[data-on] > span { transform: translateX(14px); background: rgb(var(--c-on-ink)); }
+
+.ped-find { position: absolute; z-index: 6; right: 16px; top: 12px; width: min(470px, calc(100% - 20px)); padding: 8px; border-radius: 28px; background: rgb(var(--ped-pill)); color: rgb(var(--c-ink)); box-shadow: var(--fb-shadow-pop); }
+@media (max-width: 640px) { .ped-find { right: 10px; top: 10px; } }
+/* A comment is a slip of coloured paper beside its sign. */
+.ped-slip { pointer-events: auto; position: absolute; z-index: 9; display: block; width: 244px; border-radius: 4px 18px 18px 18px; color: #171717; box-shadow: 0 1px 2px rgb(var(--ped-shade) / 0.2), 0 18px 28px -14px rgb(var(--ped-shade) / 0.55); }
+
+/* ---------- Short notes over the pages ---------- */
+.ped-say { display: flex; align-items: center; gap: 10px; border-radius: 22px; background: rgb(var(--ped-pill)); color: rgb(var(--c-ink)); box-shadow: var(--ped-float); font-size: 14px; line-height: 1.35; animation: ped-say 0.42s var(--ped-spring) both; }
+@keyframes ped-say { from { opacity: 0; translate: 0 -10px; scale: 0.96; } }
+
+/* ---------- Saving ---------- */
+.ped-save { position: relative; display: flex; height: 100%; min-width: 0; border-radius: 999px; background: var(--btn); color: var(--btn-text); transition: background-color 0.2s, transform 0.3s var(--ped-spring); isolation: isolate; overflow: hidden; }
+.ped-save:hover:not([aria-disabled="true"]) { background: var(--btn-hover); }
+.ped-save:active { transform: scale(0.97); }
+.ped-save-fill { position: absolute; z-index: -1; inset: 0; background: rgb(var(--c-accent)); transform-origin: 0 50%; transition: transform 0.35s ease-out; }
+.ped-save[data-busy] { color: #fff; }
+.ped-save[data-done] .ped-tick path { animation: ped-tick 0.42s 0.05s var(--ped-soft) both; }
+.ped-tick path { stroke-dasharray: 22; }
+@keyframes ped-tick { from { stroke-dashoffset: 22; } to { stroke-dashoffset: 0; } }
+.ped-in { animation: ped-in 0.3s var(--ped-soft) both; }
+@keyframes ped-in { from { opacity: 0; transform: translateY(6px); } }
+
+/* The best kind of file for this one: a patch of the room's yellow. */
+.ped-best { display: flex; width: 100%; align-items: center; gap: 14px; padding: 17px 18px 18px; border-radius: 16px; background: #fbd57d; color: #1f1500; text-align: left; transition: background-color 0.18s, transform 0.3s var(--ped-spring); }
+.ped-best:hover { background: #f9c95c; }
+.ped-best:active { transform: scale(0.985); }
+.ped-drop { transition: transform 0.4s var(--ped-spring); }
+.ped-best:hover .ped-drop { transform: translateY(4px); }
+
+/* ---------- Where the pages lie ---------- */
+.ped-scroll { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; outline: none; scrollbar-color: rgb(var(--ped-shade) / 0.32) transparent; }
+:root[data-app="dark"] .ped-scroll { scrollbar-color: rgb(255 255 255 / 0.22) transparent; }
+/* Pages fade out under the pills instead of being cut. */
+.ped-fade::after { content: ""; position: absolute; z-index: 3; inset: 0 14px auto 0; height: 18px; background: linear-gradient(var(--ped-table), transparent); pointer-events: none; }
+.ped-fade:has(.ped-slot)::after { opacity: 0; }
+.ped-sheet { box-shadow: var(--ped-lift); }
+/* A quiet key straight on the table. */
+.ped-bare { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 34px; height: 34px; padding: 0 8px; border-radius: 999px; color: var(--ped-on-2); font-size: 13px; font-weight: 500; white-space: nowrap; transition: background-color 0.16s, color 0.16s, opacity 0.16s, transform 0.3s var(--ped-spring); }
+.ped-bare:hover, .ped-bare[aria-expanded="true"] { background: color-mix(in srgb, var(--ped-on) 9%, transparent); color: var(--ped-on); }
+.ped-bare:active { transform: scale(0.94); }
+.ped-bare:disabled { pointer-events: none; opacity: 0.32; }
+@media (pointer: coarse) { .ped-bare { min-width: 40px; height: 40px; } }
+/* Where something is about to go: a coral line drawn between two pages. */
+.ped-slot { position: absolute; border-radius: 99px; background: rgb(var(--c-accent)); animation: ped-slot 0.26s var(--ped-soft) both; }
+@keyframes ped-slot { from { opacity: 0; scale: 0.5 1; } }
+
+/* ---------- The strip of pages ---------- */
+.ped-thumb { position: relative; display: block; border-radius: 4px; background: #fff; box-shadow: 0 0 0 0.5px rgb(var(--ped-shade) / 0.26), 0 1px 1px rgb(var(--ped-shade) / 0.16), 0 8px 12px -8px rgb(var(--ped-shade) / 0.5), 0 18px 26px -18px rgb(var(--ped-shade) / 0.55); transition: transform 0.42s var(--ped-spring), box-shadow 0.3s var(--ped-soft); }
+.ped-rail { position: relative; display: flex; width: 178px; min-height: 0; flex: none; flex-direction: column; }
+.ped-pages { position: relative; min-height: 0; flex: 1; overflow: hidden auto; overscroll-behavior: contain; padding: 0 33px 8px; scrollbar-width: none; }
+.ped-pages::-webkit-scrollbar { display: none; }
+.ped-cell { position: relative; transition: transform 0.38s var(--ped-spring), opacity 0.2s; }
+.ped-cell:hover { z-index: 1; }
+/* Two neighbours make room for what is about to go between them. */
+.ped-cell[data-near="below"] { transform: translateY(9px); }
+.ped-cell[data-near="above"] { transform: translateY(-9px); }
+/* The keys of a page float beside it, not on it. */
+.ped-beside { position: absolute; z-index: 2; left: calc(100% - 9px); top: 4px; flex-direction: column; padding: 3px; transition: opacity 0.16s, transform 0.3s var(--ped-spring); }
+@media (hover: hover) { .ped-beside { opacity: 0; transform: translateX(-6px); } .ped-cell:hover .ped-beside, .ped-beside:focus-within { opacity: 1; transform: none; } }
+.ped-between { position: absolute; z-index: 2; inset: 50% 0 auto; translate: 0 -50%; padding: 3px; opacity: 0; transform: scale(0.94); transition: opacity 0.16s, transform 0.3s var(--ped-spring); }
+[data-between]:hover > .ped-between, .ped-between:focus-within { opacity: 1; transform: none; }
+@media (hover: none) { .ped-between { display: none; } }
+@media (hover: hover) {
+  .ped-cell:hover .ped-thumb { transform: translateY(-4px) rotate(var(--ped-lean, -1.2deg)) scale(1.03); box-shadow: 0 0 0 0.5px rgb(var(--ped-shade) / 0.2), 0 2px 3px rgb(var(--ped-shade) / 0.14), 0 18px 22px -12px rgb(var(--ped-shade) / 0.46), 0 34px 38px -22px rgb(var(--ped-shade) / 0.6); }
+}
+.ped-cell[data-here] .ped-thumb { outline: 2.5px solid var(--ped-on); outline-offset: 4px; }
+.ped-cell[data-marked] .ped-thumb { outline: 2.5px solid rgb(var(--c-accent)); outline-offset: 4px; }
+.ped-cell[data-held] { opacity: 0.25; }
+.ped-number { font-family: var(--font-host), system-ui, sans-serif; font-size: 15px; font-weight: 400; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1; color: var(--ped-on-2); transition: color 0.16s; }
+.ped-cell[data-here] .ped-number { color: var(--ped-on); font-weight: 500; }
+/* What is in the hand while pages are moved. */
+.ped-hand { position: fixed; z-index: 200; left: 0; top: 0; pointer-events: none; will-change: transform; }
+.ped-hand > span { position: absolute; inset: 0; border-radius: 4px; background: #fff; box-shadow: 0 0 0 0.5px rgb(var(--ped-shade) / 0.22), 0 3px 5px rgb(var(--ped-shade) / 0.16), 0 26px 30px -14px rgb(var(--ped-shade) / 0.5), 0 50px 54px -28px rgb(var(--ped-shade) / 0.65); overflow: hidden; }
+.ped-hand canvas { width: 100%; height: 100%; }
+.ped-hand > b { position: absolute; right: -10px; top: -10px; display: grid; place-items: center; min-width: 26px; height: 26px; padding: 0 7px; border-radius: 99px; background: rgb(var(--c-accent)); color: #fff; font-size: 13.5px; font-weight: 600; }
+
+/* ---------- Two sheets waiting after the last page ---------- */
+.ped-spare { position: relative; display: flex; width: 132px; height: 172px; flex-direction: column; justify-content: flex-end; padding: 14px; border-radius: 5px; background: #fff; color: #171717; text-align: left; box-shadow: var(--ped-lift); transition: transform 0.42s var(--ped-spring), box-shadow 0.3s var(--ped-soft); }
+.ped-spare:hover { transform: translateY(-6px) rotate(var(--ped-lean, -1.5deg)) scale(1.02); }
+.ped-spare:active { transform: scale(0.98); transition-duration: 0.12s; }
+.ped-spare > svg { position: absolute; left: 14px; top: 14px; }
+
+/* ---------- Dialogs ---------- */
+.ped-dialog { margin: auto; width: min(var(--ped-wide, 560px), calc(100vw - 24px)); max-height: min(780px, calc(100dvh - 24px)); padding: 0; overflow: hidden; border: 0; border-radius: 28px; background: rgb(var(--c-raised)); color: rgb(var(--c-ink)); box-shadow: 0 40px 90px -24px rgb(20 14 0 / 0.42), 0 4px 14px -6px rgb(20 14 0 / 0.14); }
+.ped-dialog[open] { display: flex; flex-direction: column; animation: ped-dialog 0.36s var(--ped-soft) both; }
+@keyframes ped-dialog { from { opacity: 0; transform: translateY(16px) scale(0.975); } }
+.ped-dialog::backdrop { animation: ped-dim 0.25s ease-out both; }
+:root[data-app="light"] .ped-dialog::backdrop { background: rgb(58 40 8 / 0.34); }
+@keyframes ped-dim { from { opacity: 0; } }
+@media (max-width: 640px) { .ped-dialog { border-radius: 26px; } }
+.ped-foot { position: relative; flex: none; padding: 10px 32px 28px; }
+.ped-foot::before { content: ""; position: absolute; inset: auto 0 100%; height: 26px; background: linear-gradient(to top, rgb(var(--c-raised)), transparent); pointer-events: none; }
+@media (max-width: 640px) { .ped-foot { padding: 8px 20px 20px; } }
+/* A long list runs out softly at the edge of the dialog. */
+.ped-long::after { content: ""; position: sticky; bottom: 0; display: block; height: 30px; margin-top: -30px; background: linear-gradient(to top, rgb(var(--c-raised)), transparent); pointer-events: none; }
+/* Paper to look at in a dialog lies on its own piece of table. */
+.ped-mat { display: grid; place-items: center; border-radius: 20px; background: var(--ped-table); color: var(--ped-on); }
+
+/* ---------- Signing ---------- */
+.ped-pad { position: relative; overflow: hidden; border-radius: 20px; background: #fffdf8; color: #171717; box-shadow: inset 0 0 0 1px rgb(var(--ped-shade) / 0.12); }
+:root[data-app="dark"] .ped-pad { background: #fbf9f4; }
+
+.ped-padkey { position: absolute; right: 12px; top: 12px; height: 34px; padding: 0 15px; border-radius: 999px; background: #f3ead4; color: #171717; font-size: 14px; font-weight: 500; transition: background-color 0.16s; }
+.ped-padkey:hover { background: #ebdfc2; }
+.ped-photo:hover { background: #fff8e6; }
+/* Your own signatures: slips cut from the same paper. */
+.ped-paperslip { display: grid; place-items: center; width: 184px; height: 80px; padding: 0 14px; overflow: hidden; border-radius: 5px; background: #fffdf8; box-shadow: 0 0 0 0.5px rgb(var(--ped-shade) / 0.3), 0 1px 2px rgb(var(--ped-shade) / 0.16), 0 12px 16px -11px rgb(var(--ped-shade) / 0.55); transition: transform 0.42s var(--ped-spring), box-shadow 0.3s var(--ped-soft); }
+.ped-slipped:nth-child(odd) .ped-paperslip { rotate: -0.8deg; }
+.ped-slipped:nth-child(3n + 2) .ped-paperslip { rotate: 0.7deg; }
+.ped-paperslip:hover { transform: translateY(-4px) rotate(-0.8deg) scale(1.02); box-shadow: 0 0 0 0.5px rgb(var(--ped-shade) / 0.24), 0 2px 3px rgb(var(--ped-shade) / 0.14), 0 20px 22px -13px rgb(var(--ped-shade) / 0.5); }
+.ped-paperslip:active { transform: scale(0.98); transition-duration: 0.12s; }
+.ped-hands { width: 100%; height: 104px; }
+.ped-hands[aria-pressed="true"] { outline: 2.5px solid rgb(var(--c-ink)); outline-offset: 4px; }
+.ped-forget { position: absolute; z-index: 1; right: -9px; top: -9px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 99px; background: rgb(var(--ped-pill)); color: rgb(var(--c-muted)); box-shadow: var(--ped-float); transition: opacity 0.16s, color 0.16s, transform 0.3s var(--ped-spring); }
+.ped-forget:hover { color: rgb(var(--c-danger)); }
+@media (hover: hover) { .ped-forget { opacity: 0; transform: scale(0.7); } .ped-slipped:hover .ped-forget, .ped-forget:focus-visible { opacity: 1; transform: none; } }
+.ped-forget::before { content: ""; position: absolute; inset: -7px; }
+:root[data-app="dark"] .ped-tile.is-on, :root[data-app="dark"] .ped-tile[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px rgb(var(--c-ink) / 0.55); }
+/* A drop of ink to choose. */
+.ped-inkpot { display: grid; flex: none; place-items: center; width: 38px; height: 38px; border-radius: 99px; }
+@media (pointer: coarse) { .ped-inkpot { width: 42px; height: 42px; } }
+.ped-inkpot > span { display: block; width: 22px; height: 22px; border-radius: 99px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.14); transition: transform 0.35s var(--ped-spring), box-shadow 0.16s; }
+:root[data-app="dark"] .ped-inkpot > span { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.3); }
+.ped-inkpot:hover > span { transform: scale(1.12); }
+.ped-inkpot:active > span { transform: scale(0.9); }
+:root[data-app] .ped-inkpot[aria-pressed="true"] > span { box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.14), 0 0 0 3px rgb(var(--c-raised)), 0 0 0 5px rgb(var(--c-ink)); }
+/* How a table may look. */
+.ped-look { display: grid; place-items: center; gap: 9px; padding: 11px 6px 10px; border-radius: 14px; transition: background-color 0.16s, transform 0.3s var(--ped-spring); }
+.ped-look:hover { background: rgb(var(--c-hover)); }
+.ped-look:active { transform: scale(0.96); }
+.ped-lookart { box-shadow: 0 0 0 0.5px rgb(var(--ped-shade) / 0.2), 0 5px 8px -5px rgb(var(--ped-shade) / 0.5); }
+
+/* ---------- On the yellow of the empty page ---------- */
+.ped-onroom { display: inline-flex; height: 42px; max-width: 100%; align-items: center; gap: 8px; padding: 0 18px; border-radius: 999px; background: color-mix(in srgb, var(--on-room) 9%, transparent); color: var(--on-room); font-size: 14px; font-weight: 500; transition: background-color 0.18s, transform 0.3s var(--ped-spring); }
+.ped-onroom:hover { background: color-mix(in srgb, var(--on-room) 15%, transparent); }
+button.ped-onroom:active { transform: scale(0.97); }
+.ped-onroom-end { display: grid; flex: none; place-items: center; width: 42px; height: 42px; border-radius: 99px; opacity: 0.75; transition: background-color 0.16s, opacity 0.16s; }
+.ped-onroom-end:hover { background: color-mix(in srgb, var(--on-room) 12%, transparent); opacity: 1; }
+
+/* ---------- Narrower tables ---------- */
+@container ped (min-width: 1400px) { .ped-key { min-width: 56px; } .ped-gap { width: 18px; } .ped-name { width: 210px; } }
+@container ped (max-width: 1144.98px) { .ped-key { min-width: 44px; padding: 0 2px; } .ped-word { font-size: 11.5px; } .ped-gap { width: 6px; } .ped-name { width: 104px; } }
+/* Pictures without words. */
+@container ped (min-width: 740px) and (max-width: 1055.98px) {
+  .ped-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ped-key { position: relative; min-width: 40px; height: 40px; border-radius: 999px; }
+  .ped-key .ped-caret { display: none; }
+  .ped-name { width: 116px; }
+}
+@container ped (min-width: 740px) and (max-width: 1019.98px) {
+  .ped-key { min-width: 35px; height: 38px; }
+  .ped-gap { width: 3px; }
+  .ped-top { gap: 6px; }
+  .ped-top > .ped-pill { padding: 0 3px; }
+  .ped-name { width: 92px; padding: 0 8px; }
+}
+@container ped (min-width: 740px) and (max-width: 887.98px) { .ped-name { display: none; } }
+@media (max-width: 1023.98px) {
+  .ped-rail { position: absolute; inset: 0 auto 0 0; z-index: 8; width: 206px; border-radius: 0 26px 26px 0; background: var(--ped-table); box-shadow: var(--fb-shadow-pop); animation: ped-rail 0.36s var(--ped-soft) both; }
+  .ped-pages { padding-inline: 34px 60px; }
+}
+@keyframes ped-rail { from { opacity: 0; transform: translateX(-40px); } }
+/* Phones: words again, everything in one strip that scrolls. The save key is under the pages. */
+@container ped (max-width: 739.98px) {
+  .ped-top { justify-content: flex-start; gap: 0; height: 58px; margin: 8px 8px 0; padding: 0 6px; overflow-x: auto; border-radius: 29px; background: rgb(var(--ped-pill)); box-shadow: var(--ped-float); scrollbar-width: none; }
+  .ped-top::-webkit-scrollbar { display: none; }
+  .ped-top > .ped-pill, .ped-top > .ped-file { padding: 0; background: none; box-shadow: none; }
+  .ped-top > .ped-tools { flex: none; overflow: visible; }
+  .ped-under { padding: 7px 8px 8px; }
+  .ped-under > .ped-pill { width: 100%; }
+  .ped-wide, .ped-name { display: none; }
+  .ped-phone { display: contents; }
+  .ped-key { min-width: 57px; height: 48px; border-radius: 18px; }
+  .ped-gap { width: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ped-pop[data-placed], .ped-rail, .ped-say, .ped-in, .ped-slot, .ped-dialog[open], .ped-dialog::backdrop, .ped-save[data-done] .ped-tick path { animation: none; }
+  .ped-key, .ped-key > span:first-child, .ped-round, .ped-text, .ped-soft, .ped-tile, .ped-check, .ped-row, .ped-switch > span, .ped-save, .ped-save-fill, .ped-bare, .ped-thumb, .ped-cell, .ped-beside, .ped-between, .ped-spare, .ped-stamp, .ped-paperslip, .ped-forget, .ped-inkpot > span, .ped-look, .ped-onroom { transition: none; }
+  .ped-key:hover > span:first-child, .ped-cell:hover .ped-thumb, .ped-spare:hover, .ped-paperslip:hover { transform: none; }
+}

@@ -15,6 +15,9 @@ export function SizeMeter({ before, after, note }: { before: number; after: numb
   if (change === 0) return <Outcome value={after} figure={formatBytes(after)} word="same size" line={note} />;
   return change > 0 ? (
     <Outcome value={change} figure={`${change}%`} word="smaller" line={sizes} share={after / before} />
+  ) : after >= before * 2 ? (
+    // "1361% larger" says less than "15 times the size".
+    <Outcome value={after / before} figure={`${(after / before).toFixed(after < before * 10 ? 1 : 0)}×`} word="the size" line={sizes} />
   ) : (
     <Outcome value={-change} figure={`${-change}%`} word="larger" line={sizes} />
   );
