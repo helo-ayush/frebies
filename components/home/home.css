@@ -73,6 +73,8 @@
 .ld-job { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 10px 10px 18px; border-radius: 18px; background: var(--ld-card); box-shadow: 0 0 0 1px var(--ld-line), 0 18px 40px -18px rgb(15 14 17 / 0.28); }
 .ld-job :is(a, .ld-job-go) { height: 36px; border: 0; cursor: pointer; padding: 0 14px; border-radius: 999px; display: inline-flex; align-items: center; background: var(--ld-soft); color: var(--ld-ink); text-decoration: none; font-size: 14px; }
 .ld-job :is(a, .ld-job-go):not(:disabled):hover { background: var(--ld-ink); color: #fff; }
+.ld-job { transition: opacity 0.2s; }
+.ld-job[data-here="false"] { opacity: 0; }
 .ld-job-go:disabled { opacity: 0.55; cursor: default; }
 /* The same card at the foot of the window, where the page has none of its own. It waits a moment, in case one is just coming. */
 .ld-afloat { position: fixed; inset: auto 0 16px; z-index: 45; display: flex; justify-content: center; min-height: 0; padding: 0 16px; background: none; pointer-events: none; animation: ld-afloat 0.45s 0.3s cubic-bezier(0.22, 1, 0.36, 1) backwards; }

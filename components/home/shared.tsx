@@ -89,15 +89,17 @@ export function JobCard({ className = "", afloat = false }: { className?: string
   const { going, stuck, go } = useCarry(files);
   const jobs = useMemo(() => (file ? jobsFor(file) : []), [file]);
   const there = Boolean(file) && !afloat;
+  // Half out of the window, this one waits for its turn: the one afloat stands in, and two of them never show at once.
+  const [here, setHere] = useState(afloat);
   useEffect(() => {
     if (!there || !card.current) return;
-    const io = new IntersectionObserver((entries) => see(id, entries[entries.length - 1].isIntersecting), { threshold: 0.5 });
+    const io = new IntersectionObserver((entries) => { const on = entries[entries.length - 1].isIntersecting; setHere(on); see(id, on); }, { threshold: 0.5 });
     io.observe(card.current);
     return () => { io.disconnect(); see(id, false); };
   }, [there, id, see]);
   if (!file) return null;
   return (
-    <div ref={card} className={`ld-job ${className}`} role="status">
+    <div ref={card} className={`ld-job ${className}`} data-here={here} role="status">
       <span className="min-w-0 max-w-[34ch] truncate font-medium">{files.length > 1 ? `${files.length} files` : file.name}</span>
       <span className="ld-mute mr-1">{sizeOf(files.reduce((sum, one) => sum + one.size, 0))}</span>
       {stuck ? (
