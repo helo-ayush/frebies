@@ -78,7 +78,7 @@ export function PagesCards() {
       if (gone) { built.free(); return; }
       bento.current = built; built.cut(cutsNow.current); slide(calm ? 0.55 : read.current || 0.1);
     })().catch(() => { made.forEach((c) => c.remove()); if (!gone) setFlat(true); }); // no WebGL here: the same cards, on flat paper
-    return () => { gone = true; bento.current?.free(); bento.current = null; made.forEach((c) => c.remove()); setReady(false); setFolds(null); };
+    return () => { gone = true; bento.current?.free(); bento.current = null; made.forEach((c) => c.remove()); setReady(false); setFolds(null); setOrder([0, 1, 2]); setTurned(false); }; // built again, they lie as they did at first
   }, [near, phone]);
 
   // Until somebody takes the lamp, scrolling past moves it.

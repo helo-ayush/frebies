@@ -1,13 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Plus, X } from "lucide-react";
 import { Clay } from "@/components/clay/Clay";
 import { seamLabel } from "@/components/ui/Seam";
 import { jobsFor, roomOfFile, sizeOfFile } from "@/lib/files/jobs";
-import { holdFile } from "@/lib/held-file";
+import { useCarry } from "@/lib/files/useCarry";
 
 /** Files dropped anywhere on the page, or pasted. */
 function useAnyFile(take: (files: File[]) => void) {
@@ -57,20 +56,12 @@ const POPULAR: { label: string; path: string }[] = [
  * and offers what can be done with it. The file waits in this browser until the tool opens (lib/held-file.ts).
  */
 export function Desk({ search }: { search: ReactNode }) {
-  const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
-  const [going, setGoing] = useState<string | null>(null);
+  const { going, stuck, go } = useCarry(files);
   const over = useAnyFile((next) => { if (next.length) setFiles(next); });
   const file = files[0];
   const jobs = useMemo(() => (file ? jobsFor(file) : []), [file]);
-
-  async function go(path: string) {
-    if (!file || going) return;
-    setGoing(path);
-    await holdFile(path, file, undefined, files.slice(1));
-    router.push(path);
-  }
 
   return (
     <section data-clay-area data-light data-room={file ? roomOfFile(file) : "plain"} data-over={over || undefined} className="desk" aria-label="Start here">
@@ -89,7 +80,7 @@ export function Desk({ search }: { search: ReactNode }) {
             {jobs.length ? (
               <div className="mt-6 flex flex-wrap gap-2">
                 {jobs.map(({ tool, label }, index) => (
-                  <button key={tool.path} type="button" disabled={Boolean(going)} onClick={() => void go(tool.path)} className={`desk-job ${index === 0 ? "is-first" : ""}`}>
+                  <button key={tool.path} type="button" disabled={Boolean(going)} onClick={() => void go(tool)} className={`desk-job ${index === 0 ? "is-first" : ""}`}>
                     {going === tool.path ? "Opening…" : files.length > 1 ? label.replace(/\bit\b/, "them").replace("its text", "their text") : label}
                     {tool.tier === "credits" ? <span className="opacity-70">{seamLabel(tool)}</span> : null}
                   </button>
@@ -98,6 +89,12 @@ export function Desk({ search }: { search: ReactNode }) {
             ) : (
               <p className="mt-3 text-[16px] text-[color:var(--on-room-2)]">frebies works with images, PDFs and office files, audio and video.</p>
             )}
+            {stuck ? (
+              <p role="alert" className="mt-4 text-[15.5px]">
+                {stuck.why}{" "}
+                <Link href={stuck.tool.path} className="underline underline-offset-4">Open {stuck.tool.name}</Link> and choose it there.
+              </p>
+            ) : null}
           </>
         ) : (
           <>

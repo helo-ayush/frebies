@@ -184,6 +184,10 @@ export function ResizeCropStudio() {
   const [failures, setFailures] = useState<Record<string, string>>({});
   const [stopping, setStopping] = useState(false);
   const stopRef = useRef(false);
+  /** The page was left: a run still going ends without saving anything. */
+  const gone = useRef(false);
+  /** Raised by every change of a setting, so a run knows whether its files are still what the rail says. */
+  const edits = useRef(0);
   // True while the last export still matches the settings. Any edit clears it,
   // which swaps the download button back to the run button.
   const [done, setDone] = useState(false);
@@ -206,7 +210,10 @@ export function ResizeCropStudio() {
 
   // Clean up object URLs on unmount
   useEffect(() => {
+    gone.current = false;
     return () => {
+      gone.current = true;
+      stopRef.current = true;
       Object.values(resultsRef.current).forEach((res) => {
         if (res.previewUrl && res.previewUrl.startsWith("blob:")) {
           URL.revokeObjectURL(res.previewUrl);
@@ -351,6 +358,7 @@ export function ResizeCropStudio() {
   }, [itemsKey]);
 
   function patch(change: Partial<ResizeSettings>, by: SizeLead = {}) {
+    edits.current += 1;
     // On the table the lock that shows counts for every image.
     const next = onTable && by.lead ? { linked: settings.linked, ...change } : change;
     // Typed sizes are already worked out for the image that is showing; turns are not.
@@ -365,7 +373,8 @@ export function ResizeCropStudio() {
       for (const item of onTable ? items : activeItem ? [activeItem] : []) {
         const width = item.width ?? 0;
         const height = item.height ?? 0;
-        if (onTable && !prev[item.id]) continue;
+        // A picture whose size is not known yet (a HEIC still being read) gets its settings once it is.
+        if (!prev[item.id] && (onTable || !width || !height)) continue;
         const own: ResizeSettings = { ...settings, ...prev[item.id] };
         const its = item.id === activeItem?.id ? mine(own) : changeFor(next, own, width, height, by);
         changed[item.id] = ownOf(applyPatch(own, its, width, height));
@@ -377,6 +386,7 @@ export function ResizeCropStudio() {
   }
 
   function handleReset() {
+    edits.current += 1;
     setDone(false);
     setNotice(null);
     if (onTable) common.current = { own: {}, lead: "width" };
@@ -501,6 +511,10 @@ export function ResizeCropStudio() {
     const newResults: Record<string, ResizeResult> = { ...results };
     const failed: { id: string; name: string; message: string }[] = [];
     let stopped = false;
+    // One run, one set of settings: a change made meanwhile counts for the next run.
+    const started = { ...perItemMapRef.current };
+    const editsAtStart = edits.current;
+    const throwAway = () => Object.values(newResults).forEach((result) => URL.revokeObjectURL(result.previewUrl));
 
     try {
       const targetItems = items;
@@ -513,7 +527,7 @@ export function ResizeCropStudio() {
         const item = targetItems[i];
         setProgress({ current: i + 1, total: targetItems.length, name: item.file.name });
 
-        const itemSettings = settingsFor(item, perItemMapRef.current[item.id]);
+        const itemSettings = settingsFor(item, started[item.id] ?? perItemMapRef.current[item.id]);
 
         try {
           // A result this browser cannot hold is reported before the picture is decoded.
@@ -566,6 +580,7 @@ export function ResizeCropStudio() {
         }
         await breathe();
       }
+      if (gone.current) return throwAway();
 
       setResults(newResults);
       setFailures(Object.fromEntries(failed.map((entry) => [entry.id, entry.message])));
@@ -586,7 +601,9 @@ export function ResizeCropStudio() {
         );
       } else if (processedFiles.length > 1) {
         const zipName = isCrop ? "frebies-cropped.zip" : "frebies-resized.zip";
-        downloadBlob(await zipFiles(processedFiles), zipName);
+        const zip = await zipFiles(processedFiles);
+        if (gone.current) return throwAway();
+        downloadBlob(zip, zipName);
         setNoticeTone(failed.length ? "error" : "success");
         setNotice(
           failed.length
@@ -597,7 +614,7 @@ export function ResizeCropStudio() {
         setNoticeTone("error");
         setNotice(failedNote);
       }
-      setDone(!stopped && processedFiles.length > 0);
+      setDone(!stopped && processedFiles.length > 0 && edits.current === editsAtStart);
     } catch (thrown) {
       setNoticeTone("error");
       setNotice(imageErrorMessage(thrown, "An error occurred while processing the images. Please try again."));

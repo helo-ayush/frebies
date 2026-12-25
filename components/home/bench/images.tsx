@@ -7,7 +7,7 @@ import { blobOf, useKept } from "../objects/kept";
 import { Opening, sizeOf, toolAt, useJob } from "../shared";
 import type { Bench, Card } from "./bench";
 import { Figure } from "./figure";
-import { Press, type Format } from "./press";
+import { Press, writesWebp, type Format } from "./press";
 import "./c.css";
 
 /** Our own clay pictures: one goes on the scale, the receipts are on their pages. */
@@ -98,7 +98,7 @@ export function Images() {
       // The three sleeves: this picture as each of the formats, weighed for real.
       while (!k.sleeves) {
         const of = k.blob!, sizes: number[] = [];
-        for (const [kind, quality] of [["image/png", 1], ["image/jpeg", 0.85], ["image/webp", 0.8]] as [Format, number][]) { sizes.push(of.type === kind ? of.size : (await p.make({ type: kind, quality })).blob.size); if (gone) return; }
+        for (const [kind, quality] of [["image/png", 1], ["image/jpeg", 0.85], ["image/webp", 0.8]] as [Format, number][]) { sizes.push(of.type === kind ? of.size : kind === "image/webp" && !writesWebp() ? -1 : (await p.make({ type: kind, quality })).blob.size); if (gone) return; }
         if (of === k.blob) { k.sleeves = sizes; b?.sizes(sizes); }
       }
       const watch = new IntersectionObserver(([x]) => { if (x.isIntersecting && picked.current < 0) { watch.disconnect(); window.setTimeout(() => { if (!gone && picked.current < 0) void fit(2); }, calm ? 0 : 900); } }, { threshold: 0.55 });
@@ -120,7 +120,7 @@ export function Images() {
       const blob = mine ?? await blobOf(PICTURE.fit), opened = await p.open(blob);
       if (press.current !== p || order.current !== id) { opened.view.close(); return; }
       k.mine = mine;
-      type.current = blob.type === "image/jpeg" ? "image/jpeg" : "image/webp";
+      type.current = blob.type === "image/jpeg" || !writesWebp() ? "image/jpeg" : "image/webp";
       k.blob = blob; k.first = k.now = blob.size; k.quality = null;
       setFirst(blob.size);
       setSize(blob.size);

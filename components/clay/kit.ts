@@ -284,7 +284,8 @@ async function keepLight(renderer: THREE.WebGLRenderer, target: THREE.WebGLRende
   const { width: w, height: h } = target, data = new Uint16Array(w * h * 4);
   try {
     await renderer.readRenderTargetPixelsAsync(target, 0, 0, w, h, data);
-    if (!renderer.getContext().isContextLost() && data[0] && data[(w * (h >> 1) + (w >> 1)) * 4]) light = { data, w, h };
+    // A card that was taken away in the meantime hands back nothing but noughts.
+    if (!renderer.getContext().isContextLost() && data.some(Boolean)) light = { data, w, h };
   } catch { /* A card that cannot hand it back bakes it every time. */ }
   keeping = false;
 }
@@ -294,7 +295,7 @@ export function sharedStudio(renderer: THREE.WebGLRenderer): { texture: THREE.Te
   if (light) {
     const t = new THREE.DataTexture(light.data, light.w, light.h, THREE.RGBAFormat, THREE.HalfFloatType);
     t.mapping = THREE.CubeUVReflectionMapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.colorSpace = THREE.LinearSRGBColorSpace; t.needsUpdate = true;
-    return t;
+    return { texture: t, dispose: () => t.dispose() };
   }
   const target = studio(renderer);
   if (!keeping) { keeping = true; void keepLight(renderer, target); }
@@ -363,7 +364,8 @@ export function shadowPairs(scene: THREE.Object3D) {
     Object.assign(depth, { map, alphaMap, alphaTest });
     pairs.set(key, { mesh: o, depth, own: Boolean(own) });
   });
-  return { pairs: [...pairs.values()], tone: THREE.NoToneMapping, space: THREE.LinearSRGBColorSpace };
+  // Somewhere to pretend to draw to: three files a shader made for a picture apart from one made for the screen.
+  return { pairs: [...pairs.values()], target: new THREE.WebGLRenderTarget(1, 1) };
 }
 
 /** The dark hush right under an object. */

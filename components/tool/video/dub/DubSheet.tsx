@@ -4,13 +4,15 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import "./dub.css";
 
-/** A window over the page: a title, what is in it, and its keys always in view. Escape closes it unless it is busy. */
+/** A window over the page: a title, what is in it, and its keys always in view. Escape closes it unless it is busy or
+ *  `holdEscape` says something would be lost; then only the X does. */
 export function DubSheet({
   titleId,
   title,
   facts,
   closeLabel,
   busy = false,
+  holdEscape = false,
   onClose,
   width,
   children,
@@ -21,6 +23,7 @@ export function DubSheet({
   facts: ReactNode;
   closeLabel: string;
   busy?: boolean;
+  holdEscape?: boolean;
   onClose: () => void;
   width: number;
   children: ReactNode;
@@ -38,7 +41,9 @@ export function DubSheet({
   }, []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) close.current();
+      // A dialog on top (the sign-in gate) handles its own keys.
+      if (document.querySelector("dialog[open]")) return;
+      if (event.key === "Escape" && !busy && !holdEscape) close.current();
       if (event.key !== "Tab" || !sheet.current) return;
       const stops = Array.from(sheet.current.querySelectorAll<HTMLElement>("a[href], button:not(:disabled), textarea:not(:disabled), select, input:not([tabindex='-1'])"));
       const first = stops[0];
@@ -54,7 +59,7 @@ export function DubSheet({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [busy]);
+  }, [busy, holdEscape]);
 
   return (
     <div className="dub-veil" role="dialog" aria-modal="true" aria-labelledby={titleId}>

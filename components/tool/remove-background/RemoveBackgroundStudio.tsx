@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { X } from "lucide-react";
 import { Clay } from "@/components/clay/Clay";
@@ -9,7 +8,7 @@ import { StudioFrame, StudioStage } from "@/components/tool/kit";
 import { seamLabel } from "@/components/ui/Seam";
 import { useHeldFile } from "@/components/tool/paid/useHeldFile";
 import { jobsFor, kindOfFile, sizeOfFile } from "@/lib/files/jobs";
-import { holdFile } from "@/lib/held-file";
+import { useCarry } from "@/lib/files/useCarry";
 import "./remove-background.css";
 
 /** What a picture can be used for today, as long as nobody has dropped one. */
@@ -25,10 +24,9 @@ const TODAY: [path: string, label: string][] = [
  * that is dropped here anyway is not lost: it can go on to a tool that works today.
  */
 export function RemoveBackgroundStudio(_props: { maxSizeMB?: number }) {
-  const router = useRouter();
   const [files, setFiles] = useState<File[]>([]);
   const [over, setOver] = useState(false);
-  const [going, setGoing] = useState<string | null>(null);
+  const { going, stuck, go } = useCarry(files);
   /** The plant is out of its picture. */
   const [out, setOut] = useState(false);
   const file = files[0];
@@ -64,13 +62,6 @@ export function RemoveBackgroundStudio(_props: { maxSizeMB?: number }) {
     observer.observe(text);
     return () => observer.disconnect();
   }, []);
-
-  async function go(path: string) {
-    if (!file || going) return;
-    setGoing(path);
-    await holdFile(path, file, undefined, files.slice(1));
-    router.push(path);
-  }
 
   const carries = (event: DragEvent) => [...event.dataTransfer.types].includes("Files");
 
@@ -117,12 +108,18 @@ export function RemoveBackgroundStudio(_props: { maxSizeMB?: number }) {
                 {jobs.length ? (
                   <div className="rb-jobs">
                     {jobs.map(({ tool, label }) => (
-                      <button key={tool.path} type="button" disabled={Boolean(going)} onClick={() => void go(tool.path)} className="desk-job">
+                      <button key={tool.path} type="button" disabled={Boolean(going)} onClick={() => void go(tool)} className="desk-job">
                         {going === tool.path ? "Opening…" : files.length > 1 ? label.replace(/\bit\b/, "them").replace("its text", "their text") : label}
                         {tool.tier === "credits" ? <span className="opacity-70">{seamLabel(tool)}</span> : null}
                       </button>
                     ))}
                   </div>
+                ) : null}
+                {stuck ? (
+                  <p role="alert" className="rb-line">
+                    {stuck.why}{" "}
+                    <Link href={stuck.tool.path} className="underline underline-offset-4">Open {stuck.tool.name}</Link> and choose it there.
+                  </p>
                 ) : null}
               </>
             ) : (

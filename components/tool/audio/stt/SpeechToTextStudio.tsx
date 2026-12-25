@@ -162,7 +162,7 @@ export function SpeechToTextStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
     const controller = new AbortController();
     abortRef.current = controller;
 
-    /** What the page showed before this run: a run the server asks a new price for leaves it as it was. */
+    /** What the page showed before this run: a run the server refuses leaves it as it was, paid transcript included. */
     const before: SttStatus = status.phase === "running" ? { phase: "idle" } : status;
     setStatus({ phase: "running" });
     setFailedAt(null);
@@ -194,14 +194,14 @@ export function SpeechToTextStudio({ maxSizeMB = 50 }: { maxSizeMB?: number }) {
       }
       const short = creditShortfall(err);
       if (short) {
-        setStatus({ phase: "idle" });
+        setStatus(before);
         setShortfall(short);
         setGateOpen(true);
         void credits.refresh();
         return;
       }
       if (isAuthRequired(err)) {
-        setStatus({ phase: "idle" });
+        setStatus(before);
         setGateOpen(true);
         return;
       }

@@ -115,6 +115,8 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
   const [jobs, setJobs] = useState<VocalJobSnapshot[]>([]);
   const [loadingJobs, setLoadingJobs] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const retryBusy = useRef(false);
   const [wakingGpu, setWakingGpu] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showCreditGate, setShowCreditGate] = useState(false);
@@ -357,6 +359,10 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
       setShowCreditGate(true);
       return;
     }
+    // Every request is a paid run of its own: a second click must not send a second one.
+    if (retryBusy.current) return;
+    retryBusy.current = true;
+    setRetrying(true);
     setErrorMsg(null);
     try {
       const request = vocalRetryRequest(id, { maxCredits: ceiling, idempotencyKey: newIdempotencyKey() });
@@ -379,6 +385,9 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
         void credits.refresh();
       } else if (isAuthRequired(err)) setShowCreditGate(true);
       else setErrorMsg(errorText(err, "Could not retry vocal separation job."));
+    } finally {
+      retryBusy.current = false;
+      setRetrying(false);
     }
   }
 
@@ -441,6 +450,7 @@ export function VocalRemoverStudio({ maxSizeMB }: { maxSizeMB: number }) {
           cost={vocalJobCredits(failedJob)}
           back={creditsBackFor(failedJob)}
           onRun={() => void handleRetryJob(failedJob.id, ceilingFor(vocalJobCredits(failedJob)))}
+          disabled={retrying}
           icon={<RotateCcw size={15} aria-hidden />}
           className="snd-key !text-inherit"
         />

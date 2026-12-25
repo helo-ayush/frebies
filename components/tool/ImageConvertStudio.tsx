@@ -144,6 +144,8 @@ function ImageConvertStudioInner() {
   const [failures, setFailures] = useState<Record<string, ConvertFailure>>({});
   const [stopping, setStopping] = useState(false);
   const stopRef = useRef(false);
+  /** The page was left: a run still going ends without saving anything. */
+  const gone = useRef(false);
   /** A very large image that waits for the Convert key instead of converting live. */
   const [heldForKey, setHeldForKey] = useState<string | null>(null);
   /** One conversion at a time, previews and batch alike, so two big images never share memory. */
@@ -182,7 +184,10 @@ function ImageConvertStudioInner() {
   resultsRef.current = results;
 
   useEffect(() => {
+    gone.current = false;
     return () => {
+      gone.current = true;
+      stopRef.current = true;
       Object.values(resultsRef.current).forEach(revokePreview);
     };
   }, []);
@@ -567,6 +572,10 @@ function ImageConvertStudioInner() {
         }
       });
 
+      if (gone.current) {
+        Object.values(fresh).forEach(revokePreview);
+        return;
+      }
       storeResults(runKey, fresh);
       stored = true;
       if (settingsKeyRef.current === runKey) {
@@ -593,7 +602,12 @@ function ImageConvertStudioInner() {
             : `Saved ${processedFiles[0].name} (${formatBytes(processedFiles[0].blob.size)}).`,
         );
       } else if (processedFiles.length > 1) {
-        downloadBlob(await zipFiles(processedFiles), "frebies-converted.zip");
+        const zip = await zipFiles(processedFiles);
+        if (gone.current) {
+          Object.values(fresh).forEach(revokePreview);
+          return;
+        }
+        downloadBlob(zip, "frebies-converted.zip");
         setNoticeTone(failed.length ? "error" : "success");
         setNotice(
           failed.length
@@ -635,7 +649,9 @@ function ImageConvertStudioInner() {
 
     const filesToZip = current.map((res) => ({ blob: res.blob, name: res.name }));
     if (filesToZip.length === 0) return;
-    downloadBlob(await zipFiles(filesToZip), "frebies-converted.zip");
+    const zip = await zipFiles(filesToZip);
+    if (gone.current) return;
+    downloadBlob(zip, "frebies-converted.zip");
     setNoticeTone(failedItems.length ? "error" : "success");
     setNotice(
       failedItems.length

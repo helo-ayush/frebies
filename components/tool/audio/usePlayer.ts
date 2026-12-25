@@ -75,7 +75,8 @@ export function usePlayer({
       if (audio && audio.readyState > 0) {
         const { loop: part, gainAt: gain, volume: loud } = latest.current;
         if (part && audio.currentTime >= part.end - 0.02) audio.currentTime = part.start;
-        if (gain) audio.volume = clamp(loud * gain(audio.currentTime), 0, 1);
+        // Always set: a fade that was just switched off must not leave its low volume behind.
+        audio.volume = clamp(loud * (gain ? gain(audio.currentTime) : 1), 0, 1);
         exact.current = audio.currentTime;
         const next = Math.floor(audio.currentTime * 10);
         if (next !== tenth) {

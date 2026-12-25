@@ -70,7 +70,7 @@ export function MergeSettings({
               <Segmented label="Number format" options={NUMBER_FORMAT_OPTIONS} value={settings.numberFormat} onChange={(numberFormat) => onChange({ numberFormat })} />
               <div>
                 <RailLabel>Start at</RailLabel>
-                <RailStepper label="First page number" min={0} max={999} value={settings.numberStart} onChange={(value) => start(Number.parseInt(value, 10))} onStep={(by) => start(settings.numberStart + by)} />
+                <RailStepper label="First page number" min={0} max={999} value={settings.numberStart} onChange={(value) => start(Number(value))} onStep={(by) => start(settings.numberStart + by)} />
               </div>
               <div>
                 <RailLabel value={`${settings.numberSize} pt`}>Size</RailLabel>

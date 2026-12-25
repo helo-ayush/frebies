@@ -24,6 +24,8 @@ export interface ClaySpec {
   /** Can be pressed and dragged. */
   playable: boolean;
   onReady(): void;
+  /** The browser took the graphics card away: the object is gone and its picture has to stand in again. */
+  onLost?(): void;
 }
 export interface ClayHandle {
   /** How much of the job is done, 0 to 1. */
@@ -70,8 +72,16 @@ class Engine {
     r.setClearColor(0, 0); r.toneMapping = THREE.NeutralToneMapping; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.shadowMap.autoUpdate = false;
     // Asking every new shader for its error log makes the page wait for the graphics chip.
     r.debug.checkShaderErrors = false;
+    // A phone that slept or a driver that started again takes the drawing away. Nobody draws on without it.
+    this.gl.addEventListener("webglcontextlost", () => {
+      if (this.dead) return;
+      const all = [...this.items].map((i) => i.spec);
+      this.free();
+      if (shared === this) shared = null;
+      all.forEach((spec) => spec.onLost?.());
+    });
     this.env = studio(r);
-    this.io = new IntersectionObserver((entries) => { for (const e of entries) { const i = this.find(e.target); if (i) { if (e.isIntersecting && !i.seen) i.dirty = true; i.seen = e.isIntersecting; } } this.wake(); }, { rootMargin: "80px" });
+    this.io = new IntersectionObserver((entries) => { for (const e of entries) { const i = this.find(e.target); if (i) { if (e.isIntersecting && !i.seen) { i.dirty = true; i.awake = Math.max(i.awake, performance.now()); } i.seen = e.isIntersecting; } } this.wake(); }, { rootMargin: "80px" });
     this.ro = new ResizeObserver((entries) => { for (const e of entries) { const i = this.find(e.target); if (i) this.measure(i); } });
     // The rooms change colour with the theme.
     this.theme = new MutationObserver(() => window.setTimeout(() => this.items.forEach((i) => this.colours(i)), 30));
@@ -113,7 +123,7 @@ class Engine {
       await this.compiled(item);
       await scrolled();
       if (item.dead) return;
-      item.made = true; item.dirty = true; this.wake();
+      item.made = true; item.dirty = true; item.awake = Math.max(item.awake, performance.now()); this.wake();
     }).catch((error) => { if (!item.dead) console.warn("clay:", error); });
     return {
       job: (v) => { if (item.job !== v) { item.job = v; this.stir(item, 1600); } },
@@ -189,14 +199,16 @@ class Engine {
       this.stir(item, 900);
     };
     const down = (e: PointerEvent) => {
+      // A swipe that became scrolling never ends in a click: it must not swallow the next one.
+      pt.moved = false;
       if (e.button || !item.piece || (e.target as HTMLElement).closest("button,input,label,select,textarea")) return;
       place(e); const l = this.face(item); if (!l || Math.abs(l.x) > item.piece.size.x / 2 + 0.25 || Math.abs(l.y) > item.piece.size.y / 2 + 0.25) return;
-      pt.inside = pt.down = true; pt.moved = false; pt.id = e.pointerId; pt.sx = e.clientX; pt.sy = e.clientY;
+      pt.inside = pt.down = true; pt.id = e.pointerId; pt.sx = e.clientX; pt.sy = e.clientY;
       item.piece.press?.(l.x, l.y); this.stir(item, 1500);
     };
     const up = (e: PointerEvent) => {
       if (!pt.down || e.pointerId !== pt.id) return;
-      pt.down = false; item.piece?.release?.(); if (e.pointerType === "touch") pt.inside = false; this.stir(item, 1800);
+      pt.down = false; if (e.type === "pointercancel") pt.moved = false; item.piece?.release?.(); if (e.pointerType === "touch") pt.inside = false; this.stir(item, 1800);
     };
     const leave = () => { if (!pt.down) { pt.inside = false; this.stir(item, 1500); } };
     // Playing with the object is not a click on the card or the drop area under it.
@@ -243,7 +255,8 @@ class Engine {
       // Not before its shaders are made: drawing it earlier would make the whole page wait for them.
       if (!item.piece || !item.made || !item.seen) continue;
       const moving = item.dirty || now < item.awake || item.piece.busy() || item.pitch.busy || item.turn.busy || item.open.busy;
-      const breathing = !moving && item.spec.lively && !item.feel.calm;
+      // It breathes for a while after somebody was there, not for as long as the page stays open.
+      const breathing = !moving && item.spec.lively && !item.feel.calm && now < item.awake + 25000;
       if (!moving && !breathing) { item.owed = 0; continue; }
       any = true; item.owed = Math.min(item.owed + gap, 60);
       if ((breathing && item.owed < 31) || budget <= 0) continue;

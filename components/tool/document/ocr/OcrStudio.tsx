@@ -244,6 +244,23 @@ export function OcrStudio() {
       />
     ) : null;
 
+  /** What there is to say about the result, one thing at a time. */
+  const remark = problems.length ? (
+    <DeskNote>
+      {problems.length === 1 ? `Page ${problems[0]} was left out. ` : `${problems.length} pages were left out. `}
+      {results.get(problems[0])?.problem}{" "}
+      <button type="button" onClick={() => void start(true)} className={WORD_LINK}>
+        Try again
+      </button>
+    </DeskNote>
+  ) : done && mode === "searchable" && words === 0 ? (
+    <DeskNote>No text found on {pages.length === 1 ? "this page" : "these pages"}.</DeskNote>
+  ) : already && !query ? (
+    <DeskNote>This PDF already has its text, so nothing was added.</DeskNote>
+  ) : hardToRead && !query ? (
+    <DeskNote>Some words were hard to read. If this is not {language.replace(/ \(.*/, "")}, choose its language and read it again.</DeskNote>
+  ) : null;
+
   return (
     <StudioFrame id="ocr" className="max-lg:bg-panel" label="OCR studio">
       <StudioStage flush>
@@ -299,23 +316,12 @@ export function OcrStudio() {
                 <DeskNote tone="error" onClose={queueError ? () => setQueueError(null) : undefined}>
                   {queueError ?? ocr.error}
                 </DeskNote>
-              ) : problems.length ? (
-                <DeskNote>
-                  {problems.length === 1 ? `Page ${problems[0]} was left out. ` : `${problems.length} pages were left out. `}
-                  {results.get(problems[0])?.problem}{" "}
-                  <button type="button" onClick={() => void start(true)} className={WORD_LINK}>
-                    Try again
-                  </button>
-                </DeskNote>
-              ) : done && mode === "searchable" && words === 0 ? (
-                <DeskNote>No text found on {pages.length === 1 ? "this page" : "these pages"}.</DeskNote>
-              ) : already && !query ? (
-                <DeskNote>This PDF already has its text, so nothing was added.</DeskNote>
-              ) : hardToRead && !query ? (
-                <DeskNote>Some words were hard to read. If this is not {language.replace(/ \(.*/, "")}, choose its language and read it again.</DeskNote>
-              ) : find ? (
-                // On a phone it floats where the thumb is, not in a third row of pills over the page.
-                <div className="lg:hidden">{find}</div>
+              ) : remark || find ? (
+                <div className="flex min-w-0 max-w-full flex-col items-center gap-2">
+                  {remark}
+                  {/* On a phone it floats where the thumb is, not in a third row of pills over the page. */}
+                  {find ? <div className="lg:hidden">{find}</div> : null}
+                </div>
               ) : null
             }
           >

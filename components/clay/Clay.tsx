@@ -24,11 +24,13 @@ export function Clay({
   const box = useRef<HTMLSpanElement>(null), canvas = useRef<HTMLCanvasElement>(null), handle = useRef<ClayHandle | null>(null);
   const [ready, setReady] = useState(false);
   const [over, setOver] = useState(false);
+  /** Raised when the browser took the graphics card away: the object is then built once more. */
+  const [round, setRound] = useState(0);
   const now = useRef({ job, open, fit }); now.current = { job: eager && over ? 1 : job, open, fit };
 
   useEffect(() => {
     const node = canvas.current!, area = box.current!.closest<HTMLElement>("[data-clay-area]") ?? box.current!.parentElement!;
-    let gone = false, idle = 0;
+    let gone = false, idle = 0, again = 0;
     setReady(false);
     // Only when it is about to be seen, and after the page itself has painted.
     const io = new IntersectionObserver((entries) => {
@@ -38,7 +40,11 @@ export function Clay({
         try {
           const { mountClay } = await import("./engine");
           if (gone) return;
-          const made = mountClay({ name, canvas: node, area, fit: now.current.fit ?? {}, lively, playable, onReady: () => !gone && setReady(true) });
+          const made = mountClay({ name, canvas: node, area, fit: now.current.fit ?? {}, lively, playable, onReady: () => !gone && setReady(true), onLost: () => {
+            if (gone) return;
+            handle.current = null; setReady(false);
+            if (round < 3) again = window.setTimeout(() => setRound(round + 1), 1500);
+          } });
           handle.current = made; made.job(now.current.job); made.open(now.current.open);
         } catch { /* No WebGL: the still picture stays. */ }
       }, 60);
@@ -50,10 +56,10 @@ export function Clay({
     const enter = () => setOver(true), leave = () => setOver(false);
     if (eager) { area.addEventListener("pointerenter", enter); area.addEventListener("pointerleave", leave); area.addEventListener("focusin", enter); area.addEventListener("focusout", leave); }
     return () => {
-      gone = true; io.disconnect(); painter.disconnect(); window.clearTimeout(idle); handle.current?.free(); handle.current = null;
+      gone = true; io.disconnect(); painter.disconnect(); window.clearTimeout(idle); window.clearTimeout(again); handle.current?.free(); handle.current = null;
       area.removeEventListener("pointerenter", enter); area.removeEventListener("pointerleave", leave); area.removeEventListener("focusin", enter); area.removeEventListener("focusout", leave);
     };
-  }, [name, eager, lively, playable]);
+  }, [name, eager, lively, playable, round]);
 
   useEffect(() => { handle.current?.job(eager && over ? 1 : job); }, [job, eager, over]);
   useEffect(() => { handle.current?.open(open); }, [open]);

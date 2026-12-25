@@ -39,7 +39,7 @@ export function Voices() {
     void import("./ring").then(({ createRing }) => (gone ? null : createRing({ ...options, alive: () => !gone, onTurn: (at) => wall.current?.place(at), onLanguage: setLanguage, onStrip: setStrip, onReady: () => setReady(true) })))
       .then((r) => { if (gone) r?.free(); else ring.current = made = r; })
       .catch(() => { if (!gone) { canvas.remove(); setFlat(true); } });
-    return () => { gone = true; made?.free(); ring.current = null; canvas.remove(); setReady(false); };
+    return () => { gone = true; made?.free(); ring.current = null; canvas.remove(); setReady(false); setLanguage(0); setStrip(false); };
   }, [near]);
 
   // Without 3D the same buttons still change the word on the wall.

@@ -16,7 +16,9 @@ export function AllTools() {
   const section = useRef<HTMLElement>(null), list = useRef<HTMLDivElement>(null), rows = useRef<(HTMLAnchorElement | null)[]>([]);
   const [at, setAt] = useState(-1);
   const order = useMemo(() => categories.flatMap((c) => toolsForCategory(c.slug)), []);
-  const { handle } = useScene<FollowerHandle>(section, list, async (canvas) => {
+  /** Where the cursor was last, for a drawing that opens while it already rests on a name. */
+  const point = useRef<{ x: number; y: number } | null>(null);
+  const { handle, ready } = useScene<FollowerHandle>(section, list, async (canvas) => {
     // Only where there is a cursor to follow and room beside the names.
     if (!matchMedia("(hover: hover) and (min-width: 861px)").matches) throw new Error("not here");
     canvas.className = "sf-bit";
@@ -38,6 +40,8 @@ export function AllTools() {
   });
 
   useEffect(() => { if (at < 0) handle.current?.hide(); }, [at, handle]);
+  const now = useRef(at); now.current = at;
+  useEffect(() => { if (ready && now.current >= 0) handle.current?.show(now.current, point.current ?? undefined); }, [ready, handle]);
 
   /** The colour pours in from the edge the cursor came over, and leaves the same way. */
   const edge = (e: PointerEvent<HTMLAnchorElement>) => { const r = e.currentTarget.getBoundingClientRect(); e.currentTarget.style.setProperty("--from", e.clientY < r.top + r.height / 2 ? "0%" : "100%"); };
@@ -63,9 +67,9 @@ export function AllTools() {
                     <li key={tool.path}>
                       <Link
                         ref={(el) => { rows.current[i] = el; }} href={tool.path} className={`sf-row ${at === i ? "is-on" : ""} ${tool.status === "soon" ? "is-soon" : ""}`}
-                        onPointerEnter={(e) => { if (e.pointerType !== "mouse") return; edge(e); setAt(i); handle.current?.show(i, { x: e.clientX, y: e.clientY }); }}
+                        onPointerEnter={(e) => { if (e.pointerType !== "mouse") return; edge(e); setAt(i); point.current = { x: e.clientX, y: e.clientY }; handle.current?.show(i, { ...point.current }); }}
                         onPointerLeave={(e) => { if (e.pointerType === "mouse") edge(e); }}
-                        onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) { setAt(i); handle.current?.show(i); } }}
+                        onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) { setAt(i); point.current = null; handle.current?.show(i); } }}
                         onBlur={() => setAt((v) => (v === i ? -1 : v))}
                       >
                         <span className="sf-flood" aria-hidden />

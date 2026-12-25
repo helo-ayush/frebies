@@ -106,6 +106,8 @@ export function CompressorStudio() {
   const [failures, setFailures] = useState<Record<string, CompressFailure>>({});
   const [stopping, setStopping] = useState(false);
   const stopRef = useRef(false);
+  /** The page was left: a run still going ends without saving anything. */
+  const gone = useRef(false);
   /** A very large image that waits for the Compress key instead of compressing live. */
   const [heldForKey, setHeldForKey] = useState<string | null>(null);
   /** One compression at a time, previews and batch alike, so two big images never share memory. */
@@ -121,7 +123,10 @@ export function CompressorStudio() {
 
   // Clean up object URLs on unmount
   useEffect(() => {
+    gone.current = false;
     return () => {
+      gone.current = true;
+      stopRef.current = true;
       Object.values(resultsRef.current).forEach((res) => {
         if (res.previewUrl && res.previewUrl.startsWith("blob:")) {
           URL.revokeObjectURL(res.previewUrl);
@@ -325,6 +330,10 @@ export function CompressorStudio() {
       throw thrown;
     }
 
+    if (gone.current) {
+      Object.values(fresh).forEach(revokePreview);
+      return { outputs: [], failed, stopped: true };
+    }
     if (settingsKeyRef.current !== runKey) {
       // The settings moved on mid-run: hand the files back, but do not keep them.
       Object.values(fresh).forEach(revokePreview);
@@ -429,10 +438,9 @@ export function CompressorStudio() {
   }, [activeItem?.id, activeItem?.file, settingsKey]);
 
   async function saveZip(outputs: CompressorStudioResult[], failedNote = "") {
-    downloadBlob(
-      await zipFiles(outputs.map((res) => ({ blob: res.blob, name: res.name }))),
-      "frebies-compressed.zip",
-    );
+    const zip = await zipFiles(outputs.map((res) => ({ blob: res.blob, name: res.name })));
+    if (gone.current) return;
+    downloadBlob(zip, "frebies-compressed.zip");
     setNoticeTone(failedNote ? "error" : "success");
     setNotice(`Saved ZIP with ${outputs.length} compressed files.${failedNote ? ` ${failedNote}` : ""}`);
   }

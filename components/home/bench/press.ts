@@ -6,6 +6,10 @@ export interface Opened { width: number; height: number; view: ImageBitmap }
 export interface Made { blob: Blob; type: string; width: number; height: number; view: ImageBitmap | null }
 export interface Ask { type: Format; quality: number; region?: Region | null; view?: boolean }
 
+let webp: boolean | undefined;
+/** Safari's canvas cannot write WebP and hands back a PNG instead. Ask in the browser only. */
+export const writesWebp = () => (webp ??= document.createElement("canvas").toDataURL("image/webp").startsWith("data:image/webp"));
+
 const VIEW = 1400;
 
 const SOURCE = `

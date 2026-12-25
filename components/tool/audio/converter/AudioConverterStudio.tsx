@@ -69,6 +69,9 @@ const STRUCTURAL_KEYS: (keyof ConverterSettings)[] = [
   "bitDepth",
   "normalize",
   "trimSilence",
+  "metadata",
+  "title",
+  "artist",
 ];
 
 const FORMAT_NOTES: Record<AudioFormat, string> = {

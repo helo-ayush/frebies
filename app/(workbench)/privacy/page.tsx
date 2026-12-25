@@ -111,8 +111,10 @@ const sections: LegalSection[] = [
             <>Edit PDF keeps a draft of the document you have open, and any signatures you save.</>,
             <>{AI_TOOL.tts} keeps voices you have copied, if you choose to save them.</>,
             <>
-              Small settings, such as sound on or off, the tool list layout and recent choices, and a file you picked before
-              signing in (ignored after an hour and deleted the next time you open a tool).
+              Small settings, such as sound on or off, the tool list layout and recent choices, and a file on its way to
+              a tool: dropped on the home page, the dashboard or the page of another tool, or picked before signing in. It is
+              deleted once the tool has opened it; otherwise it is ignored after an hour and deleted the next time you open a
+              tool.
             </>,
           ]}
         />

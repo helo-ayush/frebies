@@ -377,7 +377,14 @@ export function MergePdfStudio() {
                       taken={taken}
                       chosen={chosen}
                       settings={settings}
-                      onChoose={setChosen}
+                      onChoose={(id) => {
+                        // The bar at the foot shows one thing: what was just chosen goes before an old note.
+                        if (id) {
+                          queue.dismissErrors();
+                          setRunError(null);
+                        }
+                        setChosen(id);
+                      }}
                       onMove={queue.move}
                       onRemove={queue.remove}
                       onAdd={queue.openPicker}

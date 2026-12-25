@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAuthSession } from "@/components/auth/AuthContext";
 import { BalanceBadge } from "@/components/billing/BalanceBadge";
 import { LogoMark } from "@/components/brand/Wordmark";
+import { jobsFor } from "@/lib/files/jobs";
+import { useCarry } from "@/lib/files/useCarry";
 import { categories, creditLabel, tools, toolsForCategory, type Tool } from "@/lib/registry/tools";
 import "./home.css";
 
@@ -16,13 +18,8 @@ export const toolAt = (path: string): Tool => tools.find((tool) => tool.path ===
 /* ---------- The file a visitor brings ---------- */
 
 type Kind = "image" | "pdf" | "audio" | "video";
-const NEXT: Record<Kind, string[]> = {
-  image: ["/image/compress", "/image/convert", "/image/resize", "/image/to-pdf", "/image/upscaler"],
-  pdf: ["/document/edit-pdf", "/document/merge-pdf", "/document/split-pdf", "/document/pdf-to-jpg", "/document/ocr"],
-  audio: ["/audio/trim", "/audio/convert", "/audio/speech-to-text", "/audio/vocal-remover"],
-  video: ["/video/dubbing"],
-};
 
+/** What the clay objects can do something with. What the tools take is decided in lib/files/jobs. */
 export function kindOf(file: File): Kind | null {
   const name = file.name.toLowerCase();
   if (file.type === "application/pdf" || name.endsWith(".pdf")) return "pdf";
@@ -35,23 +32,32 @@ export function kindOf(file: File): Kind | null {
 export const sizeOf = (bytes: number) =>
   bytes < 1000 * 1000 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`;
 
-interface Job { file: File | null; kind: Kind | null; over: boolean; choose(): void; take(file: File | undefined): void; clear(): void }
+interface Job {
+  /** The first of them, for the objects on the page. */
+  file: File | null; files: File[]; kind: Kind | null; over: boolean;
+  choose(): void; clear(): void;
+  /** A card with the tools for it came on screen or left it. */
+  see(card: string, on: boolean): void;
+}
 const JobContext = createContext<Job | null>(null);
 /** The file the visitor dropped anywhere on the page or picked with a button. */
 export const useJob = () => useContext(JobContext)!;
 
 export function JobProvider({ children }: { children: ReactNode }) {
   const input = useRef<HTMLInputElement>(null);
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [over, setOver] = useState(false);
-  const take = useCallback((next: File | undefined) => { if (next) setFile(next); }, []);
+  const take = useCallback((next: FileList | null | undefined) => { if (next?.length) setFiles([...next]); }, []);
+  const cards = useRef(new Set<string>());
+  const [seen, setSeen] = useState(false);
+  const see = useCallback((card: string, on: boolean) => { if (on) cards.current.add(card); else cards.current.delete(card); setSeen(cards.current.size > 0); }, []);
   useEffect(() => {
     let depth = 0;
     const has = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes("Files");
     const enter = (event: DragEvent) => { if (has(event)) { depth += 1; setOver(true); } };
     const leave = (event: DragEvent) => { if (has(event)) { depth = Math.max(0, depth - 1); if (!depth) setOver(false); } };
     const hover = (event: DragEvent) => { if (has(event)) event.preventDefault(); };
-    const drop = (event: DragEvent) => { if (!has(event)) return; event.preventDefault(); depth = 0; setOver(false); take(event.dataTransfer?.files[0]); };
+    const drop = (event: DragEvent) => { if (!has(event)) return; event.preventDefault(); depth = 0; setOver(false); take(event.dataTransfer?.files); };
     window.addEventListener("dragenter", enter);
     window.addEventListener("dragleave", leave);
     window.addEventListener("dragover", hover);
@@ -63,28 +69,48 @@ export function JobProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("drop", drop);
     };
   }, [take]);
-  const job = useMemo<Job>(() => ({ file, kind: file ? kindOf(file) : null, over, choose: () => input.current?.click(), take, clear: () => setFile(null) }), [file, over, take]);
+  const job = useMemo<Job>(() => {
+    const file = files[0] ?? null;
+    return { file, files, kind: file ? kindOf(file) : null, over, choose: () => input.current?.click(), clear: () => setFiles([]), see };
+  }, [files, over, see]);
   return (
     <JobContext.Provider value={job}>
       {children}
-      <input ref={input} type="file" hidden onChange={(event) => { take(event.target.files?.[0]); event.target.value = ""; }} />
+      {files.length > 0 && !seen ? <div className="ld ld-afloat"><JobCard afloat /></div> : null}
+      <input ref={input} type="file" multiple hidden onChange={(event) => { take(event.target.files); event.target.value = ""; }} />
     </JobContext.Provider>
   );
 }
 
-/** "photo.heic, 3.1 MB" and the tools that can take it. Shows only once there is a file. */
-export function JobCard({ className = "" }: { className?: string }) {
-  const { file, kind, clear } = useJob();
+/** "photo.heic, 3.1 MB" and the tools that can take it, file included. Shows only once there is a file. `afloat`: the one at the foot of the window, for the parts of the page without a card of their own. */
+export function JobCard({ className = "", afloat = false }: { className?: string; afloat?: boolean }) {
+  const { file, files, clear, see } = useJob();
+  const id = useId(), card = useRef<HTMLDivElement>(null);
+  const { going, stuck, go } = useCarry(files);
+  const jobs = useMemo(() => (file ? jobsFor(file) : []), [file]);
+  const there = Boolean(file) && !afloat;
+  useEffect(() => {
+    if (!there || !card.current) return;
+    const io = new IntersectionObserver((entries) => see(id, entries[entries.length - 1].isIntersecting), { threshold: 0.5 });
+    io.observe(card.current);
+    return () => { io.disconnect(); see(id, false); };
+  }, [there, id, see]);
   if (!file) return null;
   return (
-    <div className={`ld-job ${className}`} role="status">
-      <span className="min-w-0 max-w-[34ch] truncate font-medium">{file.name}</span>
-      <span className="ld-mute mr-1">{sizeOf(file.size)}</span>
-      {kind ? (
-        NEXT[kind].map((path) => (
-          <Link key={path} href={path}>
-            {toolAt(path).shortName ?? toolAt(path).name}
-          </Link>
+    <div ref={card} className={`ld-job ${className}`} role="status">
+      <span className="min-w-0 max-w-[34ch] truncate font-medium">{files.length > 1 ? `${files.length} files` : file.name}</span>
+      <span className="ld-mute mr-1">{sizeOf(files.reduce((sum, one) => sum + one.size, 0))}</span>
+      {stuck ? (
+        <>
+          <span>{stuck.why} Choose it there:</span>
+          <Link href={stuck.tool.path}>Open {stuck.tool.shortName ?? stuck.tool.name}</Link>
+        </>
+      ) : jobs.length ? (
+        // Not links: the file goes along, and a new tab would open the tool without it.
+        jobs.map(({ tool }) => (
+          <button key={tool.path} type="button" className="ld-job-go" disabled={Boolean(going)} onClick={() => void go(tool)}>
+            {going === tool.path ? "Opening…" : tool.shortName ?? tool.name}
+          </button>
         ))
       ) : (
         <span className="ld-mute">No tool for this kind of file yet.</span>
@@ -103,6 +129,7 @@ export function Menu({ home = true }: { home?: boolean }) {
   const [stuck, setStuck] = useState(false);
   const [open, setOpen] = useState(false);
   const wait = useRef<number | undefined>(undefined);
+  const header = useRef<HTMLElement>(null), openedAt = useRef(0);
   useEffect(() => {
     const onScroll = () => setStuck(window.scrollY > 8);
     onScroll();
@@ -111,21 +138,30 @@ export function Menu({ home = true }: { home?: boolean }) {
   }, []);
   useEffect(() => {
     if (!open) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      // The focus goes back to the button the menu came from, not to the top of the page.
+      if (header.current?.querySelector("#ld-tools")?.contains(document.activeElement)) {
+        [...header.current.querySelectorAll<HTMLElement>("[aria-controls='ld-tools']")].find((button) => button.offsetParent)?.focus();
+      }
+      setOpen(false);
+    };
+    const onDown = (event: PointerEvent) => { if (!header.current?.contains(event.target as Node)) setOpen(false); };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onDown);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("pointerdown", onDown); };
   }, [open]);
-  const enter = () => { window.clearTimeout(wait.current); setOpen(true); };
+  const enter = () => { window.clearTimeout(wait.current); if (!open) openedAt.current = performance.now(); setOpen(true); };
   const leave = () => { window.clearTimeout(wait.current); wait.current = window.setTimeout(() => setOpen(false), 160); };
   return (
-    <header className={`ld-nav ${stuck || open ? "is-stuck" : ""}`}>
+    <header ref={header} className={`ld-nav ${stuck || open ? "is-stuck" : ""}`}>
       <div className="ld-wrap ld-nav-row">
         <Link href="/" aria-label="frebies home" className="flex items-center gap-2.5 text-[var(--ld-ink)] no-underline" style={{ ["--fb-ink" as string]: "#0f0e11", ["--fb-coral" as string]: "#f2552c" }}>
           <LogoMark size={22} />
           <span className="text-[18px] font-semibold tracking-[-0.03em]">frebies</span>
         </Link>
         <nav aria-label="Main navigation" className="ld-only-wide flex items-center gap-7">
-          <button type="button" className="ld-link" aria-expanded={open} aria-controls="ld-tools" onClick={() => setOpen((v) => !v)} onPointerEnter={(e) => e.pointerType === "mouse" && enter()} onPointerLeave={(e) => e.pointerType === "mouse" && leave()}>
+          <button type="button" className="ld-link" aria-expanded={open} aria-controls="ld-tools" onClick={() => { if (!open || performance.now() - openedAt.current > 400) setOpen(!open); }} onPointerEnter={(e) => e.pointerType === "mouse" && enter()} onPointerLeave={(e) => e.pointerType === "mouse" && leave()}>
             Tools
           </button>
           <Link href="/pricing" className="ld-link">Pricing</Link>
@@ -141,6 +177,11 @@ export function Menu({ home = true }: { home?: boolean }) {
       </div>
       {open && (
         <div id="ld-tools" className="ld-tray max-h-[80svh] overflow-y-auto" onPointerEnter={(e) => e.pointerType === "mouse" && enter()} onPointerLeave={(e) => e.pointerType === "mouse" && leave()}>
+          <div className="ld-wrap ld-only-phone ld-tray-more">
+            {isSignedIn ? <Link href="/account">Your credits</Link> : <Link href="/sign-in">Log in</Link>}
+            <Link href="/pricing">Pricing</Link>
+            <a href={home ? "#faq" : "/#faq"} onClick={() => setOpen(false)}>Questions</a>
+          </div>
           <div className="ld-wrap ld-tray-grid max-md:!grid-cols-2">
             {categories.map((category) => (
               <div key={category.slug}>

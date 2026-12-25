@@ -20,10 +20,10 @@ export function useHeldFile(file: File | null, restore: (file: File, settings: u
 
   useEffect(() => {
     let off = false;
-    let settled: number | undefined;
     void readHeldFile(pathname).then((held) => {
       if (off || !held) return;
-      settled = window.setTimeout(() => {
+      // Runs even when the visitor has moved on, or the file would be back on the next visit.
+      window.setTimeout(() => {
         // Not a newer one that the sign-in gate left in the meantime.
         void readHeldFile(pathname).then((now) => {
           if (now?.at === held.at) void dropHeldFile(pathname);
@@ -33,7 +33,6 @@ export function useHeldFile(file: File | null, restore: (file: File, settings: u
     });
     return () => {
       off = true;
-      window.clearTimeout(settled);
     };
   }, [pathname]);
 

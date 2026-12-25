@@ -29,6 +29,7 @@ function look() {
   const far = new Map([...seats].map((s) => [s, away(s.el)])), next = [...seats].filter((s) => s.close && !s.on).sort((a, b) => far.get(a)! - far.get(b)!)[0];
   hurry = Boolean(next) && !far.get(next);
   if (!next) return;
+  if (performance.now() < pause) { if (losses < 5) later = window.setTimeout(look, 300); return; }
   const on = [...seats].filter((s) => s.on).sort((a, b) => far.get(b)! - far.get(a)!), here = far.get(next)!;
   // What is on screen never waits for something that is not, as long as that one has not opened its drawing yet.
   if (turn && !here && far.get(turn)! > 0) { if (begun) turn = null; else off(turn); }
@@ -36,6 +37,16 @@ function look() {
   if (!turn && (open.size < SEATS || (!here && on.length >= SEATS && !far.get(on[0])))) { turn = next; begun = false; since = performance.now(); next.on = true; next.tell(true); }
   else if (open.size >= SEATS) { leaving.forEach((go) => go()); if (on.length >= SEATS && far.get(on[0])! > here + innerHeight * 0.1) off(on[0]); }
   later = window.setTimeout(look, 120);
+}
+/** Drawings the page itself has given back: their end is no surprise. */
+const returned = new WeakSet<WebGLRenderer>();
+let losses = 0, pause = 0;
+/** The browser took the graphics card away: a phone that slept, a driver that started again. Every part goes back to its still picture and is built again a moment later, unless it keeps happening. */
+function taken() {
+  if (performance.now() < pause) return;
+  losses++; pause = performance.now() + (losses < 5 ? 1500 : 1e9);
+  seats.forEach((s) => { if (s.on) off(s); });
+  look();
 }
 /**
  * Opens a drawing. Every renderer on the page is made through this, and given back with letGo. The canvas gets its real
@@ -45,6 +56,7 @@ export function seated<T extends WebGLRenderer>(make: () => T, canvas?: HTMLCanv
   try {
     if (canvas?.clientWidth) { canvas.width = Math.floor(canvas.clientWidth * ratio); canvas.height = Math.floor(canvas.clientHeight * ratio); }
     const renderer = make(); open.add(renderer);
+    renderer.domElement.addEventListener("webglcontextlost", () => { if (!returned.has(renderer)) taken(); });
     // Asking the card for its notes on every shader makes the page wait for it, up to a tenth of a second at a time.
     renderer.debug.checkShaderErrors = false;
     // On screen it has the computer to itself until its shaders are made. Out of sight the next one may follow at once.
@@ -116,16 +128,18 @@ async function link(renderer: WebGLRenderer, scene: Object3D, camera: Camera, pa
   }
   // The shaders that throw the shadows too: left alone, three asks for them at the first picture and the page stands still until they are there.
   if (renderer.shadowMap.enabled) {
-    const { shadowPairs } = await import("@/components/clay/kit"), { pairs, tone, space } = shadowPairs(part);
+    const { shadowPairs } = await import("@/components/clay/kit"), { pairs, target } = shadowPairs(part);
     for (const { mesh, depth, own } of pairs) {
-      if (lost()) return;
-      const { material, children } = mesh, was = [renderer.toneMapping, renderer.outputColorSpace] as const;
-      mesh.material = depth; mesh.children = []; renderer.toneMapping = tone; renderer.outputColorSpace = space;
+      if (lost()) break;
+      const { material, children } = mesh, was = renderer.getRenderTarget();
+      mesh.material = depth; mesh.children = []; renderer.setRenderTarget(target);
       try { renderer.compile(mesh, camera, scene as Scene).forEach((m) => waiting.add(m)); }
-      finally { mesh.material = material; mesh.children = children; [renderer.toneMapping, renderer.outputColorSpace] = was; }
+      finally { mesh.material = material; mesh.children = children; renderer.setRenderTarget(was); }
       if (!own) spare.set(renderer, [...(spare.get(renderer) ?? []), depth]);
       if (performance.now() - from > 5) { await frame(); from = performance.now(); }
     }
+    target.dispose();
+    if (lost()) return;
   }
   // One question at a time: every answer has to come back from the card.
   for (const m of waiting) for (let i = 0; i < 400 && !lost(); i++) {
@@ -160,6 +174,7 @@ const still = () => new Promise<void>((done) => {
  */
 export function letGo(renderer: WebGLRenderer) {
   const gl = renderer.getContext();
+  returned.add(renderer);
   spare.get(renderer)?.forEach((m) => m.dispose()); spare.delete(renderer);
   renderer.dispose();
   // Not while shaders are being made: closing waits in the same queue as they do.

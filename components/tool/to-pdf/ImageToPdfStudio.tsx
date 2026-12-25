@@ -76,6 +76,17 @@ export function ImageToPdfStudio() {
   const [result, setResult] = useState<{ blob: Blob; name: string; bytes: number; pages: string[] } | null>(null);
   const [stopping, setStopping] = useState(false);
   const stopRef = useRef(false);
+  /** The page was left: a PDF still being made is not saved any more. */
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      stopRef.current = true;
+    };
+  }, []);
+  /** Raised by every change to the pages or the settings, so a run knows whether its PDF still matches them. */
+  const edits = useRef(0);
 
   const [picked, setView] = useState<View>("grid");
   const view: View = picked === "pdf" && !result ? "grid" : picked;
@@ -108,6 +119,7 @@ export function ImageToPdfStudio() {
   // A finished PDF no longer matches once pages are added, removed or reordered.
   const orderKey = items.map((item) => item.id).join("|");
   useEffect(() => {
+    edits.current += 1;
     setResult(null);
   }, [orderKey]);
 
@@ -115,6 +127,7 @@ export function ImageToPdfStudio() {
   const estimate = estimatePdfBytes(totalInput, items.length, settings.quality, settings.optimize);
 
   function patch(next: Partial<PdfSettings>) {
+    edits.current += 1;
     setSettings((current) => {
       const merged = { ...current, ...next };
       if (next.pageSize === "fit") {
@@ -129,6 +142,7 @@ export function ImageToPdfStudio() {
   }
 
   function rotatePage(id: string) {
+    edits.current += 1;
     setTurns((prev) => ({ ...prev, [id]: ((prev[id] || 0) + 90) % 360 }));
     setResult(null);
   }
@@ -159,6 +173,7 @@ export function ImageToPdfStudio() {
     setProgress({ done: 0, total: items.length });
     setNotice(null);
     setResult(null);
+    const editsAtStart = edits.current;
     stopRef.current = false;
     setStopping(false);
 
@@ -261,6 +276,7 @@ export function ImageToPdfStudio() {
         await breathe();
       }
 
+      if (gone.current) return;
       if (pages.length === 0) {
         setNoticeTone("error");
         setNotice(failureSummary(failed, "added") || "The PDF could not be built. Try another image or page size.");
@@ -270,6 +286,11 @@ export function ImageToPdfStudio() {
       const name = pdfFilename(settings.filename);
       const pdf = buildPdfFromBlobs(pages, { title: name, creator: "frebies" });
       downloadBlob(pdf, name);
+      if (edits.current !== editsAtStart) {
+        setNoticeTone("info");
+        setNotice("Saved as it was when you pressed Create PDF. Press it again to include your changes.");
+        return;
+      }
       setResult({ blob: pdf, name, bytes: pdf.size, pages: kept });
       setView("pdf");
       setNoticeTone(failed.length ? "error" : "success");

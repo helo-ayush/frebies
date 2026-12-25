@@ -10,6 +10,8 @@
 /* The same pose as a picture, shown until the real thing is ready. */
 .lda-still { position: absolute; inset: 0; z-index: -1; background: url("./still-wide.webp") center top / auto 100% no-repeat; transition: opacity 0.35s; pointer-events: none; }
 .lda-still.is-gone { opacity: 0; }
+.lda-bare { position: absolute; left: 50%; top: 92px; height: calc(100% - 252px); max-width: calc(100% - 32px); object-fit: contain; transform: translateX(-50%); pointer-events: none; }
+.lda-do[hidden] { display: none; }
 
 .lda-tabs { position: absolute; inset: 8px 8px auto; display: grid; grid-template-columns: repeat(4, 1fr); height: 46px; }
 .lda-tabs button { position: relative; border: 0; background: none; border-radius: 15px; font: inherit; font-size: 15px; font-weight: 500; color: var(--ink); cursor: pointer; transition: color 0.25s, background-color 0.2s; }
@@ -92,6 +94,7 @@ button.lda-side { cursor: pointer; }
   .lda-tabs button { font-size: 13px; padding: 0; border-radius: 14px; letter-spacing: -0.015em; }
   .lda-pill { border-radius: 14px; }
   .lda-do { bottom: auto; top: 344px; }
+  .lda-bare { top: 76px; height: 264px; }
   .lda-words { left: 16px; right: 16px; bottom: auto; top: 398px; }
   .lda-turn { flex-direction: column; align-items: flex-start; gap: 12px; }
   .lda-turn ul { justify-content: flex-start; }

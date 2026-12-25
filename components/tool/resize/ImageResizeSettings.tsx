@@ -389,12 +389,7 @@ export function ImageResizeSettings({
                 checked={Boolean(settings.grayscale)}
                 onChange={(checked) => onPatch({ grayscale: checked })}
               />
-              <RailSwitch
-                label="Strip metadata"
-                description="Removes camera model, GPS and timestamps."
-                checked={settings.removeMetadata}
-                onChange={(checked) => onPatch({ removeMetadata: checked })}
-              />
+              <RailHint>Camera model, GPS and timestamps are always removed.</RailHint>
             </div>
           </div>
         </RailSection>

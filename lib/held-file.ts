@@ -51,14 +51,16 @@ function flagged(): boolean {
 
 export const canHoldFile = (file: File) => file.size <= MAX_BYTES;
 
-/** Keep `file` for `path`. Private windows and full disks simply do not keep it. */
-export async function holdFile(path: string, file: File, settings?: unknown, more?: File[]): Promise<void> {
-  if (![file, ...(more ?? [])].every(canHoldFile)) return;
+/** Keep `file` for `path`. False when it is not kept: too large, a private window or a full disk. */
+export async function holdFile(path: string, file: File, settings?: unknown, more?: File[]): Promise<boolean> {
+  if (![file, ...(more ?? [])].every(canHoldFile)) return false;
   try {
     window.localStorage.setItem(FLAG, "1");
     await run("readwrite", (store) => store.put({ path, file, more, settings, at: Date.now() } satisfies HeldFile));
+    return true;
   } catch {
     // Nothing to undo: the tool still works, the file just has to be chosen again.
+    return false;
   }
 }
 

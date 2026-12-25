@@ -46,6 +46,8 @@
   :root[data-app] .up-keys { opacity: 0; transition: opacity 0.16s, transform 0.3s cubic-bezier(0.3, 1.36, 0.5, 1); transform: translateY(6px); }
   :root[data-app] .up-card:is(:hover, :focus-within) .up-keys { opacity: 1; transform: translateY(-5px); }
 }
+/* Its price panel hangs over the next row of pictures. */
+:root[data-app] .up-keys:has([aria-expanded="true"]) { z-index: 20; }
 :root[data-app] .up-none { padding: 2px 4px 44px; font-size: 15.5px; color: rgb(var(--c-muted)); }
 
 @media (max-width: 1023px) {

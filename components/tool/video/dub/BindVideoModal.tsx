@@ -225,6 +225,7 @@ export function BindVideoModal({
       title={multi ? `Put all ${multi.length} languages in your video` : `Put the ${targetLabel} dub in your video`}
       facts={facts}
       closeLabel="Close bind dialog"
+      holdEscape={binding || savingVault || Boolean(boundResult)}
       onClose={onClose}
       width={680}
       end={

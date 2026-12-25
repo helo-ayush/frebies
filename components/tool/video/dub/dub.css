@@ -96,6 +96,8 @@
 :root[data-app] .dub-when > b { font-weight: 500; color: rgb(var(--c-ink)); }
 :root[data-app] .dub-write { display: block; width: 100%; margin: 0; resize: none; overflow: hidden; border: 0; border-radius: 14px; background: transparent; padding: 6px 12px; margin-block: 4px 2px; color: rgb(var(--c-ink)); font-size: 20px; line-height: 1.42; letter-spacing: -0.014em; field-sizing: content; transition: background-color 0.16s, box-shadow 0.16s; }
 :root[data-app] .dub-write.is-first { margin-block: 0; padding-block: 3px 5px; font-size: 15.5px; line-height: 1.45; letter-spacing: -0.005em; color: rgb(var(--c-muted)); }
+/* Browsers that cannot grow a field with its text: room for a few rows, a scrollbar and a handle. */
+@supports not (field-sizing: content) { :root[data-app] .dub-write { min-height: 4.6em; overflow-y: auto; resize: vertical; } }
 :root[data-app] .dub-write::placeholder { color: rgb(var(--c-faint)); }
 @media (hover: hover) { :root[data-app] .dub-write:hover { background: rgb(var(--c-hover)); } :root[data-app] .dub-line[data-now] .dub-write:hover { background: rgb(var(--c-active)); } }
 :root[data-app] .dub-write:is(:focus, :focus-visible) { outline: none; background: rgb(var(--c-raised)); box-shadow: 0 0 0 1.5px rgb(var(--c-ink) / 0.55), 0 14px 26px -18px rgb(30 20 10 / 0.5); color: rgb(var(--c-ink)); }

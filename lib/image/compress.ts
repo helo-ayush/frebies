@@ -210,7 +210,9 @@ export async function compressFile(
       // Big pictures: a full-size encode is slow, and one squeezed to the lowest quality looks worse than a smaller
       // picture at a good one. Encode a small copy first to guess how far it has to shrink, and start from there.
       const pixels = canvas.width * canvas.height;
-      if (isLossy(request.format) && pixels > PROBE_ABOVE_PIXELS) {
+      // A size that was typed is kept whenever it fits, so there only huge pictures are guessed at.
+      const probeAbove = request.customWidth && request.customHeight ? 16_000_000 : PROBE_ABOVE_PIXELS;
+      if (isLossy(request.format) && pixels > probeAbove) {
         const probeScale = Math.sqrt(PROBE_PIXELS / pixels);
         const probe = scaleCanvas(
           canvas,
@@ -228,8 +230,8 @@ export async function compressFile(
           const factor = Math.min(0.95, Math.max(0.02, Math.sqrt(targetBytes / predicted) * 0.97));
           const smaller = scaleCanvas(
             canvas,
-            Math.max(32, Math.round(canvas.width * factor)),
-            Math.max(32, Math.round(canvas.height * factor)),
+            Math.max(1, Math.round(canvas.width * factor)),
+            Math.max(1, Math.round(canvas.height * factor)),
           );
           releaseCanvas(canvas);
           canvas = smaller;
@@ -244,8 +246,9 @@ export async function compressFile(
       while (blob.size > targetBytes && attempts < 5) {
         attempts += 1;
         const factor = Math.min(0.95, Math.max(0.2, Math.sqrt(targetBytes / blob.size) * 0.97));
-        const nextWidth = Math.max(32, Math.round(canvas.width * factor));
-        const nextHeight = Math.max(32, Math.round(canvas.height * factor));
+        // Both sides shrink alike, or a thin banner would be stretched.
+        const nextWidth = Math.max(1, Math.round(canvas.width * factor));
+        const nextHeight = Math.max(1, Math.round(canvas.height * factor));
         if (nextWidth === canvas.width && nextHeight === canvas.height) break;
         const smaller = scaleCanvas(canvas, nextWidth, nextHeight);
         releaseCanvas(canvas);

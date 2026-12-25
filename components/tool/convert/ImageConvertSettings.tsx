@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Segmented } from "@/components/tool/kit";
 import { BigNumber, KnobRail, PercentRail, SizeFields } from "@/components/tool/compress/BigNumber";
 import { StudioRail } from "@/components/tool/studio/StudioRail";
@@ -102,20 +102,29 @@ function qualityBand(quality: number) {
 function LongEdge({ value, longest, stops, onChange }: { value: number; longest: number; stops: number[]; onChange: (value: number) => void }) {
   const least = Math.min(16, longest);
   const step = Math.max(1, Math.round(longest / 100));
-  const set = (next: number) => onChange(Math.min(longest, Math.max(least, Math.round(next))));
+  /** Half-typed text stays as it is typed; otherwise the setting shows. */
+  const [draft, setDraft] = useState<string | null>(null);
+  const set = (next: number) => {
+    setDraft(null);
+    onChange(Math.min(longest, Math.max(least, Math.round(next))));
+  };
   return (
     <>
-      <BigNumber
-        label="Longest edge in pixels"
-        value={String(value)}
-        unit="px"
-        aside="longest side"
-        onStep={(direction) => set(value + direction * step)}
-        onChange={(raw) => {
-          const typed = Number.parseInt(raw, 10);
-          if (typed > 0) onChange(Math.min(longest, typed));
-        }}
-      />
+      <span onBlur={() => setDraft(null)} className="block">
+        <BigNumber
+          label="Longest edge in pixels"
+          value={draft ?? String(value)}
+          unit="px"
+          aside="longest side"
+          onStep={(direction) => set(value + direction * step)}
+          onChange={(raw) => {
+            const cleaned = raw.replace(/[^0-9]/g, "").slice(0, 6);
+            setDraft(cleaned);
+            const typed = Number.parseInt(cleaned, 10);
+            if (typed > 0) onChange(Math.min(longest, typed));
+          }}
+        />
+      </span>
       <KnobRail
         className="mt-1"
         label="Longest edge"

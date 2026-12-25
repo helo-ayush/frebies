@@ -92,6 +92,7 @@ class Balance extends Set {
 
 /** Three sleeves of paper, each as thick as that format of the same picture really is. */
 class Formats extends Set {
+  /** Below zero: this browser cannot make that format, and its sleeve is left out. */
   bytes = [0, 0, 0];
   up = [0, 1, 2].map(() => new Spring(0, 120, 11)); fat = [0, 1, 2].map(() => new Spring(0.04, 80, 13));
   private s: ReturnType<Formats["sheets"]>;
@@ -105,7 +106,9 @@ class Formats extends Set {
   pose() {
     const k = Math.min(1.15, this.enter.x), F = this.floor; this.ground.position.y = F; const lean = this.near.x * clamp(this.px.x, -1.2, 1.2); const yaw = 0.62 + lean * 0.14;
     const n = v.set(Math.sin(yaw), 0, Math.cos(yaw)).clone(); let along = -1.0; const side = 0.92;
+    if (this.bytes[2] < 0) along += 0.3;
     [0, 1, 2].forEach((i) => {
+      if (this.bytes[i] < 0) { v.set(0, F - 40, 0); this.s.s.put(i, v, q, 0.001, 0.001, 0.001, { x0: i / 3, y0: 0, x1: (i + 1) / 3, y1: 1 }); this.shade(i, 0, 0, 0.001, 0.001, 0, 1, 0); return; }
       const f = this.fat[i].x; along += f / 2; const lift = this.up[i].x * 0.13 + (1 - Math.min(1, k)) * (0.5 + i * 0.35); q.setFromEuler(e.set(-this.up[i].x * 0.05, yaw, 0, "YXZ"));
       const x = n.x * along + (i - 1) * 0.27 + 0.06, z = n.z * along - 0.3;
       v.set(x, F + side / 2 + lift, z); this.s.s.put(i, v, q, side, side, f, { x0: i / 3, y0: 0, x1: (i + 1) / 3, y1: 1 }); this.shade(i, x, z, side / 2, f / 2, yaw, lift, 0.5 * Math.min(1, k)); along += f / 2 + 0.26 + this.near.x * 0.05;

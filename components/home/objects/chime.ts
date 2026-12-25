@@ -7,7 +7,7 @@ let on = true;
 let chosen = false;
 
 export function chimeOn(next?: boolean) {
-  if (next !== undefined) { on = next; chosen = true; } else if (!chosen) { try { on = localStorage.getItem("kobra-sound-muted") !== "true"; } catch { /* private window */ } }
+  if (next !== undefined) { on = next; chosen = true; } else if (!chosen) { try { on = localStorage.getItem("kobra-sound-muted") !== "1"; } catch { /* private window */ } }
   return on;
 }
 

@@ -8,7 +8,7 @@ import { JobCard, sizeOf, useJob } from "../shared";
 import type { Engine } from "./engine";
 import { Figure } from "./figure";
 import { BARS, JOBS, UNTOUCHED, WHOLE, qualityAt, type JobName, type Rect } from "./plan";
-import { Press, type Ask, type Format, type Made } from "./press";
+import { Press, writesWebp, type Ask, type Format, type Made } from "./press";
 import { loudness, makeTune, readSound, toWav, wavBytes, type Sound } from "./sound";
 import "./c.css";
 
@@ -21,14 +21,14 @@ const TAB: Record<JobName, { name: string; hint: string; plain: string; link: st
   crop: { name: "Crop", hint: "Pull a corner in and let go. What you cut away falls off.", plain: "Pick a shape to crop to.", link: "/image/resize", open: "Open Resize & Crop" },
   sound: { name: "Cut a sound", hint: "Set the start and the end with the two knobs. Pick any bar to hear it from there.", plain: "Set the start and the end, then press Play.", link: "/audio/trim", open: "Open Trim" },
 };
-const FORMATS: { type: Format; name: string; ext: string; quality: number }[] = [
+const ALL_FORMATS: { type: Format; name: string; ext: string; quality: number }[] = [
   { type: "image/webp", name: "WebP", ext: "webp", quality: 0.8 },
   { type: "image/jpeg", name: "JPG", ext: "jpg", quality: 0.85 },
   { type: "image/png", name: "PNG", ext: "png", quality: 1 },
 ];
 const SHAPES: { name: string; ratio: number }[] = [{ name: "Whole", ratio: 0 }, { name: "Square", ratio: 1 }, { name: "4:5", ratio: 0.8 }, { name: "16:9", ratio: 16 / 9 }];
 const extOf = (type: string) => (type === "image/png" ? "png" : type === "image/webp" ? "webp" : "jpg");
-const nameOf = (type: string) => FORMATS.find((f) => f.type === type)?.name ?? (type.split("/")[1] ?? "file").toUpperCase();
+const nameOf = (type: string) => ALL_FORMATS.find((f) => f.type === type)?.name ?? (type.split("/")[1] ?? "file").toUpperCase();
 const clock = (s: number, long: boolean) => (long ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : s.toFixed(1));
 
 /** `focus` is the part a ready-made crop keeps in the middle: the two figures of the painting, or simply the centre of anybody's own picture. */
@@ -57,6 +57,9 @@ export function Stage() {
   const [out, setOut] = useState<Out | null>(null);
   const [t, setT] = useState(1);
   const [format, setFormat] = useState(0);
+  /** What this browser can write. Known only once the page runs in it. */
+  const [formats, setFormats] = useState(ALL_FORMATS);
+  useEffect(() => { if (!writesWebp()) setFormats(ALL_FORMATS.filter((f) => f.type !== "image/webp")); }, []);
   const [shape, setShape] = useState(0);
   const [cropped, setCropped] = useState<Rect>(WHOLE);
   const [live, setLive] = useState<Rect | null>(null);
@@ -75,8 +78,8 @@ export function Stage() {
   const engine = useRef<Engine | null>(null), press = useRef<Press | null>(null);
   const line = useRef<{ busy: boolean; next: (Ask & { pic: Pic; done: (made: Made) => void }) | null }>({ busy: false, next: null });
   const now = useRef({ pic: null as Pic | null, touched: false, waiting: null as File | null, back: false, slid: false });
-  const latest = useRef({ tab, t, cropped, out, format });
-  latest.current = { tab, t, cropped, out, format };
+  const latest = useRef({ tab, t, cropped, out, format, formats });
+  latest.current = { tab, t, cropped, out, format, formats };
   const near = useKept(panel);
   const audio = useRef<{ context: AudioContext; source: AudioBufferSourceNode | null; raf: number } | null>(null);
   const shapeWait = useRef(0);
@@ -146,7 +149,7 @@ export function Stage() {
         if (made) {
           made.picture(opened.view, opened.width, opened.height, was.tab === "crop" ? was.cropped : WHOLE);
           made.setJob(was.tab);
-          if (was.out) { made.setWeight(was.out.bytes / pic.bytes); if (was.tab === "convert") made.turned({ title: FORMATS[was.format].name, size: sizeOf(was.out.bytes), name: pic.name }); }
+          if (was.out) { made.setWeight(was.out.bytes / pic.bytes); if (was.tab === "convert") made.turned({ title: was.formats[was.format].name, size: sizeOf(was.out.bytes), name: pic.name }); }
         } else opened.view.close();
         s.back = true;
         setReady(true);
@@ -212,7 +215,11 @@ export function Stage() {
       if (press.current && now.current.pic) void bringOwn(file); else now.current.waiting = file;
     } else if (kind === "audio") {
       now.current.touched = true;
-      readSound(file).then((data) => { setSound({ data, name: file.name }); setTrim([0, 1]); setTab("sound"); }).catch(() => setNote("This browser can’t play that sound here. The tools below can still open it."));
+      // Two hours of sound would fill the memory of the tab once it is unpacked.
+      if (file.size > 60e6) { setNote("This recording is too long to play here. The tools below can still open it."); return; }
+      let old = false;
+      readSound(file).then((data) => { if (old) return; setSound({ data, name: file.name }); setTrim([0, 1]); setTab("sound"); }).catch(() => { if (!old) setNote("This browser can’t play that sound here. The tools below can still open it."); });
+      return () => { old = true; };
     }
   }, [file, kind, bring, bringOwn]);
 
@@ -234,14 +241,14 @@ export function Stage() {
   useEffect(() => {
     if (tab !== "compress" || !pic || !ready) return;
     if (t >= UNTOUCHED) { line.current.next = null; ask({ pic, type: "image/jpeg", quality: 0.5, region: { x: 0, y: 0, w: 1, h: 1 }, done: () => apply(pic, null) }); return; }
-    ask({ pic, type: pic.type === "image/jpeg" ? "image/jpeg" : "image/webp", quality: qualityAt(t), view: true, done: (made) => apply(pic, made) });
+    ask({ pic, type: pic.type === "image/jpeg" || !writesWebp() ? "image/jpeg" : "image/webp", quality: qualityAt(t), view: true, done: (made) => apply(pic, made) });
   }, [t, tab, pic, ready, ask, apply]);
 
   /* Convert */
   useEffect(() => {
     if (tab !== "convert" || !pic || !ready) return;
     if (now.current.back) return;
-    const f = FORMATS[format];
+    const f = formats[format];
     const show = (bytes: number, o: Out) => {
       engine.current?.result(null);
       engine.current?.setWeight(bytes / pic.bytes);
@@ -250,7 +257,7 @@ export function Stage() {
     };
     if (f.type === pic.type) { show(pic.bytes, { bytes: pic.bytes, type: pic.type, w: pic.w, h: pic.h, blob: pic.blob }); return; }
     ask({ pic, type: f.type, quality: f.quality, done: (made) => show(made.blob.size, { bytes: made.blob.size, type: made.type, w: made.width, h: made.height, blob: made.blob }) });
-  }, [format, tab, pic, ready, ask]);
+  }, [format, formats, tab, pic, ready, ask]);
 
   /* Crop */
   useEffect(() => {
@@ -259,7 +266,7 @@ export function Stage() {
     const original = { bytes: pic.bytes, type: pic.type, w: pic.w, h: pic.h, blob: pic.blob };
     if (whole) { engine.current?.result(null); engine.current?.setWeight(1); setOut(original); return; }
     const region = pixels(cropped, pic);
-    const type = (pic.type === "image/png" || pic.type === "image/webp" ? pic.type : "image/jpeg") as Format;
+    const type = (pic.type === "image/png" || (pic.type === "image/webp" && writesWebp()) ? pic.type : "image/jpeg") as Format;
     ask({ pic, type, quality: 0.85, region, done: (made) => { engine.current?.result(null); engine.current?.setWeight(Math.min(1.2, made.blob.size / pic.bytes)); setOut({ bytes: made.blob.size, type: made.type, w: made.width, h: made.height, blob: made.blob }); } });
   }, [cropped, tab, pic, ready, ask]);
 
@@ -308,10 +315,10 @@ export function Stage() {
   useEffect(() => { stop(); }, [trim, sound, stop]);
 
   /* Knobs */
-  const knob = tab === "compress" ? t : tab === "convert" ? format / 2 : tab === "crop" ? Math.max(0, shape) / 3 : trim[0];
+  const knob = tab === "compress" ? t : tab === "convert" ? format / (formats.length - 1) : tab === "crop" ? Math.max(0, shape) / 3 : trim[0];
   useEffect(() => {
-    engine.current?.setKnobs(knob, trim[1], tab === "convert" ? [0, 0.5, 1] : tab === "crop" ? [0, 1 / 3, 2 / 3, 1] : [], held);
-  }, [knob, trim, tab, held, ready]);
+    engine.current?.setKnobs(knob, trim[1], tab === "convert" ? formats.map((_, i) => i / (formats.length - 1)) : tab === "crop" ? [0, 1 / 3, 2 / 3, 1] : [], held);
+  }, [knob, trim, tab, held, ready, formats]);
   /* Keep this one last: by now every setting has reached a stage that came back, and it takes its old pose at once instead of moving there. */
   useEffect(() => {
     if (!ready || !now.current.back) return;
@@ -420,16 +427,19 @@ export function Stage() {
   const less = pic && out ? Math.round((1 - out.bytes / pic.bytes) * 100) : 0;
   const times = pic && out ? out.bytes / pic.bytes : 1;
   const words = !pic || !out ? " " : tab === "compress" ? (less > 0 ? `${less}% lighter than the ${sizeOf(pic.bytes)} original` : "The original file, untouched")
-    : tab === "convert" ? (FORMATS[format].type === pic.type ? `It is already a ${nameOf(pic.type)}` : times > 1.15 ? `as a ${nameOf(out.type)}, ${times.toFixed(times < 3 ? 1 : 0)} times the ${sizeOf(pic.bytes)} ${nameOf(pic.type)}` : `as a ${nameOf(out.type)}. The ${nameOf(pic.type)} is ${sizeOf(pic.bytes)}`)
+    : tab === "convert" ? (formats[format].type === pic.type ? `It is already a ${nameOf(pic.type)}` : times > 1.15 ? `as a ${nameOf(out.type)}, ${times.toFixed(times < 3 ? 1 : 0)} times the ${sizeOf(pic.bytes)} ${nameOf(pic.type)}` : `as a ${nameOf(out.type)}. The ${nameOf(pic.type)} is ${sizeOf(pic.bytes)}`)
     : tab === "crop" ? (live ? "pixels" : `pixels, ${sizeOf(out.bytes)}`)
     : sound ? trim[0] === 0 && trim[1] === 1 ? `the whole sound, ${sizeOf(wav)} as a WAV` : `cut from ${clock(secs, long)}${long ? "" : " seconds"}, ${sizeOf(wav)} as a WAV` : " ";
   const size = out ? sizeOf(out.bytes).split(" ") : ["", ""];
   const download = () => {
     if (tab === "sound") { if (sound) save(toWav(sound.data, trim[0] * secs, trim[1] * secs), `${sound.name.replace(/\.[^.]+$/, "")}-cut.wav`); return; }
-    if (out) save(out.blob, `${base}-${tab === "compress" ? "small" : tab === "crop" ? "cropped" : "converted"}.${extOf(out.type)}`);
+    if (!out || !pic) return;
+    // A file nobody changed keeps its own ending.
+    const ext = out.blob === pic.blob ? /\.([^.]+)$/.exec(pic.name)?.[1] ?? extOf(out.type) : extOf(out.type);
+    save(out.blob, `${base}-${tab === "compress" ? "small" : tab === "crop" ? "cropped" : "converted"}.${ext}`);
   };
 
-  const label = tab === "compress" ? ["Smallest", "Original"] : tab === "convert" ? FORMATS.map((f) => f.name) : tab === "crop" ? SHAPES.map((s) => s.name) : [];
+  const label = tab === "compress" ? ["Smallest", "Original"] : tab === "convert" ? formats.map((f) => f.name) : tab === "crop" ? SHAPES.map((s) => s.name) : [];
   const touch = () => { now.current.touched = true; };
   const hold = { onPointerDown: () => { touch(); setHeld(true); }, onPointerUp: () => setHeld(false), onPointerCancel: () => setHeld(false), onKeyDown: touch };
 
@@ -471,7 +481,7 @@ export function Stage() {
 
         <div ref={rail} className="ldc-rail">
           {tab === "compress" && <input type="range" min={0} max={100} value={Math.round(t * 100)} onChange={(e) => { touch(); setT(Number(e.target.value) / 100); }} aria-label="Quality" aria-valuetext={out ? sizeOf(out.bytes) : undefined} {...hold} />}
-          {tab === "convert" && <input type="range" min={0} max={2} step={1} value={format} onChange={(e) => setFormat(Number(e.target.value))} aria-label="Format" aria-valuetext={FORMATS[format].name} {...hold} />}
+          {tab === "convert" && <input type="range" min={0} max={formats.length - 1} step={1} value={format} onChange={(e) => setFormat(Number(e.target.value))} aria-label="Format" aria-valuetext={formats[format].name} {...hold} />}
           {tab === "crop" && <input type="range" min={0} max={3} step={1} value={Math.max(0, shape)} onChange={(e) => pickShape(Number(e.target.value))} aria-label="Shape" aria-valuetext={SHAPES[Math.max(0, shape)].name} {...hold} />}
           {tab === "sound" && <>
             <input className="is-two" type="range" min={0} max={100} value={Math.round(trim[0] * 100)} onChange={(e) => { const a = Math.min(Number(e.target.value) / 100, trim[1] - 0.06); setTrim([Math.max(0, a), trim[1]]); }} aria-label="Start" aria-valuetext={`${clock(trim[0] * secs, long)} seconds`} {...hold} />

@@ -10,6 +10,8 @@ import type { Bag, Content, StageHandle } from "./room";
 import { WORLDS } from "./worlds";
 
 const LANGUAGES = ["English", "Hindi", "Spanish", "Japanese", "Tamil", "Arabic", "Korean"];
+/** Without 3D each room still shows one of its objects. The first has its own picture (.lda-still). */
+const BARE = ["", "/clay/document-merge-pdf.webp", "/clay/audio-trim.webp", "/clay/video-dubbing.webp"];
 const roomOf = (i: number): CSSProperties => ({ background: `radial-gradient(62% 58% at 50% 60%, ${WORLDS[i].lit}, ${WORLDS[i].floor} 62%, ${WORLDS[i].deep} 118%)` });
 
 export function Stage() {
@@ -18,6 +20,7 @@ export function Stage() {
   const [before, setBefore] = useState(0);
   const [on, setOn] = useState(false);
   const [ready, setReady] = useState(false);
+  const [bare, setBare] = useState(false);
   const [language, setLanguage] = useState(0);
   const [sound, setSound] = useState(true);
   const area = useRef<HTMLDivElement>(null);
@@ -66,7 +69,7 @@ export function Stage() {
       if (made && mine !== held) { if (mine) made.take(mine.index, mine.content); else made.clear(); }
     };
     const first = now.current;
-    const id = window.setTimeout(() => void begin().catch(() => canvas.remove()), 20);
+    const id = window.setTimeout(() => void begin().catch(() => { canvas.remove(); if (!gone) setBare(true); }), 20);
     return () => { gone = true; window.clearTimeout(id); stage.current?.free(); stage.current = null; node.replaceChildren(); setReady(false); chimeFree(); };
   }, [kept]);
 
@@ -97,6 +100,8 @@ export function Stage() {
       <div className="lda-room" style={roomOf(before)} aria-hidden />
       <div key={active} className={`lda-room ${before !== active ? "is-new" : ""}`} style={roomOf(active)} onAnimationEnd={() => setBefore(active)} aria-hidden />
       {active === 0 && <div className={`lda-still ${ready ? "is-gone" : ""}`} aria-hidden />}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {bare && active > 0 && <img key={world.key} className="lda-bare" src={BARE[active]} alt="" />}
       <div ref={host} className={`lda-canvas ${ready ? "is-ready" : ""}`} aria-hidden />
 
       <div className="lda-tabs" role="tablist" aria-label="Kinds of file" onKeyDown={keys}>
@@ -108,7 +113,8 @@ export function Stage() {
         ))}
       </div>
 
-      <div className="lda-do">
+      {/* The buttons play with the objects: no objects, no buttons. */}
+      <div className="lda-do" hidden={bare}>
         <button type="button" className="lda-act" aria-pressed={world.act === world.actOn ? undefined : on} onClick={() => setOn(stage.current ? stage.current.act() : world.act !== world.actOn && !on)}>
           {on ? world.actOn : world.act}
         </button>
