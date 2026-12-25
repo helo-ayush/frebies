@@ -379,7 +379,7 @@
 :root { --fb-rail: clamp(300px, var(--fb-rail-size, clamp(340px, 27%, 400px)), max(300px, calc(100% - 340px))); }
 :root[data-rail="folded"] { --fb-rail: 44px; }
 /* The panels' edges show their own line when reached with the keyboard. */
-:root[data-app] [role="separator"][tabindex="0"]:focus-visible { outline: none; box-shadow: none; }
+:root[data-app] [role="separator"][tabindex="0"] { --focus-outline-width: 0px; }
 .rail-strip { display: none; }
 @media (min-width: 1024px) {
   .studio-grid { transition: grid-template-columns 200ms ease; }
