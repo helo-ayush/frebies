@@ -5,6 +5,9 @@ import type { ClayFit, ClayHandle } from "./engine";
 import { stillOf } from "./objects";
 import "./clay.css";
 
+/** A still that failed before React was listening would show the browser's broken-picture box. */
+const hideBroken = (img: HTMLImageElement | null) => { if (img?.complete && img.naturalWidth === 0 && img.currentSrc) img.style.visibility = "hidden"; };
+
 /**
  * A clay object: a tool's path ("/image/compress") or an extra ("coin"). It fills its box, throws its shadow in
  * --clay-shade, watches the cursor over the nearest [data-clay-area] (or its parent) and does its job as `job` goes
@@ -56,7 +59,7 @@ export function Clay({
   return (
     <span ref={box} aria-hidden className={`clay ${ready ? "is-ready" : ""} ${className}`} style={style}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={stillOf(name)} alt="" draggable={false} loading="lazy" decoding="async" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} style={{ inset: `${top}px 0 ${base}px ${left}px`, width: left ? `calc(100% - ${left}px)` : "100%", height: `calc(100% - ${top + base}px)` }} />
+      <img key={name} ref={hideBroken} src={stillOf(name)} alt="" draggable={false} loading="lazy" decoding="async" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} style={{ inset: `${top}px 0 ${base}px ${left}px`, width: left ? `calc(100% - ${left}px)` : "100%", height: `calc(100% - ${top + base}px)` }} />
       <canvas ref={canvas} />
     </span>
   );
