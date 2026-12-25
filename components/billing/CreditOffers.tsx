@@ -2,17 +2,18 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { Check } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthContext";
 import { useCredits } from "@/components/billing/CreditsProvider";
 import { creditWord, dayText, pricePerCredit } from "@/components/billing/format";
 import { buyOffLabel, catalogMatchesBundle } from "@/components/billing/rules";
 import { useCatalog } from "@/components/billing/useCatalog";
 import { useCheckout, type CheckoutPhase } from "@/components/billing/useCheckout";
-import { AppIcon } from "@/components/icons/AppIcon";
 import { buttonClasses } from "@/components/ui/Button";
 import { sanitizeRedirectUrl } from "@/lib/auth/clerk-config";
-import { MONTHLY_PLANS, TOPUP_PACKS, formatInr, type MonthlyPlan, type TopupPack } from "@/lib/billing/catalog";
-import { dubCost, sttCost, upscaleCost } from "@/lib/billing/prices";
+import { DAILY_FREE_CREDITS, MONTHLY_PLANS, TOPUP_PACKS, formatInr, type MonthlyPlan, type TopupPack } from "@/lib/billing/catalog";
+import { upscaleCost } from "@/lib/billing/prices";
+import { tools } from "@/lib/registry/tools";
 import { CREDITS_LIVE } from "@/lib/site/business";
 
 /**
@@ -32,13 +33,13 @@ const BUSY_LABEL: Partial<Record<CheckoutPhase, string>> = {
   confirming: "Confirming…",
 };
 
-const PASS_TERMS = "30 days · paid once · no autopay";
+const PASS_TERMS = "30 days, paid once";
 
 type Offer = (MonthlyPlan | TopupPack) & { terms: string; buyLabel: string };
 
 const PASSES: Offer[] = MONTHLY_PLANS.map((plan) => ({
   ...plan,
-  terms: plan.days === 30 ? PASS_TERMS : `${plan.days} days · paid once · no autopay`,
+  terms: plan.days === 30 ? PASS_TERMS : `${plan.days} days, paid once`,
   buyLabel: `Buy ${plan.name}`,
 }));
 
@@ -115,7 +116,7 @@ function BuyButton({ offer, buy, strong }: { offer: Offer; buy: BuyState; strong
   if (!isSignedIn) {
     return (
       <Link href={signInHref} className={look}>
-        Sign in to buy
+        {offer.kind === "plan" ? `Get ${offer.name}` : "Buy"}
       </Link>
     );
   }
@@ -134,85 +135,131 @@ function BuyButton({ offer, buy, strong }: { offer: Offer; buy: BuyState; strong
   );
 }
 
-/** What one pass's credits cover, one kind of work at a time, priced like the runs themselves (lib/billing/prices.ts). */
-const BUYS: { path: string; cost: number; text: (n: string) => string }[] = [
-  { path: "/image/upscaler", cost: upscaleCost({ mode: "fast", outWidth: 2000, outHeight: 1500 }), text: (n) => `${n} quick upscales` },
-  { path: "/audio/speech-to-text", cost: sttCost({ durationSec: 60 }), text: (n) => `${n} minutes of transcription` },
-  { path: "/video/dubbing", cost: dubCost({ durationSec: 60, languages: 1 }), text: (n) => `${n} minutes dubbed, one language` },
-];
+/** What the credits of a card come to, in the one job that is easiest to picture (lib/billing/prices.ts). */
+const PHOTO_COST = upscaleCost({ mode: "fast", outWidth: 2000, outHeight: 1500 });
+const photos = (credits: number) => Math.floor(credits / PHOTO_COST).toLocaleString("en-IN");
+
+const CARD = "app-light group relative flex flex-col rounded-2xl border bg-panel p-5";
 
 function Tag({ children }: { children: ReactNode }) {
   return (
-    <span className="shrink-0 whitespace-nowrap rounded-full bg-active px-2.5 py-1 text-[12px] font-medium leading-none text-ink">
+    <span className="shrink-0 whitespace-nowrap rounded-full bg-ink px-2.5 py-1 text-[11.5px] font-semibold leading-none text-on-ink">
       {children}
     </span>
   );
 }
 
-/** One column of the pass table. The best price per credit stands on a raised card. */
-function PassCard({ offer, buy, lead, strong, examples }: { offer: Offer; buy: BuyState; lead: boolean; strong: boolean; examples: boolean }) {
-  const relation = passRelation(offer, buy);
-  const isCurrent = relation === "current" || relation === "current-used";
+/** The body every plan shares: name, price, button, then three short lines. */
+function PlanCard({
+  name,
+  tag,
+  price,
+  terms,
+  action,
+  lines,
+  lead,
+}: {
+  name: string;
+  tag?: string;
+  price: string;
+  terms: string;
+  action: ReactNode;
+  lines: ReactNode[];
+  lead?: boolean;
+}) {
   return (
-    <li
-      className={`flex flex-col rounded-xl p-5 ${
-        lead ? "bg-raised shadow-[0_0_0_1px_rgb(var(--c-line-strong)),0_10px_28px_-14px_rgb(0_0_0/0.35)]" : "max-md:bg-raised/50"
-      }`}
-    >
-      <p className="flex min-h-6 items-center justify-between gap-3 text-[15px] font-semibold">
-        <span>{offer.name} pass</span>
-        {isCurrent || lead ? <Tag>{isCurrent ? "Your pass" : "Best value"}</Tag> : null}
+    <li data-light className={`${CARD} ${lead ? "border-ink" : "border-line"}`}>
+      <p className="flex min-h-6 items-center justify-between gap-2 text-[15px] font-semibold">
+        {name}
+        {tag ? <Tag>{tag}</Tag> : null}
       </p>
-      <p className="fb-num mt-4 text-[40px] font-semibold leading-none tracking-[-0.04em]">{formatInr(offer.pricePaise)}</p>
-      <p className="mt-2.5 text-[13px] text-muted">{offer.terms}</p>
-      <div className="mt-5">
-        <BuyButton offer={offer} buy={buy} strong={strong} />
-      </div>
-      <p className="mt-5 flex items-baseline justify-between gap-3 border-t border-line-strong/70 pt-4 text-[14px]">
-        <span className="fb-num font-semibold">{creditWord(offer.credits)}</span>
-        <span className="fb-num text-[13px] text-muted">{pricePerCredit(offer.pricePaise, offer.credits)} a credit</span>
-      </p>
-      {isCurrent && buy.activePlan ? (
-        <p className="fb-num mt-2 text-balance text-[13px] leading-[1.5] text-muted">
-          Active until {dayText(buy.activePlan.expiresAt)}
-          {relation === "current-used" ? " · all its credits used" : ` · ${creditWord(buy.planLeft)} left`}
-        </p>
-      ) : relation === "upgrade" ? (
-        <p className="fb-num mt-2 text-balance text-[13px] leading-[1.5] text-muted">Adds its credits to what you have and runs 30 days from today.</p>
-      ) : null}
-      {examples ? (
-        <div className="mt-4">
-          <p className="text-[13px] text-faint">Enough for any one of</p>
-          <ul className="mt-2.5 space-y-2.5 text-[13.5px] leading-5">
-            {BUYS.map((item) => (
-              <li key={item.path} className="flex items-center gap-2.5">
-                <AppIcon path={item.path} size={16} className="shrink-0 text-faint" />
-                <span className="fb-num">{item.text(Math.floor(offer.credits / item.cost).toLocaleString("en-IN"))}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      <p className="fb-num mt-5 text-[42px] font-semibold leading-none tracking-[-0.05em]">{price}</p>
+      <p className="mt-2.5 text-[13.5px] text-muted">{terms}</p>
+      <div className="mt-6">{action}</div>
+      <ul className="mt-6 space-y-2.5 text-[14px] leading-5">
+        {lines.map((line, index) => (
+          <li key={index} className={`flex items-start gap-2.5 ${index === 0 ? "font-semibold" : "text-muted"}`}>
+            <Check size={16} strokeWidth={2.25} aria-hidden className="mt-0.5 shrink-0 text-ink" />
+            <span className="fb-num min-w-0">{line}</span>
+          </li>
+        ))}
+      </ul>
     </li>
   );
 }
 
-/** One top-up as a row: credits, price, buy. */
-function TopupRow({ offer, buy, lead }: { offer: Offer; buy: BuyState; lead: boolean }) {
+const FREE_TOOLS = tools.filter((tool) => tool.tier === "free" && tool.status === "live").length;
+
+/** What everybody has without paying, as the first plan on /pricing. */
+function FreeCard({ buy, returnTo }: { buy: BuyState; returnTo: string }) {
+  const signUp = `/sign-up?redirect_url=${encodeURIComponent(sanitizeRedirectUrl(returnTo, returnTo))}`;
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 py-3.5 pl-4 pr-3.5 sm:grid-cols-[minmax(0,1fr)_96px_172px] sm:gap-x-6 sm:pl-5">
-      <div className="min-w-0">
-        <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[15px] font-semibold">
-          <span className="fb-num">{offer.name}</span>
-          {lead ? <Tag>Best value</Tag> : null}
-        </p>
-        <p className="fb-num mt-0.5 text-[13px] text-muted">
-          <span className="font-semibold text-ink sm:hidden">{formatInr(offer.pricePaise)} · </span>
-          {pricePerCredit(offer.pricePaise, offer.credits)} a credit
-        </p>
+    <PlanCard
+      name="Free"
+      price={formatInr(0)}
+      terms="Forever, no card"
+      action={
+        buy.isLoaded && buy.isSignedIn ? (
+          <Link href="/dashboard" className={buttonClasses("secondary", "md", "min-h-10 w-full")}>
+            Open the tools
+          </Link>
+        ) : (
+          <Link href={signUp} className={buttonClasses("primary", "md", "min-h-10 w-full")}>
+            Create an account
+          </Link>
+        )
+      }
+      lines={[
+        CREDITS_LIVE ? `${DAILY_FREE_CREDITS} credits every day` : "AI tools free for now",
+        CREDITS_LIVE ? `Up to ${photos(DAILY_FREE_CREDITS)} upscales a day` : "Within daily limits",
+        `${FREE_TOOLS} tools that need no credits`,
+      ]}
+    />
+  );
+}
+
+function PassCard({ offer, buy, lead, strong }: { offer: Offer; buy: BuyState; lead: boolean; strong: boolean }) {
+  const relation = passRelation(offer, buy);
+  const isCurrent = relation === "current" || relation === "current-used";
+  const lines: ReactNode[] = [
+    creditWord(offer.credits),
+    `Up to ${photos(offer.credits)} photo upscales`,
+    `${pricePerCredit(offer.pricePaise, offer.credits)} a credit`,
+  ];
+  if (isCurrent && buy.activePlan) {
+    lines.push(
+      `Active until ${dayText(buy.activePlan.expiresAt)}, ${
+        relation === "current-used" ? "all credits used" : `${creditWord(buy.planLeft)} left`
+      }`,
+    );
+  } else if (relation === "upgrade") {
+    lines.push("Adds to the credits you have");
+  }
+  return (
+    <PlanCard
+      name={offer.name}
+      tag={isCurrent ? "Your pass" : lead ? "Best value" : undefined}
+      price={formatInr(offer.pricePaise)}
+      terms={offer.terms}
+      action={<BuyButton offer={offer} buy={buy} strong={strong} />}
+      lines={lines}
+      lead={isCurrent || (lead && !buy.activePlan)}
+    />
+  );
+}
+
+/** One top-up: credits on the left, price on the right, buy under them. */
+function TopupCard({ offer, buy }: { offer: Offer; buy: BuyState }) {
+  return (
+    <li data-light className={`${CARD} border-line`}>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="fb-num text-[17px] font-semibold tracking-[-0.02em]">{offer.name}</p>
+          <p className="fb-num mt-1 text-[13.5px] text-muted">{pricePerCredit(offer.pricePaise, offer.credits)} a credit</p>
+        </div>
+        <p className="fb-num text-[24px] font-semibold leading-none tracking-[-0.04em]">{formatInr(offer.pricePaise)}</p>
       </div>
-      <p className="fb-num text-right text-[20px] font-semibold tracking-[-0.025em] max-sm:hidden">{formatInr(offer.pricePaise)}</p>
-      <div className="min-w-[140px]">
+      <div className="mt-5">
         <BuyButton offer={offer} buy={buy} strong={false} />
       </div>
     </li>
@@ -226,24 +273,24 @@ function leadId(offers: Offer[]): string | null {
   return best?.id ?? null;
 }
 
-/** The passes side by side on one tray. `quiet`: another button on the page is the filled one. */
-function PassTable({ offers, buy, quiet, examples }: { offers: Offer[]; buy: BuyState; quiet: boolean; examples: boolean }) {
+/** The passes side by side, after the free plan on /pricing. `quiet`: another button on the page is the filled one. */
+function PassTable({ offers, buy, quiet, free }: { offers: Offer[]; buy: BuyState; quiet: boolean; free?: ReactNode }) {
   const lead = leadId(offers);
   return (
-    <ul className="grid gap-1.5 rounded-2xl border border-line bg-side p-1.5 md:auto-cols-fr md:grid-flow-col">
+    <ul className={`grid gap-3 ${free ? "sm:grid-cols-2 xl:grid-cols-4" : "md:grid-cols-3"}`}>
+      {free}
       {offers.map((offer) => (
-        <PassCard key={offer.id} offer={offer} buy={buy} lead={offer.id === lead} strong={offer.id === lead && !quiet} examples={examples} />
+        <PassCard key={offer.id} offer={offer} buy={buy} lead={offer.id === lead} strong={offer.id === lead && !quiet} />
       ))}
     </ul>
   );
 }
 
 function TopupTable({ offers, buy }: { offers: Offer[]; buy: BuyState }) {
-  const lead = leadId(offers);
   return (
-    <ul className="divide-y divide-line rounded-xl border border-line bg-panel">
+    <ul className="grid gap-3 md:grid-cols-3">
       {offers.map((offer) => (
-        <TopupRow key={offer.id} offer={offer} buy={buy} lead={offer.id === lead} />
+        <TopupCard key={offer.id} offer={offer} buy={buy} />
       ))}
     </ul>
   );
@@ -296,13 +343,13 @@ function OffersBody({ returnTo, passesHeading, topupsHeading, className = "", se
       <section id="passes" aria-label="Monthly passes" className={`scroll-mt-[calc(var(--fb-bar)+16px)] ${sectionClassName}`}>
         {passesHeading}
         {isSignedIn && user?.email && !offLabel ? (
-          <p className="mb-3 text-[13.5px] text-muted">
+          <p className={`mb-4 text-[13.5px] text-muted ${returnTo === "/pricing" ? "text-center" : ""}`}>
             Buying as <span className="font-medium text-ink">{user.email}</span>. Credits go to this account.
           </p>
         ) : null}
         <CheckoutMessage buy={buy} offers={PASSES} />
-        {/* On /pricing the sign-up button is the filled one until they are signed in. */}
-        <PassTable offers={PASSES} buy={buy} quiet={returnTo === "/pricing" && !isSignedIn} examples={returnTo === "/pricing"} />
+        {/* On /pricing the free plan's button is the filled one until they are signed in. */}
+        <PassTable offers={PASSES} buy={buy} quiet={returnTo === "/pricing" && !isSignedIn} free={returnTo === "/pricing" ? <FreeCard buy={buy} returnTo={returnTo} /> : undefined} />
       </section>
       <section id="top-ups" aria-label="Top-ups" className={`scroll-mt-[calc(var(--fb-bar)+16px)] ${sectionClassName}`}>
         {topupsHeading}

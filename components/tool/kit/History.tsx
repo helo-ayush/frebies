@@ -163,7 +163,7 @@ export function HistoryThumb({ src, children }: { src?: string | null; children?
   return src ? (
     <img src={src} alt="" className="fb-checker h-12 w-12 shrink-0 rounded-md object-cover" />
   ) : (
-    <span className="grid h-12 w-12 shrink-0 place-items-center rounded-md bg-hover text-muted">{children}</span>
+    <span className="grid h-12 w-12 shrink-0 place-items-center text-muted">{children}</span>
   );
 }
 

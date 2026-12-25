@@ -6,7 +6,7 @@ import type { Tool } from "@/lib/registry/tools";
 
 /** What each card says. Short enough to fit without being cut. */
 const LINE: Record<string, string> = {
-  "/image/convert": "JPG, PNG, WebP, HEIC and more",
+  "/image/convert": "JPG, PNG, WebP and HEIC",
   "/image/compress": "Hit an exact file size",
   "/image/resize": "Exact pixels or a shape",
   "/image/to-pdf": "Photos into one clean PDF",
@@ -28,10 +28,12 @@ const LINE: Record<string, string> = {
 
 const CARD = "app-light group flex h-full overflow-hidden rounded-2xl border border-line bg-panel";
 
-function Price({ tool }: { tool: Tool }) {
+function Price({ tool, className = "" }: { tool: Tool; className?: string }) {
   const soon = tool.status === "soon";
-  return <span className="shrink-0 whitespace-nowrap text-[12.5px] font-medium text-muted">{soon ? "Soon" : seamLabel(tool)}</span>;
+  return <span className={`shrink-0 whitespace-nowrap text-[12.5px] font-medium text-muted ${className}`}>{soon ? "Soon" : seamLabel(tool)}</span>;
 }
+
+const priced = (tool: Tool) => tool.status !== "soon" && tool.tier !== "free";
 
 /** A grid of tools: a scene of the job, the name, the price and one line. */
 export function ToolCards({ tools }: { tools: Tool[] }) {
@@ -46,9 +48,11 @@ export function ToolCards({ tools }: { tools: Tool[] }) {
             <span className="min-w-0 flex-1 px-4 py-3 sm:flex-none sm:pb-4 sm:pt-3.5">
               <span className="flex items-baseline justify-between gap-3">
                 <span className="min-w-0 truncate text-[15px] font-semibold tracking-[-0.018em]">{tool.name}</span>
-                <Price tool={tool} />
+                {/* On phones only the short "Free" and "Soon" fit beside the name; a price goes on its own line. */}
+                <Price tool={tool} className={priced(tool) ? "max-sm:hidden" : ""} />
               </span>
               <span className="mt-0.5 block truncate text-[13px] text-muted">{LINE[tool.path] ?? tool.tagline}</span>
+              {priced(tool) ? <Price tool={tool} className="mt-0.5 block sm:hidden" /> : null}
             </span>
           </Link>
         </li>

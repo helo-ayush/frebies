@@ -135,7 +135,7 @@ export function AiEditorStudio({ maxSizeMB = 25 }: { maxSizeMB?: number }) {
                   data-light
                   className="app-light group mt-3 flex items-center gap-3.5 rounded-xl border border-line bg-panel p-3.5 transition-colors hover:border-line-strong sm:px-4"
                 >
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-hover text-ink">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center text-ink">
                     <AppIcon path="/document/edit-pdf" size={19} />
                   </span>
                   <span className="min-w-0 flex-1">

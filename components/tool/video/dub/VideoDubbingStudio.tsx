@@ -15,7 +15,7 @@ import {
   RefreshCw,
   RotateCcw,
   Trash2,
-  Wand2,
+  ScrollText,
   X,
 } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthContext";
@@ -1602,7 +1602,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                   aria-label="Script"
                   className={`flex shrink-0 flex-wrap items-center gap-x-3 gap-y-3 p-4 sm:pl-5 ${CARD}`}
                 >
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-hover text-muted">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center text-muted">
                     <Captions size={18} strokeWidth={1.9} aria-hidden />
                   </span>
                   <div className="min-w-0 flex-1 basis-[220px]">
@@ -1635,7 +1635,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                         transcribing ? (
                           <Loader2 size={15} className="animate-spin" aria-hidden />
                         ) : (
-                          <Wand2 size={15} aria-hidden />
+                          <ScrollText size={15} aria-hidden />
                         )
                       }
                     >
@@ -1856,7 +1856,7 @@ export function VideoDubbingStudio({ maxSizeMB = 2048 }: { maxSizeMB?: number })
                           transcribing ? (
                             <Loader2 size={14} className="animate-spin" aria-hidden />
                           ) : (
-                            <Wand2 size={14} aria-hidden />
+                            <ScrollText size={14} aria-hidden />
                           )
                         }
                       />

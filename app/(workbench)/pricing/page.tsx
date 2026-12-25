@@ -1,15 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { CreditOffers } from "@/components/billing/CreditOffers";
-import { PricingHeroActions } from "@/components/billing/PricingHeroActions";
+import { CostCalculator } from "@/components/billing/CostCalculator";
+import { Fold } from "@/components/billing/Fold";
 import { RESET_CLOCK, creditWord } from "@/components/billing/format";
 import { TEXT_LINK } from "@/components/billing/styles";
-import { AppIcon } from "@/components/icons/AppIcon";
 import { PRICE_NOTES } from "@/components/legal/LegalPage";
-import { DAILY_FREE_CREDITS, MONTHLY_PLANS, TOPUP_PACKS } from "@/lib/billing/catalog";
+import { DAILY_FREE_CREDITS, MONTHLY_PLANS } from "@/lib/billing/catalog";
 import { FAIR_USE_LINES, FAIR_USE_RUNS_PER_DAY } from "@/lib/billing/fair-use";
 import { PRICE_TABLE, type PricedTool, dubCost, dubScriptCost, sttCost, ttsCost, upscaleCost, vocalCost } from "@/lib/billing/prices";
 import { tools, type Faq } from "@/lib/registry/tools";
@@ -42,25 +41,10 @@ const EXAMPLES: Partial<Record<PricedTool, { what: string; credits: number }[]>>
   "dub-script": [{ what: "1-minute clip", credits: dubScriptCost({ durationSec: 60 }) }],
   dub: [{ what: "1-minute clip, one language", credits: dubCost({ durationSec: 60, languages: 1 }) }],
 };
-/** The tool page each priced or limited thing belongs to, for its icon. */
-const TOOL_PATH: Record<string, string> = {
-  upscale: "/image/upscaler",
-  vocal: "/audio/vocal-remover",
-  tts: "/audio/text-to-speech",
-  stt: "/audio/speech-to-text",
-  "dub-script": "/video/dubbing",
-  dub: "/video/dubbing",
-  "dub-revoice": "/video/dubbing",
-  transcribe: "/video/dubbing",
-};
 const dailyUpscales = Math.floor(DAILY_FREE_CREDITS / quickUpscale);
 const dailyMinutes = Math.floor(DAILY_FREE_CREDITS / sttMinute);
 const scriptMinute = dubScriptCost({ durationSec: 60 });
 const dubMinute = dubCost({ durationSec: 60, languages: 1 });
-/** Every pass gives credits for less than any top-up (said only while the catalog makes it true). */
-const passesCheaper =
-  Math.max(...MONTHLY_PLANS.map((p) => p.pricePaise / p.credits)) < Math.min(...TOPUP_PACKS.map((p) => p.pricePaise / p.credits));
-
 /** An answer can end with a link (shown on the page; the structured data keeps the plain answer). */
 type PricingFaq = Faq & { more?: { href: string; label: string } };
 
@@ -109,45 +93,17 @@ const FAQ: PricingFaq[] = [
   },
 ];
 
-const RULES: { title: string; body: ReactNode }[] = [
-  {
-    title: "Spending order",
-    body: <>Daily credits go first, then pass credits, then top-ups. The ones that run out soonest are used first.</>,
-  },
-  {
-    title: "Failed runs come back",
-    body: (
-      <>
-        Every AI tool shows its price on the run button before it starts. If a run fails, its credits return to your account
-        by themselves.
-      </>
-    ),
-  },
-  {
-    title: "No cash value",
-    body: (
-      <>
-        Credits can&apos;t be cashed out or moved to another account. Unused purchases can be refunded within 7 days: see
-        the <Link href="/refund-policy" className={TEXT_LINK}>refund policy</Link> and the{" "}
-        <Link href="/terms" className={TEXT_LINK}>terms</Link>.
-      </>
-    ),
-  },
-];
-
-/** A section of the page: its name, a line about it, then its content. */
+/** A section of the page: its name and one line about it. */
 function SectionHead({ id, title, children }: { id: string; title: string; children?: ReactNode }) {
   return (
-    <div className="mb-4 max-w-[680px]">
-      <h2 id={id} className="text-[20px] font-semibold tracking-[-0.015em]">
+    <div className="mb-6 text-center">
+      <h2 id={id} className="text-[clamp(22px,2.2vw,26px)] font-semibold leading-[1.2] tracking-[-0.03em]">
         {title}
       </h2>
-      {children ? <p className="mt-1 text-[14.5px] leading-[1.5] text-muted">{children}</p> : null}
+      {children ? <p className="mx-auto mt-2 max-w-[520px] text-balance text-[15px] leading-[1.5] text-muted">{children}</p> : null}
     </div>
   );
 }
-
-const CARD = "rounded-xl border border-line bg-panel";
 
 /** A price in two weights: what you pay, and its minimum in brackets; one line for each way to run the tool. */
 function Price({ text }: { text: string }) {
@@ -172,58 +128,30 @@ function Price({ text }: { text: string }) {
   );
 }
 
-const HEAD = "py-3 text-[13px] font-medium text-faint";
-
-/** Every AI tool: its price, and what a real run comes to. Each row stacks on phones. */
-function CostTable() {
+/** Every AI tool, its price and what a real run comes to: the full list, folded away under the calculator. */
+function PriceList() {
   return (
-    <div className={CARD}>
-      <table className="w-full border-collapse text-left text-[14px] leading-[1.5] max-md:block">
-        <caption className="sr-only">Prices of the AI tools</caption>
-        <thead className="max-md:sr-only">
-          <tr className="border-b border-line">
-            <th scope="col" className={`${HEAD} pl-5`}>Tool</th>
-            <th scope="col" className={HEAD}>Price</th>
-            <th scope="col" className={`${HEAD} pr-5`}>For example</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-line max-md:block">
-          {PRICE_TABLE.map((line) => {
-            const [name, part] = line.name.split(": ");
-            const examples = EXAMPLES[line.tool];
-            return (
-              <tr key={line.tool} className="align-top max-md:block max-md:px-4 max-md:py-4">
-                <th scope="row" className="font-normal max-md:block md:w-[30%] md:py-4 md:pl-5 md:pr-6">
-                  <span className="flex items-start gap-3">
-                    <AppIcon path={TOOL_PATH[line.tool]} className="mt-px shrink-0 text-muted" />
-                    <span className="min-w-0">
-                      <span className="block font-semibold leading-5">{name}</span>
-                      {part ? <span className="block text-[13px] leading-5 text-muted first-letter:uppercase">{part}</span> : null}
-                    </span>
-                  </span>
-                </th>
-                <td
-                  colSpan={examples ? undefined : 2}
-                  className="leading-5 text-ink-2 max-md:mt-2.5 max-md:block md:w-[36%] md:py-4 md:pr-8"
-                >
-                  <Price text={line.summary} />
-                </td>
-                {examples ? (
-                  <td className="text-muted max-md:mt-2 max-md:block md:py-4 md:pr-5">
-                    {examples.map((example) => (
-                      <span key={example.what} className="flex items-baseline justify-between gap-4 text-[13.5px] leading-5 [&+&]:mt-1">
-                        <span>{example.what}</span>
-                        <span className="fb-num shrink-0 font-semibold text-ink">{creditWord(example.credits)}</span>
-                      </span>
-                    ))}
-                  </td>
-                ) : null}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <ul className="divide-y divide-line border-t border-line">
+      {PRICE_TABLE.map((line) => {
+        const [name, part] = line.name.split(": ");
+        return (
+          <li key={line.tool} className="grid gap-x-8 gap-y-1 py-4 leading-[1.5] sm:grid-cols-[210px_minmax(0,1fr)]">
+            <p className="font-medium text-ink">
+              {name}
+              {part ? <span className="block text-[13.5px] font-normal text-muted first-letter:uppercase">{part}</span> : null}
+            </p>
+            <div>
+              <Price text={line.summary} />
+              {EXAMPLES[line.tool]?.map((example) => (
+                <p key={example.what} className="mt-1 text-[13.5px]">
+                  {example.what}: <span className="fb-num font-medium text-ink">{creditWord(example.credits)}</span>
+                </p>
+              ))}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -232,11 +160,11 @@ const LIMITS: { key: string; name: string; text: string }[] = [
   { key: "all", name: "Every AI tool", text: `${FAIR_USE_RUNS_PER_DAY} runs a day, retries included` },
 ];
 
-const SECTION = "mt-16 scroll-mt-[calc(var(--fb-bar)+16px)]";
+const SECTION = "mt-20 scroll-mt-[calc(var(--fb-bar)+16px)]";
 
 export default function PricingPage() {
   return (
-    <div className="mx-auto max-w-[1000px] px-[var(--fb-pad)] pb-20 pt-[clamp(28px,5vh,56px)]">
+    <div className="mx-auto max-w-[1120px] px-[var(--fb-pad)] pb-20 pt-[clamp(36px,7vh,72px)]">
       <JsonLd
         data={{
           "@context": "https://schema.org",
@@ -250,105 +178,68 @@ export default function PricingPage() {
         }}
       />
 
-      <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-6">
-        <div>
-        {/* The page leads with the offer that holds today: free AI tools while credits are off, then the daily credits. */}
-        <h1 className="text-[clamp(28px,3vw,36px)] font-semibold leading-[1.15] tracking-[-0.03em]">
-          {CREDITS_LIVE ? `${DAILY_FREE_CREDITS} free credits every day` : "AI tools, free for now"}
+      <header className="text-center">
+        <h1 className="text-balance text-[clamp(32px,4.2vw,50px)] font-semibold leading-[1.08] tracking-[-0.045em]">
+          {CREDITS_LIVE ? "Start free. Pay when you need more." : "AI tools, free for now"}
         </h1>
-        {CREDITS_LIVE ? (
-          <p className="mt-2.5 max-w-[560px] text-[15px] leading-[1.55] text-muted">
-            Every eligible account gets them, every day. They refill at {RESET_CLOCK} and don&apos;t pile up. The {freeCount}{" "}
-            free tools need no credits and no account at all.
-          </p>
-        ) : (
-          <p className="mt-2.5 max-w-[560px] text-[15px] leading-[1.55] text-muted">
-            While we set up credits, the AI tools are free for signed-in accounts, within daily limits. After that, every
-            eligible account gets {DAILY_FREE_CREDITS} free credits a day, and the prices below apply. The {freeCount} free
-            tools need no credits and no account at all.
-          </p>
-        )}
-        </div>
-        <PricingHeroActions />
+        {/* While credits are off the AI tools are free, within limits; then the daily credits. */}
+        <p className="mx-auto mt-4 max-w-[660px] text-balance text-[16px] leading-[1.5] text-muted">
+          {CREDITS_LIVE
+            ? `The AI tools run on credits, and every eligible account gets ${DAILY_FREE_CREDITS} free ones a day.`
+            : `They are free for signed-in accounts while we set up credits. After that you get ${DAILY_FREE_CREDITS} free credits a day, and these prices apply.`}
+        </p>
       </header>
 
       <CreditOffers
         returnTo="/pricing"
-        sectionClassName="mt-14"
-        passesHeading={
-          <SectionHead id="passes-title" title="Monthly passes">
-            A pass lasts {passDays} days from the day you buy it. You pay once, with no autopay, and nothing renews by itself.
-            Pass credits end with the pass{passesCheaper ? " and cost less each than top-up credits" : ""}.
-          </SectionHead>
-        }
+        sectionClassName="first:mt-10 mt-20"
+        passesHeading={null}
         topupsHeading={
-          <SectionHead id="topups-title" title="Top-ups">
-            Credits that never expire, for the odd big job. They stay in your account until you use them.
+          <SectionHead id="topups-title" title="Just need a few more?">
+            Top-up credits never expire.
           </SectionHead>
         }
       />
+      <p className="mt-5 text-center text-[13.5px] leading-[1.55] text-muted">
+        Paid once through Razorpay, in Indian rupees. Nothing renews by itself. See{" "}
+        <Link href="/refund-policy" className={TEXT_LINK}>refunds</Link> and{" "}
+        <Link href="/terms" className={TEXT_LINK}>terms</Link>.
+      </p>
 
       <section aria-labelledby="buys-title" className={SECTION}>
-        <SectionHead id="buys-title" title="What each tool costs">
-          Each AI tool shows its price on the run button before anything starts. {DAILY_FREE_CREDITS} daily credits are, for
-          example, {dailyUpscales} quick upscales or {dailyMinutes} minutes of transcription.
+        <SectionHead id="buys-title" title="What will it cost?">
+          Pick a job and drag. Every AI tool also shows its price before you run it.
         </SectionHead>
-        <CostTable />
-        <p className="mt-3.5 text-[13px] leading-[1.55] text-faint">
-          {PRICE_NOTES.join(" ")} A dub costs {creditWord(dubMinute)} a minute for each language. Reading and editing a
-          dub&apos;s script before it is voiced adds {creditWord(scriptMinute)} a minute.
-        </p>
+        <CostCalculator />
       </section>
 
-      <section id="daily-limits" aria-labelledby="limits-title" className={SECTION}>
-        <SectionHead id="limits-title" title="Daily limits">
-          Each AI tool has a daily limit, whatever your credits, so no one account can take the shared servers for itself. A
-          limit fills up again bit by bit over 24 hours, and a run it stops is not charged.
-        </SectionHead>
-        <ul className="grid gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-2 lg:grid-cols-3">
-          {LIMITS.map((limit) => (
-            <li key={limit.key} className="flex items-start gap-3 bg-panel px-4 py-4 sm:px-5">
-              <AppIcon path={TOOL_PATH[limit.key] ?? ""} className="mt-px shrink-0 text-muted" />
-              <span className="min-w-0">
-                <span className="block text-[14px] font-semibold leading-5">{limit.name}</span>
-                <span className="fb-num block text-[13px] leading-[1.45] text-muted">{limit.text}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section aria-labelledby="rules-title" className={SECTION}>
-        <SectionHead id="rules-title" title="How credits work" />
-        <ul className={`grid divide-line max-md:divide-y md:grid-cols-3 md:divide-x ${CARD}`}>
-          {RULES.map((rule) => (
-            <li key={rule.title} className="p-5">
-              <h3 className="text-[14px] font-semibold">{rule.title}</h3>
-              <p className="mt-1 text-[13.5px] leading-[1.55] text-muted">{rule.body}</p>
-            </li>
-          ))}
-        </ul>
-        <p className="mt-3.5 text-[13px] leading-[1.55] text-faint">
-          Payments go through Razorpay in Indian rupees. Read the{" "}
-          <Link href="/refund-policy" className={TEXT_LINK}>refund policy</Link> and the{" "}
-          <Link href="/terms" className={TEXT_LINK}>terms of service</Link> before you buy.
-        </p>
-      </section>
-
-      <section id="faq" aria-labelledby="faq-title" className={SECTION}>
+      <section id="faq" aria-labelledby="faq-title" className={`${SECTION} mx-auto max-w-[760px]`}>
         <SectionHead id="faq-title" title="Questions" />
-        <div className={`divide-y divide-line ${CARD} px-4 sm:px-5`}>
+        <div className="divide-y divide-line border-y border-line">
+          <Fold id="price-list" title="What does each tool cost, exactly?">
+            <PriceList />
+            <p className="border-t border-line pt-4 text-[13.5px]">
+              {PRICE_NOTES.join(" ")} A dub costs {creditWord(dubMinute)} a minute for each language. Reading and editing a
+              dub&apos;s script before it is voiced adds {creditWord(scriptMinute)} a minute.
+            </p>
+          </Fold>
+          <Fold id="daily-limits" title="Are there daily limits?">
+            <p>
+              Yes, for each AI tool, whatever your credits, so no one account can take the shared servers for itself. A limit
+              fills up again bit by bit over 24 hours, and a run it stops is not charged.
+            </p>
+            <ul className="mt-4 divide-y divide-line border-t border-line">
+              {LIMITS.map((limit) => (
+                <li key={limit.key} className="flex flex-wrap justify-between gap-x-6 gap-y-0.5 py-3">
+                  <span className="font-medium text-ink">{limit.name}</span>
+                  <span className="fb-num">{limit.text}</span>
+                </li>
+              ))}
+            </ul>
+          </Fold>
           {FAQ.map((item) => (
-            <details key={item.q} className="group">
-              <summary className="flex min-h-[52px] cursor-pointer list-none items-center justify-between gap-5 rounded-md py-3 text-[14.5px] font-medium [&::-webkit-details-marker]:hidden">
-                {item.q}
-                <ChevronDown
-                  size={17}
-                  aria-hidden
-                  className="shrink-0 text-faint transition-transform duration-200 group-open:rotate-180 group-hover:text-ink"
-                />
-              </summary>
-              <p className="max-w-[680px] pb-4 text-[14px] leading-[1.6] text-muted">
+            <Fold key={item.q} title={item.q}>
+              <p>
                 {item.a}
                 {item.more ? (
                   <>
@@ -359,12 +250,12 @@ export default function PricingPage() {
                   </>
                 ) : null}
               </p>
-            </details>
+            </Fold>
           ))}
         </div>
       </section>
 
-      <nav aria-label="Policies" className="mt-10 flex flex-wrap gap-x-5 gap-y-1 text-[13.5px] text-muted">
+      <nav aria-label="Policies" className="mt-12 flex flex-wrap justify-center gap-x-6 gap-y-1 text-[13.5px] text-muted">
         {POLICIES.map((link) => (
           <Link key={link.href} href={link.href} className="py-1 transition-colors hover:text-ink">
             {link.label}

@@ -594,7 +594,7 @@ export function FileRow({
     >
       <div className="flex min-h-[56px] flex-wrap items-center gap-x-3 pl-3 pr-2 sm:pl-4">
         {icon ? (
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-hover text-muted">
+          <span className="grid h-9 w-9 shrink-0 place-items-center text-muted">
             {icon}
           </span>
         ) : null}

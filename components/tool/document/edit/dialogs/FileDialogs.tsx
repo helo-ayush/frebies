@@ -166,7 +166,7 @@ export function BookmarksDialog({ store, open, onClose }: { store: EditorStore; 
         <p className="px-6 pb-8 pt-1 text-[13.5px] text-muted">Looking for them…</p>
       ) : list.length === 0 ? (
         <div className="grid justify-items-center gap-3 px-6 pb-10 pt-6 text-center">
-          <span className="grid h-11 w-11 place-items-center rounded-lg bg-hover">
+          <span className="grid h-11 w-11 place-items-center text-muted">
             <BookMarked size={20} strokeWidth={1.9} aria-hidden />
           </span>
           <p className="max-w-[320px] text-[13.5px] leading-snug text-muted">

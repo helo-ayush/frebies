@@ -109,7 +109,7 @@ function SaveMenu({
         onClick={() => onSave(best.value)}
         className="group flex w-full items-center gap-3 rounded-lg bg-hover p-2.5 pr-3.5 text-left transition-colors hover:bg-active"
       >
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-raised shadow-[0_0_0_1px_rgb(var(--c-line-strong))]">
+        <span className="grid h-10 w-10 shrink-0 place-items-center text-muted">
           <FileText size={19} strokeWidth={1.9} aria-hidden />
         </span>
         <span className="min-w-0 flex-1">

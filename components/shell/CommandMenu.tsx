@@ -137,7 +137,7 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
                 </>
               ) : (
                 <>
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-hover text-muted">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center text-muted">
                     <LayoutGrid size={17} strokeWidth={1.9} aria-hidden />
                   </span>
                   <span className="flex-1 text-[14px] font-medium">{row.label}</span>
