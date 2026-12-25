@@ -1,9 +1,10 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import type { DragEvent, KeyboardEvent, ReactNode } from "react";
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Plus } from "lucide-react";
-import { AppIcon } from "@/components/icons/AppIcon";
+import { Clay } from "@/components/clay/Clay";
+import { roomOf } from "@/components/clay/rooms";
 
 export type DropzoneProps = {
   title: string;
@@ -27,8 +28,8 @@ export type DropzoneProps = {
 };
 
 /**
- * The empty state of every studio: one card with the tool's icon, a line, and one
- * button. The whole surface is a click and drop target.
+ * The empty page of every tool: a room in the colour of its kind of file, with the tool's clay object that opens up
+ * when a file is held over it, a line and one button. The whole room is a click and drop target.
  */
 export function Dropzone({
   title,
@@ -42,11 +43,21 @@ export function Dropzone({
   onDragLeave,
   onDrop,
   chips,
-  minHeightClass = "max-lg:min-h-[max(440px,calc(100svh-var(--fb-bar)-var(--fb-head)-var(--fb-dock,92px)-24px))] sm:max-lg:min-h-[max(440px,calc(100svh-var(--fb-bar)-var(--fb-head)-var(--fb-dock,92px)-40px))] lg:min-h-[440px]",
+  minHeightClass = "max-lg:min-h-[max(460px,calc(100svh-var(--fb-bar)-var(--fb-head)-var(--fb-dock,92px)-24px))] lg:min-h-[460px]",
   className = "",
   children,
 }: DropzoneProps) {
   const pathname = usePathname();
+  const words = useRef<HTMLDivElement>(null);
+  // The object stands in the space the words leave free.
+  const [base, setBase] = useState(250);
+  useEffect(() => {
+    const node = words.current;
+    if (!node) return;
+    const observer = new ResizeObserver(() => setBase(node.offsetHeight));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.target !== event.currentTarget) return;
@@ -62,6 +73,8 @@ export function Dropzone({
       tabIndex={0}
       aria-label={`${title}. ${buttonLabel}`}
       data-slot="dropzone"
+      data-room={roomOf(pathname)}
+      data-clay-area
       data-light
       data-dragging={dragging || undefined}
       onClick={onChoose}
@@ -69,72 +82,45 @@ export function Dropzone({
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
-      className={`group m-3 flex ${minHeightClass} flex-1 sm:m-5 cursor-pointer flex-col rounded-2xl border border-dashed text-center outline-none transition-colors duration-200 focus-visible:border-ink ${
-        dragging ? "border-accent bg-accent-soft" : "app-drop border-line-strong hover:border-faint"
-      } ${className}`}
+      className={`drop-room in-room m-2 lg:m-0 ${minHeightClass} ${className}`}
     >
-      <div className="flex flex-1 flex-col items-center justify-center px-6 py-8">
-        <Sheets path={pathname} lifted={dragging} />
-
-        <p className="mt-7 max-w-[560px] text-[22px] font-semibold leading-tight tracking-[-0.025em] [text-wrap:balance]">
-          {dragging ? "Drop to add" : title}
-        </p>
-        {description ? (
-          <p className="mt-2 max-w-[440px] text-[14.5px] leading-[1.5] text-muted [text-wrap:balance]">{description}</p>
-        ) : null}
-
+      <Clay name={pathname} open={dragging} lively playable fit={{ top: 12, base: base + 6 }} />
+      <div ref={words} className="drop-words">
+        <p className="drop-title">{dragging ? "Let go, I have it." : title}</p>
+        {description ? <p className="drop-line">{description}</p> : null}
         <button
           type="button"
           onClick={(event) => {
             event.stopPropagation();
             onChoose();
           }}
-          className="fb-run mt-7 !w-auto min-w-[188px]"
+          className="fb-run mt-5 !w-auto min-w-[176px]"
         >
           <span className="fb-run-icon">
             <Plus aria-hidden />
           </span>
           <span className="fb-run-label">{buttonLabel}</span>
         </button>
-        <p className="mt-3 text-[13px] text-faint [@media(hover:none)]:hidden">or drop it here, or paste with Ctrl V</p>
-
         {children ? (
-          <div className="mt-4" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+          <div className="mt-3" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
             {children}
           </div>
         ) : null}
         {chips ? <div className="mt-4 flex flex-wrap justify-center gap-2 max-sm:hidden">{chips}</div> : null}
+        <p className="drop-small mt-4">
+          <span className="[@media(hover:none)]:hidden">Drop it anywhere here, or paste. </span>
+          {limits}
+        </p>
+        {note ? <p className="drop-small">{note}</p> : null}
       </div>
-
-      {limits || note ? (
-        <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1 px-6 pb-5 text-[13px] text-faint">
-          {limits ? <span className="[text-wrap:balance]">{limits}</span> : null}
-          {note ? <span className="[text-wrap:balance]">{note}</span> : null}
-        </div>
-      ) : null}
     </div>
-  );
-}
-
-/** Three sheets, the front one with the tool's icon. They fan out a little when a file comes near. */
-function Sheets({ path, lifted }: { path: string; lifted: boolean }) {
-  const sheet =
-    "absolute left-1/2 top-0 h-[76px] w-[62px] rounded-xl border border-line-strong bg-raised shadow-[0_8px_20px_-10px_rgb(0_0_0/0.35)] transition-transform duration-300 ease-out motion-reduce:transition-none";
-  return (
-    <span aria-hidden className="app-lean relative block h-[82px] w-[140px]">
-      <span className={`${sheet} ${lifted ? "-translate-x-[104%] -rotate-[16deg]" : "-translate-x-[84%] -rotate-[9deg] group-hover:-translate-x-[96%] group-hover:-rotate-[14deg]"}`} />
-      <span className={`${sheet} ${lifted ? "translate-x-[4%] rotate-[16deg]" : "-translate-x-[16%] rotate-[9deg] group-hover:-translate-x-[4%] group-hover:rotate-[14deg]"}`} />
-      <span className={`${sheet} grid -translate-x-1/2 place-items-center ${lifted ? "-translate-y-1.5" : "group-hover:-translate-y-1"}`}>
-        <AppIcon path={path} size={24} />
-      </span>
-    </span>
   );
 }
 
 /** Capability chip under a dropzone. */
 export function DropChip({ icon, children }: { icon?: ReactNode; children: ReactNode }) {
   return (
-    <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-hover px-3 text-[12.5px] text-muted">
+    <span className="inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13.5px] [background:color-mix(in_srgb,var(--on-room)_10%,transparent)]">
       {icon}
       {children}
     </span>

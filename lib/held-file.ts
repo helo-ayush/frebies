@@ -1,5 +1,6 @@
 /**
- * Holds the file a guest was about to run while they go and sign in. It stays
+ * Holds a file on its way to a tool: dropped on the home page or the dashboard, or
+ * left by a guest who went to sign in. It stays
  * in this browser's own storage, never leaves the device, and is thrown away
  * once it is picked up or after an hour.
  */
@@ -12,7 +13,7 @@ const TTL_MS = 60 * 60 * 1000;
 /** Past this, copying the file takes longer than choosing it again. */
 const MAX_BYTES = 512 * 1024 * 1024;
 
-export type HeldFile = { path: string; file: File; settings?: unknown; at: number };
+export type HeldFile = { path: string; file: File; /** Files that were dropped together with it. */ more?: File[]; settings?: unknown; at: number };
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -51,11 +52,11 @@ function flagged(): boolean {
 export const canHoldFile = (file: File) => file.size <= MAX_BYTES;
 
 /** Keep `file` for `path`. Private windows and full disks simply do not keep it. */
-export async function holdFile(path: string, file: File, settings?: unknown): Promise<void> {
-  if (!canHoldFile(file)) return;
+export async function holdFile(path: string, file: File, settings?: unknown, more?: File[]): Promise<void> {
+  if (![file, ...(more ?? [])].every(canHoldFile)) return;
   try {
     window.localStorage.setItem(FLAG, "1");
-    await run("readwrite", (store) => store.put({ path, file, settings, at: Date.now() } satisfies HeldFile));
+    await run("readwrite", (store) => store.put({ path, file, more, settings, at: Date.now() } satisfies HeldFile));
   } catch {
     // Nothing to undo: the tool still works, the file just has to be chosen again.
   }
@@ -94,8 +95,8 @@ export async function sweepHeldFiles(): Promise<void> {
   }
 }
 
-export function asFileList(file: File): FileList {
+export function asFileList(file: File, more: File[] = []): FileList {
   const transfer = new DataTransfer();
-  transfer.items.add(file);
+  for (const one of [file, ...more]) transfer.items.add(one);
   return transfer.files;
 }

@@ -13,6 +13,7 @@ import "@/components/arc/foundation.css";
 import "./globals.css";
 import "./site.css";
 import "./app-theme.css";
+import "./app-rooms.css";
 
 /** Wide, squared display face. The width axis is what makes it read as signage. */
 const wide = Anybody({

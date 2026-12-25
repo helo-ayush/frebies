@@ -22,8 +22,8 @@ export function ToolHeader({ tool }: { tool: Tool }) {
           <ChevronRight size={15} strokeWidth={2} className="text-faint" aria-hidden />
         </nav>
       ) : null}
-      <h1 className="min-w-0 truncate text-[14.5px] font-semibold">{tool.h1}</h1>
-      <span className="ml-1 shrink-0 whitespace-nowrap rounded-full border border-line px-2 py-0.5 text-[12px] font-medium text-muted max-xl:hidden">
+      <h1 className="min-w-0 truncate text-[15px] font-medium">{tool.h1}</h1>
+      <span className="ml-1 shrink-0 whitespace-nowrap rounded-full bg-hover px-2.5 py-0.5 text-[12.5px] text-muted max-xl:hidden">
         {tool.status === "soon" ? "Coming soon" : seamLabel(tool)}
       </span>
     </header>

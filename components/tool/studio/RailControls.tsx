@@ -5,9 +5,9 @@
 import type { ReactNode } from "react";
 import { Check, Minus, Plus, RotateCcw } from "lucide-react";
 
-/** The picked option: an ink outline, so a grid of options stays calm. */
-const PICKED = "border-ink bg-hover text-ink";
-const FREE = "border-line-strong bg-raised text-muted hover:border-faint/70 hover:text-ink";
+/** Soft keys; the picked one is lifted and gets an ink edge. */
+const PICKED = "app-key is-on";
+const FREE = "app-key";
 
 /** A grid of small keys where one is chosen: sizes, percentages, presets. */
 export function RailPick<T extends string | number>({
@@ -47,8 +47,8 @@ export function RailPick<T extends string | number>({
             title={option.title}
             disabled={disabled}
             onClick={() => onChange(option.value)}
-            className={`flex min-w-0 items-center justify-center gap-1.5 rounded-md border px-1 text-[13px] font-medium tabular-nums transition-colors disabled:pointer-events-none disabled:opacity-45 ${
-              compact ? "h-8 max-lg:h-9" : "h-9 max-lg:h-10"
+            className={`flex min-w-0 items-center justify-center gap-1.5 !rounded-full px-1 text-[13.5px] font-medium tabular-nums disabled:pointer-events-none disabled:opacity-45 ${
+              compact ? "h-9" : "h-10"
             } ${active ? PICKED : FREE}`}
           >
             {option.label}
@@ -102,7 +102,7 @@ export function RailCards<T extends string | number>({
             title={option.title}
             disabled={disabled || option.disabled}
             onClick={() => onChange(option.value)}
-            className={`flex min-h-[44px] min-w-0 items-center rounded-md border py-2 text-left transition-colors disabled:pointer-events-none disabled:opacity-45 ${
+            className={`flex min-h-[48px] min-w-0 items-center py-2 text-left disabled:pointer-events-none disabled:opacity-45 ${
               columns > 2 ? "gap-2 px-2.5" : "gap-2.5 px-3"
             } ${active ? PICKED : FREE}`}
           >
@@ -183,9 +183,9 @@ export function RailStepper({
   /** A unit switch on the end. */
   children?: ReactNode;
 }) {
-  const key = "grid h-10 w-10 shrink-0 place-items-center rounded-md border border-line-strong bg-raised transition-colors hover:bg-hover";
+  const key = "app-key grid h-11 w-11 shrink-0 place-items-center !rounded-full text-ink";
   return (
-    <div className="flex items-stretch gap-1.5">
+    <div className="flex items-center gap-1.5">
       <button type="button" onClick={() => onStep(-1)} aria-label={`Decrease ${label.toLowerCase()}`} className={key}>
         <Minus size={16} aria-hidden />
       </button>
@@ -198,12 +198,12 @@ export function RailStepper({
         onChange={(event) => onChange(event.target.value)}
         aria-label={label}
         placeholder={placeholder}
-        className="h-10 min-w-0 flex-1 px-2 text-center text-[15px] font-medium tabular-nums"
+        className="fb-bare app-count h-11 min-w-0 flex-1 px-1 text-center tabular-nums"
       />
       <button type="button" onClick={() => onStep(1)} aria-label={`Increase ${label.toLowerCase()}`} className={key}>
         <Plus size={16} aria-hidden />
       </button>
-      {children ? <div className="shrink-0 [&_[role=radio]]:!h-9">{children}</div> : null}
+      {children ? <div className="shrink-0 [&_[role=radio]]:!h-[36px]">{children}</div> : null}
     </div>
   );
 }
@@ -231,7 +231,7 @@ export function RailColors({
             type="button"
             aria-pressed={active}
             onClick={() => onChange(preset.value)}
-            className={`flex h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-md border max-lg:h-10 px-1.5 text-[13px] font-medium transition-colors ${
+            className={`flex h-10 min-w-0 flex-1 items-center justify-center gap-2 !rounded-full px-1.5 text-[13.5px] font-medium ${
               active ? PICKED : FREE
             }`}
           >
@@ -246,7 +246,7 @@ export function RailColors({
       })}
       <label
         title="Pick any color"
-        className={`relative flex h-9 w-12 shrink-0 max-lg:h-10 cursor-pointer items-center justify-center rounded-md border transition-colors focus-within:ring-2 focus-within:ring-ink ${
+        className={`relative flex h-10 w-12 shrink-0 cursor-pointer items-center justify-center !rounded-full focus-within:ring-2 focus-within:ring-ink ${
           custom ? PICKED : FREE
         }`}
       >
@@ -283,8 +283,8 @@ export function RailLabel({
 }) {
   return (
     <div className={`mb-2 flex items-baseline justify-between gap-3 ${className}`}>
-      <span className="text-[13.5px] font-medium">{children}</span>
-      {value ? <span className="fb-num shrink-0 text-[13px] text-faint">{value}</span> : null}
+      <span className="text-[14px] font-medium">{children}</span>
+      {value ? <span className="fb-num shrink-0 text-[14px] text-muted">{value}</span> : null}
     </div>
   );
 }
@@ -301,7 +301,7 @@ export function RailEnds({ left, right }: { left: ReactNode; right: ReactNode })
 
 /** One quiet explanatory line under a control. */
 export function RailHint({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <p className={`mt-3 text-[13px] leading-[1.5] text-muted ${className}`}>{children}</p>;
+  return <p className={`mt-3 text-[13.5px] leading-[1.5] text-muted [text-wrap:pretty] ${className}`}>{children}</p>;
 }
 
 /** Small "on" mark for rows that can be selected. */
@@ -323,7 +323,7 @@ export function RailReset({ onClick, label = "Reset settings" }: { onClick: () =
     <button
       type="button"
       onClick={onClick}
-      className="-ml-2.5 inline-flex h-9 items-center gap-2 rounded-md px-2.5 text-[13px] font-medium text-muted transition-colors hover:bg-hover hover:text-ink"
+      className="-ml-3 inline-flex h-9 items-center gap-2 rounded-full px-3 text-[13.5px] font-medium text-muted transition-colors hover:bg-hover hover:text-ink"
     >
       <RotateCcw size={14} aria-hidden />
       {label}

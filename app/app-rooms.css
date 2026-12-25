@@ -1,0 +1,146 @@
+/*
+ * The app's big pieces: headings, the desk at the top of the dashboard, tool cards, drop rooms and the studio's frame.
+ * Room colours are in components/clay/clay.css; everything else uses the theme in app/app-theme.css.
+ */
+
+/* ---------- Thin headings ---------- */
+:root[data-app] :is(.app-h1, .app-h2) { font-family: var(--font-host), system-ui, sans-serif; font-weight: 350; text-wrap: balance; margin-top: 0; }
+:root[data-app] .app-h1 { font-size: clamp(34px, 3.9vw, 54px); line-height: 1.05; letter-spacing: -0.035em; }
+:root[data-app] .app-h2 { font-size: clamp(24px, 2.1vw, 30px); line-height: 1.12; letter-spacing: -0.028em; }
+:root[data-app] .app-h3 { font-size: 17px; line-height: 1.3; font-weight: 500; letter-spacing: -0.014em; }
+/* A result worth reading from across the room. */
+:root[data-app] .app-big { font-family: var(--font-host), system-ui, sans-serif; font-weight: 300; font-size: clamp(44px, 5vw, 72px); line-height: 1; letter-spacing: -0.045em; font-variant-numeric: tabular-nums; }
+
+/* ---------- Search and tabs ---------- */
+:root[data-app] .app-search { display: flex; align-items: center; gap: 12px; height: 54px; padding: 0 8px 0 20px; border-radius: 999px; background: rgb(var(--c-raised)); box-shadow: 0 0 0 1px rgb(var(--c-ink) / 0.07), 0 14px 30px -20px rgb(30 20 10 / 0.35); transition: box-shadow 0.2s; }
+:root[data-app] .app-search:focus-within { box-shadow: 0 0 0 1.5px rgb(var(--c-ink)), 0 14px 30px -20px rgb(30 20 10 / 0.35); }
+:root[data-app] .app-search input { flex: 1; min-width: 0; height: 100%; background: transparent; font-size: 16px; outline: none; color: rgb(var(--c-ink)); }
+:root[data-app] .app-search input::placeholder { color: rgb(var(--c-faint)); }
+:root[data-app] .app-search button { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 999px; color: rgb(var(--c-faint)); }
+:root[data-app] .app-search button:hover { background: rgb(var(--c-hover)); color: rgb(var(--c-ink)); }
+:root[data-app] .app-tabs { position: relative; isolation: isolate; display: inline-flex; padding: 4px; border-radius: 999px; background: rgb(var(--c-hover)); }
+:root[data-app] .app-tabs > button { height: 38px; padding: 0 17px; border-radius: 999px; font-size: 14.5px; font-weight: 500; white-space: nowrap; color: rgb(var(--c-muted)); transition: color 0.18s; }
+:root[data-app] .app-tabs > button:hover, :root[data-app] .app-tabs > button[aria-selected="true"] { color: rgb(var(--c-ink)); }
+:root[data-app] .app-tabs-pill { position: absolute; z-index: -1; left: 0; top: 4px; bottom: 4px; border-radius: 999px; background: rgb(var(--c-key)); box-shadow: var(--key-shadow); transition: transform 0.42s cubic-bezier(0.3, 1.36, 0.5, 1), width 0.32s cubic-bezier(0.22, 1, 0.36, 1); }
+
+/* ---------- The desk ---------- */
+:root[data-app] .desk { position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center; min-height: clamp(380px, 54vh, 500px); padding: clamp(24px, 3.4vw, 52px); border-radius: 24px; background: var(--room); color: var(--on-room); transition: background-color 0.5s, color 0.3s; }
+:root[data-app] .desk.is-short { min-height: clamp(280px, 38vh, 360px); }
+/* The colour spreads from the cursor when a file is held over the page. */
+:root[data-app] .desk::before { content: ""; position: absolute; inset: 0; z-index: -2; background: var(--room-2); clip-path: circle(0 at var(--mx, 70%) var(--my, 50%)); transition: clip-path 0.7s cubic-bezier(0.3, 0.7, 0.15, 1); }
+:root[data-app] .desk[data-over]::before { clip-path: circle(140% at var(--mx, 70%) var(--my, 50%)); }
+:root[data-app] .desk-clay { z-index: -1; left: 46%; }
+:root[data-app] .desk-words { width: min(100%, 580px); max-width: 54%; animation: desk-in 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
+@keyframes desk-in { from { opacity: 0; transform: translateY(12px); } }
+:root[data-app] .desk-pick { position: absolute; right: clamp(16px, 2vw, 26px); bottom: clamp(16px, 2vw, 24px); display: inline-flex; align-items: center; gap: 9px; height: 42px; padding: 0 18px 0 14px; border-radius: 999px; font-size: 14.5px; font-weight: 500; background: rgb(var(--c-ink)); color: rgb(var(--c-on-ink)); transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.18s; }
+:root[data-app] .desk-pick:hover { background: var(--btn-hover); }
+:root[data-app] .desk-pick:active { transform: scale(0.97); }
+:root[data-app] .desk-file { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; font-size: 15.5px; font-weight: 500; }
+:root[data-app] .desk-file > span:nth-child(2) { font-weight: 450; color: var(--on-room-2); }
+:root[data-app] .desk-away { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 999px; color: var(--on-room); transition: background-color 0.15s; }
+:root[data-app] .desk-away:hover { background: color-mix(in srgb, var(--on-room) 12%, transparent); }
+:root[data-app] .desk-job { display: inline-flex; align-items: center; gap: 9px; height: 46px; padding: 0 19px; border-radius: 999px; font-size: 15px; font-weight: 500; color: var(--on-room); background: color-mix(in srgb, var(--on-room) 10%, transparent); transition: background-color 0.18s, color 0.18s, transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
+:root[data-app] .desk-job:is(.is-first, :hover):not(:disabled) { background: var(--on-room); color: var(--room); }
+:root[data-app] .desk-job:active { transform: scale(0.97); }
+:root[data-app] .desk-job:disabled { opacity: 0.6; }
+:root[data-app] .desk :focus-visible { outline-color: var(--on-room); }
+@media (max-width: 860px) {
+  :root[data-app] .desk { flex-direction: column; align-items: stretch; justify-content: flex-end; min-height: 0; padding: 236px 20px 22px; }
+  :root[data-app] .desk.is-short { min-height: 0; padding-top: 210px; }
+  :root[data-app] .desk-clay { left: 0; bottom: auto; height: 230px; }
+  :root[data-app] .desk-words { max-width: none; width: 100%; }
+  :root[data-app] .desk-pick { position: static; margin-top: 18px; justify-content: center; height: 48px; }
+}
+
+/* ---------- Tool cards ---------- */
+:root[data-app] .tool-shelf { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+:root[data-app] .tool-shelf > li { min-width: 0; }
+:root[data-app] .tool-shelf > .is-lead { grid-column: 1 / span 2; grid-row: 1 / span 2; }
+:root[data-app] .tool-shelf[data-flip] > .is-lead { grid-column: 2 / span 2; }
+:root[data-app] .tool-card { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; height: 100%; min-height: 262px; border-radius: 20px; color: rgb(var(--c-ink)); background: rgb(var(--c-hover)); transition: color 0.25s; }
+/* At rest a card is a quiet grey room; its own colour comes with the cursor. */
+@media (hover: hover) {
+  :root[data-app] .tool-card:not([data-lead]):not(:hover):not(:focus-visible) { --clay-shade: #5c5650; --clay-floor: #f1efec; --clay-depth: 0.42; }
+  :root[data-app="dark"] .tool-card:not([data-lead]):not(:hover):not(:focus-visible) { --clay-shade: #000; --clay-floor: #2b2b2f; --clay-depth: 0.5; }
+}
+:root[data-app="dark"] .tool-card { background: rgb(var(--c-panel)); }
+:root[data-app] .tool-flood { position: absolute; inset: 0; z-index: -1; background: var(--room); clip-path: circle(0 at var(--mx, 50%) var(--my, 40%)); transition: clip-path 0.5s cubic-bezier(0.3, 0.7, 0.2, 1); }
+:root[data-app] .tool-card:is(:hover, :focus-visible, [data-lead]) .tool-flood { clip-path: circle(150% at var(--mx, 50%) var(--my, 40%)); }
+:root[data-app] .tool-card:is(:hover, :focus-visible, [data-lead]) { color: var(--on-room); }
+:root[data-app] .tool-stage { position: relative; flex: 1; min-height: 176px; }
+:root[data-app] .tool-words { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 12px; padding: 0 20px 18px; }
+:root[data-app] .tool-name { font-size: 17px; font-weight: 500; letter-spacing: -0.016em; }
+:root[data-app] .tool-price { font-size: 13.5px; white-space: nowrap; }
+:root[data-app] .tool-line { grid-column: 1 / -1; margin-top: 1px; font-size: 14.5px; line-height: 1.45; text-wrap: pretty; }
+:root[data-app] :is(.tool-price, .tool-line) { color: rgb(var(--c-muted)); transition: color 0.25s; }
+:root[data-app] .tool-card:is(:hover, :focus-visible, [data-lead]) :is(.tool-price, .tool-line) { color: var(--on-room-2); }
+:root[data-app] .tool-card[data-lead] .tool-words { padding: 0 28px 26px; }
+:root[data-app] .tool-card[data-lead] .tool-name { font-family: var(--font-host), system-ui, sans-serif; font-weight: 350; font-size: clamp(26px, 2.4vw, 34px); letter-spacing: -0.03em; line-height: 1.1; }
+:root[data-app] .tool-card[data-lead] .tool-line { margin-top: 6px; font-size: 16px; }
+:root[data-app] .tool-card:focus-visible { outline-offset: 3px; }
+@media (hover: none) {
+  /* No cursor to bring the colour, so every card stands in its room from the start. */
+  :root[data-app] .tool-card .tool-flood { clip-path: none; }
+  :root[data-app] .tool-card { color: var(--on-room); }
+  :root[data-app] .tool-card :is(.tool-price, .tool-line) { color: var(--on-room-2); }
+}
+@media (max-width: 1080px) { :root[data-app] .tool-shelf { grid-template-columns: repeat(2, minmax(0, 1fr)); } :root[data-app] .tool-shelf[data-flip] > .is-lead { grid-column: 1 / span 2; } :root[data-app] .tool-shelf > .is-lead { grid-row: auto; min-height: 380px; } :root[data-app] .is-lead .tool-card { min-height: 380px; } }
+@media (max-width: 560px) {
+  :root[data-app] .tool-shelf { gap: 10px; }
+  :root[data-app] .tool-card { min-height: 206px; border-radius: 18px; }
+  :root[data-app] .tool-stage { min-height: 116px; }
+  :root[data-app] .tool-words { grid-template-columns: minmax(0, 1fr); padding: 0 14px 14px; }
+  :root[data-app] .tool-name { font-size: 15.5px; }
+  :root[data-app] .tool-line { font-size: 13px; line-height: 1.35; }
+  :root[data-app] .tool-price { grid-row: 3; font-size: 12.5px; margin-top: 4px; }
+  :root[data-app] .is-lead .tool-card { min-height: 300px; }
+  :root[data-app] .tool-card[data-lead] .tool-words { padding: 0 18px 18px; }
+  :root[data-app] .tool-card[data-lead] .tool-line { font-size: 14.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-app] :is(.desk::before, .tool-flood, .app-tabs-pill) { transition: none; }
+  :root[data-app] .desk-words { animation: none; }
+}
+
+/* ---------- Drop rooms: the empty page of every tool ---------- */
+:root[data-app] .drop-room { position: relative; isolation: isolate; overflow: hidden; display: flex; flex: 1; flex-direction: column; justify-content: flex-end; min-height: 460px; border-radius: 22px; background: var(--room); color: var(--on-room); text-align: center; cursor: pointer; outline-offset: -8px; }
+:root[data-app] .drop-room::before { content: ""; position: absolute; inset: 0; z-index: -2; background: var(--room-2); clip-path: circle(0 at var(--mx, 50%) var(--my, 40%)); transition: clip-path 0.7s cubic-bezier(0.3, 0.7, 0.15, 1); }
+:root[data-app] .drop-room[data-dragging]::before { clip-path: circle(150% at var(--mx, 50%) var(--my, 40%)); }
+:root[data-app] .drop-room > .clay { z-index: -1; }
+:root[data-app] .drop-words { display: flex; flex-direction: column; align-items: center; padding: 0 24px 26px; }
+:root[data-app] .drop-title { font-family: var(--font-host), system-ui, sans-serif; font-weight: 350; font-size: clamp(27px, 2.9vw, 40px); line-height: 1.08; letter-spacing: -0.032em; text-wrap: balance; max-width: 16em; }
+:root[data-app] .drop-line { margin-top: 8px; max-width: 46ch; font-size: 15.5px; line-height: 1.45; color: var(--on-room-2); text-wrap: balance; }
+:root[data-app] .drop-small { font-size: 13.5px; color: var(--on-room-2); text-wrap: balance; }
+:root[data-app] .drop-room :focus-visible { outline-color: var(--on-room); }
+
+/* Buttons take the room's two colours. */
+:root[data-app] .in-room { --btn: var(--on-room); --btn-hover: color-mix(in srgb, var(--on-room) 86%, var(--room)); --btn-text: var(--room); }
+:root[data-app] .in-room[data-room="image"], :root[data-app] .in-room[data-room="video"] { --btn-text: #fff6ee; }
+:root[data-app] .in-room[data-room="document"] { --btn-text: #ffe9b8; }
+
+/* ---------- The studio: a soft stage beside calm controls, no lines between them ---------- */
+@media (min-width: 1024px) {
+  :root[data-app] .studio-grid { padding: 0 0 12px 12px; }
+  :root[data-app] .studio-grid > .fb-stage { border-radius: 22px; overflow: hidden; background: rgb(var(--c-hover)); }
+  :root[data-app="dark"] .studio-grid > .fb-stage { background: rgb(var(--c-tint)); }
+  :root[data-app] .studio-grid > .fb-stage > .drop-room { margin: 0; }
+}
+
+/* ---------- Controls ---------- */
+/* A soft key. Picked: lifted, with an ink edge. */
+:root[data-app] .app-key { border-radius: var(--r-lg); background: rgb(var(--c-hover)); color: rgb(var(--c-muted)); transition: background-color 0.16s, color 0.16s, box-shadow 0.16s, transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1); }
+:root[data-app] .app-key:hover:not(:disabled) { background: rgb(var(--c-active)); color: rgb(var(--c-ink)); }
+:root[data-app] .app-key:active:not(:disabled) { transform: scale(0.96); }
+:root[data-app] .app-key.is-on { background: rgb(var(--c-raised)); color: rgb(var(--c-ink)); box-shadow: inset 0 0 0 1.5px rgb(var(--c-ink)); }
+/* A number that is set by hand: big, thin, no box. */
+:root[data-app] .app-count { border: 0; background: transparent; font-family: var(--font-host), system-ui, sans-serif; font-weight: 350; font-size: 30px; letter-spacing: -0.03em; outline-offset: 0; border-radius: 12px; appearance: textfield; }
+:root[data-app] .app-count::-webkit-inner-spin-button { appearance: none; }
+:root[data-app] .app-count:hover { background: rgb(var(--c-hover)); }
+
+/* The tool you are in: its row wears the colour of its room. */
+:root[data-app] .side-on { background: var(--room); color: var(--on-room); }
+:root[data-app] .side-on[data-room="plain"] { background: rgb(var(--c-ink)); color: rgb(var(--c-on-ink)); }
+:root[data-app] .credit-card { position: relative; display: block; overflow: hidden; padding: 16px; border-radius: 20px; background: rgb(var(--c-active)); }
+:root[data-app="dark"] .credit-card { background: rgb(var(--c-raised)); }
+:root[data-app] .credit-card:hover .app-count { background: none; }
+:root[data-app] .credit-coin { left: 44%; bottom: 30%; }

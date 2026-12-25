@@ -1,8 +1,8 @@
 /*
  * The app's look: the dashboard, every tool, sign-in, account and pricing.
  *
- * Cool quiet greys, rounded corners, Inter, one filled button per screen. Coral marks
- * what is running and what is being dropped. Cards and drop areas answer the cursor. <html data-app="light|dark"> switches it on
+ * The home page's look, made for working in: warm quiet greys, thin Host Grotesk headings over Inter, pill buttons,
+ * big soft corners, and colour rooms (components/clay/clay.css) with a clay object in them. One filled button per screen. <html data-app="light|dark"> switches it on
  * (components/shell/AppTheme.tsx); without the attribute the page keeps the landing
  * page's look from site.css, so nothing here can reach the landing page.
  *
@@ -11,23 +11,23 @@
  */
 
 :root[data-app] {
-  --c-canvas: 250 250 251;
-  --c-side: 247 247 248;
+  --c-canvas: 253 252 252;
+  --c-side: 248 247 245;
   --c-panel: 255 255 255;
   --c-raised: 255 255 255;
-  --c-tint: 246 246 247;
-  --c-ink: 20 20 23;
-  --c-ink-2: 39 39 42;
+  --c-tint: 247 246 244;
+  --c-ink: 15 14 17;
+  --c-ink-2: 39 37 42;
   --c-on-ink: 255 255 255;
-  --c-line: 233 233 236;
-  --c-line-soft: 240 240 242;
-  --c-line-strong: 215 215 220;
-  --c-hover: 243 243 245;
-  --c-active: 234 234 238;
+  --c-line: 234 232 229;
+  --c-line-soft: 241 239 237;
+  --c-line-strong: 217 214 210;
+  --c-hover: 244 242 240;
+  --c-active: 236 233 230;
   /* The picked key on an `active` track. */
   --c-key: 255 255 255;
-  --c-muted: 82 82 89;
-  --c-faint: 105 105 113;
+  --c-muted: 84 81 87;
+  --c-faint: 108 104 110;
   --c-accent: 242 85 44;
   --c-accent-deep: 208 62 22;
   --c-accent-text: 190 52 14;
@@ -37,11 +37,11 @@
   --c-danger: 190 30 24;
   --c-danger-soft: 254 240 239;
 
-  --r-sm: 7px;
-  --r-md: 9px;
-  --r-lg: 11px;
-  --r-xl: 14px;
-  --r-2xl: 20px;
+  --r-sm: 8px;
+  --r-md: 11px;
+  --r-lg: 14px;
+  --r-xl: 18px;
+  --r-2xl: 22px;
   --fb-shadow-pop: 0 18px 44px -10px rgb(20 20 30 / 0.2), 0 4px 12px -4px rgb(20 20 30 / 0.08), 0 0 0 1px rgb(20 20 30 / 0.06);
 
   --fb-bg: rgb(var(--c-canvas));
@@ -61,11 +61,10 @@
   /* The tool's name sits in the top bar, so the studio gets the height. */
   --fb-head: 0px;
 
-  /* The main button: a soft sheen on ink, so it reads as something to press. */
-  --btn: linear-gradient(180deg, #2b2b2f, #1b1b1e);
-  --btn-hover: linear-gradient(180deg, #3a3a3f, #29292d);
+  --btn: #0f0e11;
+  --btn-hover: #2d2b31;
   --btn-text: #ffffff;
-  --btn-shadow: inset 0 1px 0 rgb(255 255 255 / 0.1), 0 1px 2px rgb(20 20 30 / 0.22);
+  --btn-shadow: none;
   --key-shadow: 0 1px 2px rgb(20 20 30 / 0.1), 0 0 0 1px rgb(20 20 30 / 0.05);
   --soft-shadow: 0 1px 2px rgb(20 20 30 / 0.05);
 
@@ -99,10 +98,10 @@
   --c-danger: 250 122 112;
   --c-danger-soft: 74 38 35;
   --fb-shadow-pop: 0 22px 56px -10px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.09);
-  --btn: linear-gradient(180deg, #f7f7f9, #e7e7eb);
-  --btn-hover: #dddde2;
+  --btn: #f1f0ee;
+  --btn-hover: #ffffff;
   --btn-text: #17171a;
-  --btn-shadow: inset 0 1px 0 #ffffff, 0 1px 2px rgb(0 0 0 / 0.5);
+  --btn-shadow: none;
   --key-shadow: 0 1px 2px rgb(0 0 0 / 0.35), inset 0 1px 0 rgb(255 255 255 / 0.06);
   --soft-shadow: none;
   color-scheme: dark;
@@ -206,26 +205,26 @@
   background: var(--btn);
   color: var(--btn-text);
   box-shadow: var(--btn-shadow);
-  font-weight: 600;
-  letter-spacing: -0.012em;
+  font-weight: 500;
+  letter-spacing: -0.008em;
   text-transform: none;
-  transition: transform 0.12s, filter 0.15s, opacity 0.15s;
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.18s, opacity 0.15s;
 }
 :root[data-app] .fb-run {
-  min-height: 44px;
+  min-height: 46px;
   align-items: center;
   justify-content: center;
   gap: 9px;
-  padding: 0 18px;
-  border-radius: var(--r-lg);
-  font-size: 14.5px;
+  padding: 0 22px;
+  border-radius: 999px;
+  font-size: 15px;
   text-align: center;
 }
-:root[data-app] .fb-btn { height: 36px; padding: 0 14px; border-radius: var(--r-md); font-size: 13.5px; }
+:root[data-app] .fb-btn { height: 38px; padding: 0 16px; border-radius: 999px; font-size: 14px; }
 :root[data-app] .fb-run::before,
 :root[data-app] .fb-btn::before { display: none; }
 :root[data-app] :is(.fb-run, .fb-btn):hover:not(:disabled) { background: var(--btn-hover); }
-:root[data-app] :is(.fb-run, .fb-btn):active:not(:disabled) { transform: scale(0.985); }
+:root[data-app] :is(.fb-run, .fb-btn):active:not(:disabled) { transform: scale(0.97); }
 :root[data-app] .fb-run > .fb-run-icon,
 :root[data-app] .fb-run[data-tone] > .fb-run-icon { width: auto; background: none; }
 :root[data-app] .fb-run > .fb-run-icon svg { width: 17px; height: 17px; stroke-width: 2.1; }

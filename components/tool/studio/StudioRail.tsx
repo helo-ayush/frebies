@@ -86,7 +86,7 @@ export function StudioRail({
     <aside
       ref={asideRef}
       aria-label={label}
-      className={`relative flex min-h-0 min-w-0 flex-col border-t border-line bg-panel lg:border-l lg:border-t-0 ${
+      className={`relative flex min-h-0 min-w-0 flex-col bg-canvas ${
         sticky ? "" : "lg:h-full"
       } ${className}`}
     >
@@ -98,11 +98,11 @@ export function StudioRail({
         {action ? <ActionDock pinned={pinActionOnMobile}>{action}</ActionDock> : null}
         <div
           tabIndex={0}
-          className="studio-rail min-h-0 flex-1 px-4 py-5 outline-none sm:px-5 lg:overflow-y-auto lg:focus-visible:ring-2 lg:focus-visible:ring-inset lg:focus-visible:ring-accent"
+          className="studio-rail min-h-0 flex-1 px-4 pb-6 pt-4 outline-none sm:px-5 lg:overflow-y-auto lg:focus-visible:ring-2 lg:focus-visible:ring-inset lg:focus-visible:ring-accent"
         >
           {children}
         </div>
-        {footer ? <div className="shrink-0 border-t border-line bg-panel px-4 py-4 sm:px-5">{footer}</div> : null}
+        {footer ? <div className="shrink-0 bg-canvas px-4 py-4 sm:px-5">{footer}</div> : null}
       </div>
 
       <button

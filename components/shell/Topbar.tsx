@@ -35,7 +35,7 @@ function usePageName(): string | null {
   return PAGE_NAMES[parts[0]] ?? getCategory(parts[0] ?? "")?.name ?? null;
 }
 
-const ICON_KEY = "place-items-center rounded-md text-muted transition-colors hover:bg-hover hover:text-ink";
+const ICON_KEY = "place-items-center rounded-full text-muted transition-colors hover:bg-hover hover:text-ink";
 
 export function Topbar({
   navOpen,
@@ -64,7 +64,7 @@ export function Topbar({
 
   return (
     <header
-      className={`fixed right-0 top-0 z-40 grid h-[var(--fb-bar)] grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-line bg-panel pl-2 pr-2.5 max-lg:left-0 lg:left-[var(--fb-side)] lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:pl-3 lg:pr-4 ${
+      className={`fixed right-0 top-0 z-40 grid h-[var(--fb-bar)] grid-cols-[minmax(0,1fr)_auto] items-center gap-3 bg-canvas pl-2 pr-2.5 max-lg:left-0 lg:left-[var(--fb-side)] lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:pl-3 lg:pr-4 ${
         still ? "" : "transition-[left] duration-200 motion-reduce:transition-none"
       }`}
     >
@@ -91,14 +91,14 @@ export function Topbar({
         >
           <PanelLeft size={18} strokeWidth={1.9} aria-hidden />
         </button>
-        {name ? <p className="min-w-0 truncate text-[14.5px] font-semibold">{name}</p> : null}
+        {name ? <p className="min-w-0 truncate text-[15px] font-medium">{name}</p> : null}
       </div>
 
       <button
         type="button"
         onClick={onSearch}
         aria-label="Search tools"
-        className={`hidden h-9 w-[clamp(220px,22vw,340px)] items-center gap-2.5 rounded-lg border border-line bg-canvas px-3 text-left text-[13.5px] text-faint transition-colors hover:border-line-strong hover:text-muted lg:flex ${dashboard ? "lg:invisible" : ""}`}
+        className={`hidden h-9 w-[clamp(220px,22vw,340px)] items-center gap-2.5 rounded-full bg-hover px-3.5 text-left text-[14px] text-faint transition-colors hover:bg-active hover:text-muted lg:flex ${dashboard ? "lg:invisible" : ""}`}
       >
         <Search size={16} strokeWidth={2} className="shrink-0" aria-hidden />
         <span className="flex-1">Search tools</span>
@@ -115,7 +115,7 @@ export function Topbar({
           <>
             <Link
               href={`/sign-in${authSuffix}`}
-              className="inline-flex h-9 items-center whitespace-nowrap rounded-md px-3 text-[13.5px] font-semibold transition-colors hover:bg-hover max-sm:hidden"
+              className="inline-flex h-9 items-center whitespace-nowrap rounded-full px-3.5 text-[14px] font-medium transition-colors hover:bg-hover max-sm:hidden"
             >
               Sign in
             </Link>

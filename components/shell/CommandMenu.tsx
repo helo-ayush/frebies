@@ -122,13 +122,13 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
               aria-selected={on}
               onPointerMove={() => setActive(index)}
               onClick={() => go(row)}
-              className={`command-option flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left ${on ? "bg-active" : ""}`}
+              className={`command-option flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left ${on ? "bg-active" : ""}`}
             >
               {row.kind === "tool" ? (
                 <>
                   <AppIconTile path={row.tool.path} size={17} className="h-9 w-9 rounded-md" />
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[14px] font-semibold">{row.tool.name}</span>
+                    <span className="block text-[15px] font-medium">{row.tool.name}</span>
                     <span className="block truncate text-[13px] text-muted">{row.tool.tagline}</span>
                   </span>
                   <span className={`shrink-0 text-[12.5px] ${on ? "text-muted" : "text-faint"}`}>

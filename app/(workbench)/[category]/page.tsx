@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { Clay } from "@/components/clay/Clay";
 import { ToolCards } from "@/components/dashboard/ToolCards";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { categories, getCategory, toolsForCategory } from "@/lib/registry/tools";
@@ -26,11 +27,21 @@ export default async function CategoryPage({ params }: CategoryParams) {
   if (!category) notFound();
 
   return (
-    <div className="mx-auto max-w-[1180px] px-[var(--fb-pad)] pb-16 pt-[clamp(24px,5vh,56px)]">
+    <div className="mx-auto max-w-[1240px] px-[var(--fb-pad)] pb-20 pt-1 lg:pt-2">
       <JsonLd data={categoryJsonLd(category)} />
-      <h1 className="text-[clamp(25px,2.7vw,32px)] font-semibold !tracking-[-0.03em]">{category.title}</h1>
-      <p className="mb-8 mt-1.5 max-w-[640px] text-[15px] leading-[1.5] text-muted">{category.description}</p>
-      <ToolCards tools={toolsForCategory(category.slug)} />
+      <header data-room={category.slug} data-clay-area data-light className="desk is-short">
+        <Clay name={SIGN[category.slug]} eager lively playable className="desk-clay" />
+        <div className="desk-words">
+          <h1 className="app-h1">{category.title}</h1>
+          <p className="mt-4 max-w-[46ch] text-[16px] leading-[1.5] text-[color:var(--on-room-2)] [text-wrap:pretty]">{category.description}</p>
+        </div>
+      </header>
+      <div className="mt-6">
+        <ToolCards tools={toolsForCategory(category.slug)} />
+      </div>
     </div>
   );
 }
+
+/** The object at the top of each kind's page. */
+const SIGN = { image: "/image/convert", document: "/document/merge-pdf", audio: "/audio/vocal-remover", video: "/video/dubbing" } as const;

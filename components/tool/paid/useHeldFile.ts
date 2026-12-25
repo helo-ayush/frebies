@@ -5,10 +5,11 @@ import { usePathname } from "next/navigation";
 import { dropHeldFile, readHeldFile } from "@/lib/held-file";
 
 /**
- * Puts the file (and settings) a guest left behind at the sign-in gate back on
- * the stage. `file` is what the tool has loaded now.
+ * Puts a file that was carried here on the stage: dropped on the dashboard or the
+ * home page, or left behind (with its settings) at the sign-in gate. `file` is what
+ * the tool has loaded now.
  */
-export function useHeldFile(file: File | null, restore: (file: File, settings: unknown) => void) {
+export function useHeldFile(file: File | null, restore: (file: File, settings: unknown, more: File[]) => void) {
   const pathname = usePathname();
   const latest = useRef({ file, restore });
   latest.current = { file, restore };
@@ -19,7 +20,7 @@ export function useHeldFile(file: File | null, restore: (file: File, settings: u
     void readHeldFile(pathname).then((held) => {
       if (off || !held) return;
       void dropHeldFile(pathname);
-      if (!latest.current.file) latest.current.restore(held.file, held.settings);
+      if (!latest.current.file) latest.current.restore(held.file, held.settings, held.more ?? []);
     });
     return () => {
       off = true;

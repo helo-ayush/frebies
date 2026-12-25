@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { ChevronDown, Coins, LayoutGrid, X } from "lucide-react";
 import { useAuthSession } from "@/components/auth/AuthContext";
 import { LogoMark } from "@/components/brand/Wordmark";
+import { roomOf } from "@/components/clay/rooms";
 import { AppIcon } from "@/components/icons/AppIcon";
 import { seamLabel } from "@/components/ui/Seam";
 import { categories, toolsForCategory, type CategorySlug, type Tool } from "@/lib/registry/tools";
@@ -81,7 +82,7 @@ function useGlide() {
     mark: spot ? (
       <span
         aria-hidden
-        className={`pointer-events-none absolute left-3 right-3 top-0 rounded-md bg-hover transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+        className={`pointer-events-none absolute left-3 right-3 top-0 rounded-full bg-active/70 transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
           spot.on ? "" : "opacity-0"
         }`}
         style={{ height: spot.height, transform: `translateY(${spot.top}px)` }}
@@ -166,7 +167,7 @@ export function Sidebar({
       <aside
         id="workbench-sidebar"
         aria-label="Tools"
-        className={`fixed inset-y-0 left-0 z-40 hidden w-[var(--fb-side)] flex-col border-r border-line bg-side lg:flex ${
+        className={`fixed inset-y-0 left-0 z-40 hidden w-[var(--fb-side)] flex-col bg-side lg:flex ${
           still ? "" : "transition-[width] duration-200 motion-reduce:transition-none"
         }`}
       >
@@ -277,7 +278,7 @@ function Body({
 }) {
   const glide = useGlide();
   const baseId = useId();
-  const row = roomy ? "h-10 text-[14.5px]" : "h-9 text-[13.5px]";
+  const row = roomy ? "h-11 text-[15px]" : "h-9 text-[14px]";
   const home = pathname === "/dashboard";
   return (
       <div ref={listRef} data-side-list onKeyDown={onListKeys} {...glide.on} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-6 pt-1 [mask-image:linear-gradient(#000_calc(100%-24px),transparent)]">
@@ -287,8 +288,8 @@ function Body({
           onClick={onNavigate}
           aria-current={home ? "page" : undefined}
           data-glide
-          className={`relative flex items-center gap-2.5 rounded-md px-2.5 transition-colors ${row} ${
-            home ? "bg-active font-semibold" : "font-medium text-muted hover:text-ink"
+          className={`relative flex items-center gap-2.5 rounded-full px-3 transition-colors ${row} ${
+            home ? "bg-ink font-medium text-on-ink" : "text-muted hover:text-ink"
           }`}
         >
           <LayoutGrid size={17} strokeWidth={1.9} className="shrink-0" aria-hidden />
@@ -305,7 +306,7 @@ function Body({
                 onClick={() => groups.toggle(category.slug)}
                 aria-expanded={unfolded}
                 aria-controls={panelId}
-                className="group flex h-7 w-full items-center gap-1 max-lg:h-9 rounded-md px-2.5 text-left text-[12px] font-semibold text-faint transition-colors hover:text-ink"
+                className="group flex h-7 w-full items-center gap-1 max-lg:h-9 rounded-full px-3 text-left text-[13px] font-medium text-faint transition-colors hover:text-ink"
               >
                 {category.name}
                 <ChevronDown
@@ -361,13 +362,14 @@ function ToolRow({ tool, on, row, onNavigate }: { tool: Tool; on: boolean; row: 
         aria-current={on ? "page" : undefined}
         title={`${tool.name} (${tool.status === "soon" ? "Coming soon" : seamLabel(tool)})`}
         data-glide
-        className={`relative flex items-center gap-2.5 rounded-md pl-2.5 pr-2 transition-colors ${row} ${
-          on ? "bg-active font-semibold text-ink" : "font-medium text-muted hover:text-ink"
+        data-room={roomOf(tool.path)}
+        className={`relative flex items-center gap-2.5 rounded-full pl-3 pr-2.5 transition-colors ${row} ${
+          on ? "side-on font-medium" : "text-muted hover:text-ink"
         }`}
       >
         <AppIcon path={tool.path} size={17} className="shrink-0" />
         <span className="min-w-0 flex-1 truncate">{tool.name}</span>
-        {tag ? <span className={`rounded-[5px] px-[5px] py-px text-[11px] font-medium ${on ? "bg-key text-ink" : "bg-active text-muted"}`}>{tag}</span> : null}
+        {tag ? <span className={`text-[12px] ${on ? "opacity-70" : "text-faint"}`}>{tag}</span> : null}
       </Link>
     </li>
   );
@@ -388,11 +390,11 @@ function RailKey({
   slot?: string;
   children: ReactNode;
 }) {
-  const look = `grid h-9 w-10 shrink-0 place-items-center rounded-md transition-colors ${
-    active ? "bg-active text-ink" : "text-muted hover:bg-hover hover:text-ink"
+  const look = `grid h-9 w-10 shrink-0 place-items-center rounded-full transition-colors ${
+    active ? "side-on" : "text-muted hover:bg-hover hover:text-ink"
   }`;
   return href ? (
-    <Link href={href} title={label} aria-label={label} aria-current={active ? "page" : undefined} className={look}>
+    <Link href={href} title={label} aria-label={label} aria-current={active ? "page" : undefined} data-room={roomOf(href)} className={look}>
       {children}
     </Link>
   ) : (
@@ -427,8 +429,8 @@ function Foot({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () =
         href="/pricing"
         onClick={onNavigate}
         aria-current={pricing ? "page" : undefined}
-        className={`flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[13.5px] font-medium transition-colors max-lg:h-10 ${
-          pricing ? "bg-active text-ink" : "text-muted hover:bg-hover hover:text-ink"
+        className={`flex h-9 items-center gap-2.5 rounded-full px-3 text-[14px] transition-colors max-lg:h-10 ${
+          pricing ? "bg-ink text-on-ink" : "text-muted hover:bg-hover hover:text-ink"
         }`}
       >
         <Coins size={17} strokeWidth={1.9} className="shrink-0" aria-hidden />

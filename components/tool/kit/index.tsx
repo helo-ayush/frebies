@@ -107,7 +107,7 @@ export function ToolTabs<T extends string>({
   label: string;
 }) {
   return (
-    <div role="group" aria-label={label} className="flex rounded-lg bg-active p-[3px]">
+    <div role="group" aria-label={label} className="flex rounded-full bg-active p-[3px]">
       {options.map((option) => {
         const active = option.value === value;
         return (
@@ -117,7 +117,7 @@ export function ToolTabs<T extends string>({
             aria-pressed={active}
             title={option.title}
             onClick={() => onChange(option.value)}
-            className={`inline-flex h-[30px] items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors max-lg:h-9 ${
+            className={`inline-flex h-[32px] items-center gap-1.5 rounded-full px-3.5 text-[13.5px] font-medium transition-colors max-lg:h-9 ${
               active ? ON : "text-muted hover:text-ink"
             }`}
           >
@@ -156,7 +156,7 @@ export function ToolIcon({
       aria-pressed={active}
       title={label}
       data-slot={slot}
-      className={`grid h-9 w-9 shrink-0 place-items-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-35 ${
+      className={`grid h-9 w-9 shrink-0 place-items-center rounded-full transition-colors disabled:pointer-events-none disabled:opacity-35 ${
         active ? "bg-active text-ink" : "text-muted hover:bg-hover hover:text-ink"
       } ${className}`}
     >
@@ -194,8 +194,8 @@ export function ToolText({
       disabled={disabled}
       title={title}
       data-compact={(compact && Boolean(icon)) || undefined}
-      className={`inline-flex h-9 items-center gap-2 rounded-md text-[13px] font-medium transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-40 max-lg:h-10 ${
-        quiet ? "px-2.5 text-muted hover:text-ink" : "border border-line-strong bg-raised px-3"
+      className={`inline-flex h-9 items-center gap-2 rounded-full text-[13.5px] font-medium transition-colors hover:bg-hover disabled:pointer-events-none disabled:opacity-40 max-lg:h-10 ${
+        quiet ? "px-3 text-muted hover:text-ink" : "border border-line bg-raised px-3.5"
       } ${className}`}
     >
       {icon}
@@ -238,10 +238,10 @@ export function ActionDock({
     <div
       ref={ref}
       data-slot="action-dock"
-      className={`shrink-0 border-line bg-panel px-4 py-4 sm:px-5 lg:border-b ${
+      className={`shrink-0 border-line bg-canvas px-4 pb-3 pt-3 sm:px-5 lg:pt-1 ${
         pinned
           ? "max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-30 max-lg:border-t max-lg:px-3 max-lg:pb-[max(0.75rem,env(safe-area-inset-bottom))] max-lg:pt-3"
-          : "border-b"
+          : ""
       } ${className}`}
     >
       {children}
@@ -515,8 +515,8 @@ export function ResultButton({
   /** Accessible name when there is only an icon. */
   label?: string;
 }) {
-  const look = `inline-flex h-9 min-w-9 items-center justify-center gap-2 rounded-md px-3 text-[13.5px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-45 ${
-    loud ? "fb-btn !h-9 !text-[13.5px]" : "border border-line-strong bg-raised hover:bg-hover"
+  const look = `inline-flex h-9 min-w-9 items-center justify-center gap-2 rounded-full px-3.5 text-[13.5px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-45 ${
+    loud ? "fb-btn !h-9 !text-[13.5px]" : "border border-line bg-raised hover:bg-hover"
   }`;
   // In a narrow band only the icon stays: the big download key is in view anyway.
   const text = children ? icon ? <span className="fb-result-text">{children}</span> : children : null;
@@ -680,13 +680,13 @@ export function Segmented<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className={`relative isolate grid auto-cols-fr grid-flow-col rounded-lg bg-active p-[3px] ${className}`}
+      className={`relative isolate grid auto-cols-fr grid-flow-col rounded-full bg-hover p-[4px] ${className}`}
     >
       {at >= 0 ? (
         <span
           aria-hidden
-          className="absolute inset-y-[3px] left-[3px] -z-[1] rounded-md bg-key transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
-          style={{ width: `calc((100% - 6px) / ${options.length})`, transform: `translateX(${at * 100}%)` }}
+          className="absolute inset-y-[4px] left-[4px] -z-[1] rounded-full bg-key transition-transform duration-500 ease-[cubic-bezier(0.3,1.36,0.5,1)] motion-reduce:transition-none"
+          style={{ width: `calc((100% - 8px) / ${options.length})`, transform: `translateX(${at * 100}%)` }}
         />
       ) : null}
       {options.map((option) => {
@@ -700,7 +700,7 @@ export function Segmented<T extends string>({
             title={option.title}
             disabled={disabled || option.disabled}
             onClick={() => onChange(option.value)}
-            className={`min-w-0 truncate rounded-md px-1.5 text-[13.5px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-45 h-8 max-lg:h-9 ${
+            className={`min-w-0 truncate rounded-full px-1.5 text-[14px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-45 h-9 ${
               active ? "text-ink" : "text-muted hover:text-ink"
             }`}
           >
@@ -736,13 +736,13 @@ export function OptionCard({
       aria-pressed={active}
       onClick={onClick}
       disabled={disabled}
-      className={`flex w-full items-center gap-3 rounded-lg border px-3.5 py-2.5 text-left transition-colors disabled:pointer-events-none disabled:opacity-45 ${
-        active ? "border-ink bg-hover" : "border-line-strong bg-raised hover:border-faint/70"
+      className={`flex w-full items-center gap-3 px-4 py-3 text-left disabled:pointer-events-none disabled:opacity-45 app-key ${
+        active ? "is-on" : ""
       } ${className}`}
     >
       {icon ? <span className="shrink-0 text-muted">{icon}</span> : null}
       <span className="min-w-0 flex-1">
-        <span className="block text-[14px] font-semibold">{title}</span>
+        <span className="block text-[14.5px] font-medium text-ink">{title}</span>
         {detail ? (
           <span className="mt-0.5 block text-[13px] leading-snug text-muted">{detail}</span>
         ) : null}
