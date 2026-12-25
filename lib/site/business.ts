@@ -103,7 +103,7 @@ export const RESPONSE_TIMES = {
 } as const;
 
 /** The date printed as "Last updated" on the policy pages (YYYY-MM-DD). */
-export const POLICY_UPDATED = "2026-12-10";
+export const POLICY_UPDATED = "2026-12-26";
 
 // ---------------------------------------------------------------------------------------------------------
 // Reading the values
