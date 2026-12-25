@@ -12,9 +12,9 @@ export interface SwitchProps extends ComponentPropsWithoutRef<typeof SwitchPrimi
   label?: string;
 }
 
-/** Track inner width (42 - 6 padding) minus the 18px thumb; keep in sync with switch.module.css. */
-const size = 18;
-const travel = 18;
+/** Track inner width (48 - 6 padding) minus the 22px thumb; keep in sync with switch.module.css. */
+const size = 22;
+const travel = 20;
 /** How far the thumb widens toward the other side while pressed. */
 const stretch = 5;
 /** Critically damped: the thumb lands on its end without overshooting the state it reports. */

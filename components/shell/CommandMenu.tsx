@@ -3,7 +3,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { LayoutGrid, Search, X } from "lucide-react";
-import { AppIconTile } from "@/components/icons/AppIcon";
+import { Clay } from "@/components/clay/Clay";
+import { roomOf } from "@/components/clay/rooms";
+import { AppIcon } from "@/components/icons/AppIcon";
 import { seamLabel } from "@/components/ui/Seam";
 import { categories, tools, type Tool } from "@/lib/registry/tools";
 import { searchTools } from "@/lib/search/tools";
@@ -46,6 +48,8 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
     return [...ranked, ...pages];
   }, [query]);
 
+  const picked = rows[active]?.kind === "tool" ? rows[active].tool : null;
+
   useEffect(() => setActive(0), [query]);
 
   useEffect(() => {
@@ -69,9 +73,9 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
         if (event.target === dialogRef.current) onClose();
       }}
       aria-label="Search tools"
-      className="command-overlay mx-auto mb-auto mt-[min(12vh,110px)] w-[min(600px,calc(100vw-24px))] overflow-hidden rounded-2xl border-0 bg-raised p-0 text-ink shadow-pop"
+      className="command-overlay mx-auto mb-auto mt-[min(12vh,110px)] w-[min(820px,calc(100vw-24px))] overflow-hidden rounded-[26px] border-0 bg-raised p-0 text-ink shadow-pop"
     >
-      <div className="flex h-[54px] items-center border-b border-line pl-4 pr-2">
+      <div className="flex h-[62px] items-center pl-6 pr-3">
         <Search size={18} strokeWidth={2} className="shrink-0 text-faint" aria-hidden />
         <input
           ref={inputRef}
@@ -95,20 +99,21 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
           aria-activedescendant={rows.length > 0 ? `${listId}-${active}` : undefined}
           aria-label="Search tools or pages"
           placeholder="Search for a tool or a job"
-          className="h-full w-full bg-transparent px-3 text-[16px] outline-none placeholder:text-faint focus-visible:outline-none"
+          className="h-full w-full bg-transparent px-3 text-[17px] outline-none placeholder:text-faint focus-visible:outline-none"
         />
         <button
           type="button"
           onClick={onClose}
           aria-label="Close search"
           data-slot="dialog-close"
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-faint transition-colors hover:bg-hover hover:text-ink"
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-faint transition-colors hover:bg-hover hover:text-ink"
         >
           <X size={17} strokeWidth={2} aria-hidden />
         </button>
       </div>
 
-      <div ref={listRef} id={listId} role="listbox" aria-label="Results" className="studio-rail max-h-[min(58vh,460px)] overflow-y-auto p-1.5">
+      <div className="flex h-[min(58vh,440px)] gap-2 p-2 pt-0">
+      <div ref={listRef} id={listId} role="listbox" aria-label="Results" className="studio-rail min-w-0 flex-1 overflow-y-auto">
         {rows.map((row, index) => {
           const on = index === active;
           const key = row.kind === "tool" ? row.tool.path : `page-${row.path}`;
@@ -122,11 +127,11 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
               aria-selected={on}
               onPointerMove={() => setActive(index)}
               onClick={() => go(row)}
-              className={`command-option flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left ${on ? "bg-active" : ""}`}
+              className={`command-option flex w-full items-center gap-3 rounded-[18px] px-3 py-2.5 text-left ${on ? "bg-hover" : ""}`}
             >
               {row.kind === "tool" ? (
                 <>
-                  <AppIconTile path={row.tool.path} size={17} className="h-9 w-9 rounded-md" />
+                  <AppIcon path={row.tool.path} size={19} className={`mx-2 shrink-0 ${on ? "" : "text-muted"}`} />
                   <span className="min-w-0 flex-1">
                     <span className="block text-[15px] font-medium">{row.tool.name}</span>
                     <span className="block truncate text-[13px] text-muted">{row.tool.tagline}</span>
@@ -149,10 +154,23 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
 
         {rows.length === 0 ? (
           <div className="px-5 py-12 text-center">
-            <p className="text-[15px] font-medium">No tool for that yet</p>
-            <p className="mt-1 text-[14px] text-muted">Try a format, a file type or the job itself.</p>
+            <p className="app-h3">No tool for that yet</p>
+            <p className="mt-1 text-[14.5px] text-muted">Try a format, a file type or the job itself.</p>
           </div>
         ) : null}
+      </div>
+      {/* The picked tool, doing its job. */}
+      {open ? (
+        <div data-room={picked ? roomOf(picked.path) : "plain"} data-clay-area className="relative hidden w-[300px] shrink-0 overflow-hidden rounded-[20px] transition-colors duration-300 md:block" style={{ background: "var(--room)", color: "var(--on-room)" }}>
+          <Clay key={picked?.path ?? "nothing"} name={picked?.path ?? (rows.length ? "catcher" : "nothing")} job={picked ? 1 : 0} fit={{ base: picked ? 96 : 24, top: 16 }} />
+          {picked ? (
+            <div className="absolute inset-x-5 bottom-5">
+              <p className="text-[22px] leading-tight tracking-[-0.03em] [font-family:var(--font-host)] [font-weight:350]">{picked.name}</p>
+              <p className="mt-1 text-[14px] text-[color:var(--on-room-2)]">{picked.status === "soon" ? "Coming soon" : seamLabel(picked)}</p>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       </div>
     </dialog>
   );

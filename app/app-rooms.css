@@ -144,3 +144,9 @@
 :root[data-app="dark"] .credit-card { background: rgb(var(--c-raised)); }
 :root[data-app] .credit-card:hover .app-count { background: none; }
 :root[data-app] .credit-coin { left: 44%; bottom: 30%; }
+
+/* ---------- The result in the rail ---------- */
+:root[data-app] .outcome { display: flex; width: 100%; min-width: 0; flex-direction: column; gap: 10px; padding: 10px 0 4px; }
+:root[data-app] .outcome-bar { display: block; height: 12px; border-radius: 99px; background: rgb(var(--c-active)); overflow: hidden; }
+:root[data-app] .outcome-bar > span { display: block; height: 100%; border-radius: 99px; background: var(--room); transition: width 0.7s cubic-bezier(0.3, 1.2, 0.5, 1); }
+@media (max-width: 1023px) { :root[data-app] .outcome { gap: 4px; padding: 2px 0 0; } :root[data-app] .outcome .app-big { font-size: 30px !important; } :root[data-app] .outcome-bar { display: none; } }
