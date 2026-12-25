@@ -39,6 +39,8 @@ interface Item {
   spec: ClaySpec; piece: Piece | null; scene: THREE.Scene; camera: THREE.PerspectiveCamera; key: THREE.DirectionalLight; sky: THREE.HemisphereLight; floor: THREE.Mesh; rug: THREE.Mesh | null; out: CanvasRenderingContext2D;
   w: number; h: number; seen: boolean; dirty: boolean; dead: boolean; awake: number; owed: number; shown: boolean;
   pitch: Spring; turn: Spring; open: Spring; job: number;
+  /** Seconds this object has been awake. It starts at zero, the pose of its still picture, and stands still while the object rests. */
+  clock: number;
   pt: { x: number; y: number; inside: boolean; down: boolean; id: number; sx: number; sy: number; moved: boolean };
   feel: PieceFeel; off(): void;
 }
@@ -50,7 +52,7 @@ class Engine {
   private renderer: THREE.WebGLRenderer;
   private env: THREE.WebGLRenderTarget;
   private items = new Set<Item>();
-  private raf = 0; private last = 0; private time = 0; private dead = false; private turnNow = 0;
+  private raf = 0; private last = 0; private dead = false; private turnNow = 0;
   private ratio = Math.min(window.devicePixelRatio || 1, 1.5);
   private ray = new THREE.Raycaster(); private ndc = new THREE.Vector2(); private plane = new THREE.Plane(); private hit = new THREE.Vector3(); private nrm = new THREE.Vector3(); private mid = new THREE.Vector3(); private dir = new THREE.Vector3();
   private io: IntersectionObserver; private ro: ResizeObserver; private theme: MutationObserver;
@@ -79,7 +81,7 @@ class Engine {
     const item: Item = {
       spec, piece: null, scene, camera: new THREE.PerspectiveCamera(21, 1, 1, 60), key, sky, floor, rug: null, out: spec.canvas.getContext("2d")!,
       w: 1, h: 1, seen: false, dirty: true, dead: false, awake: 0, owed: 0, shown: false,
-      pitch: new Spring(0.13, 40, 12), turn: new Spring(0, 40, 12), open: new Spring(0, 120, 13), job: 0,
+      pitch: new Spring(0.13, 40, 12), turn: new Spring(0, 40, 12), open: new Spring(0, 120, 13), job: 0, clock: 0,
       pt: { x: 0, y: 0, inside: false, down: false, id: -1, sx: 0, sy: 0, moved: false },
       feel: { px: 0, py: 0, near: 0, job: 0, open: 0, held: false, time: 0, calm: calm() }, off: () => {},
     };
@@ -97,7 +99,7 @@ class Engine {
       item.rug = contact(piece.size.x * 1.4, piece.size.z * 2.6); item.rug.position.y = 0.004; item.rug.rotation.z = piece.yaw;
       scene.add(piece.root, item.rug);
       this.colours(item); this.measure(item);
-      this.step(item, 0.001); this.settle(item); this.step(item, 0); this.settle(item);
+      this.rest(item);
       await this.renderer.compileAsync(scene, item.camera);
       item.dirty = true; this.wake();
     }).catch((error) => { if (!item.dead) console.warn("clay:", error); });
@@ -127,6 +129,8 @@ class Engine {
     const m = item.floor.material as THREE.ShadowMaterial; m.color.set(shade); m.opacity = Number(css.getPropertyValue("--clay-depth")) || 0.5;
     if (item.rug) { const r = item.rug.material as THREE.MeshBasicMaterial; r.color.set(shade); r.opacity = m.opacity; }
     item.sky.groundColor.set(floor);
+    // An object may answer to the colour of its room.
+    item.piece?.tint.color.value.set(floor);
     item.dirty = true; this.wake();
   }
 
@@ -192,10 +196,13 @@ class Engine {
     frameIn(item.camera, item.w, item.h, { top: fit.top ?? 0, base: fit.base ?? 0, left: fit.left ?? 0, tall: p.tall / grow, across: p.across / grow, mid: p.size.y / 2, pitch: item.pitch.x, turn: item.turn.x });
     let near = 0;
     if (live) { const l = this.face(item); if (l) { near = clamp(1 - Math.hypot(Math.max(0, Math.abs(l.x) - p.size.x / 2), Math.max(0, Math.abs(l.y) - p.size.y / 2)) / 1.2); f.px = clamp(l.x, -3, 3); f.py = clamp(l.y, -2.4, 2.4); } }
-    f.near = near; f.job = item.job; f.open = clamp(item.open.x, 0, 1.2); f.held = item.pt.down; f.time = this.time;
+    f.near = near; f.job = item.job; f.open = clamp(item.open.x, 0, 1.2); f.held = item.pt.down; f.time = item.clock;
     p.step(dt, f);
   }
   private settle(item: Item) { [item.pitch, item.turn, item.open].forEach((s) => s.set(s.to)); item.piece!.settle(); }
+
+  /** Straight to where everything ends. Springs that follow other springs need a few turns. */
+  private rest(item: Item) { this.step(item, 0.001); for (let i = 0; i < 3; i++) { this.settle(item); this.step(item, 0); } }
 
   private draw(item: Item) {
     const { canvas } = item.spec, w = canvas.width, h = canvas.height, r = this.renderer;
@@ -208,7 +215,7 @@ class Engine {
 
   private frame = (now: number) => {
     this.raf = 0; if (this.dead) return;
-    const gap = Math.min(now - this.last, 50); this.last = now; this.time += gap / 1000;
+    const gap = Math.min(now - this.last, 50); this.last = now;
     let any = false, budget = 5; const list = [...this.items], from = this.turnNow++ % Math.max(1, list.length);
     for (let n = 0; n < list.length; n++) {
       const item = list[(from + n) % list.length];
@@ -220,8 +227,9 @@ class Engine {
       if ((breathing && item.owed < 31) || budget <= 0) continue;
       budget--;
       let t = item.owed / 1000; item.owed = 0;
-      if (item.feel.calm) { this.step(item, 0.001); this.settle(item); this.step(item, 0); }
-      else while (t > 0) { const s = Math.min(t, 0.01); this.step(item, s); t -= s; }
+      const ticking = item.spec.lively || now < item.awake;
+      if (item.feel.calm) this.rest(item);
+      else while (t > 0) { const s = Math.min(t, 0.01); if (ticking) item.clock += s; this.step(item, s); t -= s; }
       this.draw(item);
     }
     if (any) this.raf = requestAnimationFrame(this.frame);

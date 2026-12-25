@@ -2,11 +2,14 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { ClayFit, ClayHandle } from "./engine";
-import { stillOf } from "./objects";
+import { shapeOf, stillOf } from "./objects";
 import "./clay.css";
 
 /** A still that failed before React was listening would show the browser's broken-picture box. */
 const hideBroken = (img: HTMLImageElement | null) => { if (img?.complete && img.naturalWidth === 0 && img.currentSrc) img.style.visibility = "hidden"; };
+
+/** The stills were taken at this size of the object, in pictures 1.8 times as wide as high (.claude/land-kit/stills.mjs). */
+const STILL = { grow: 1.1, wide: 1.8 };
 
 /**
  * A clay object: a tool's path ("/image/compress") or an extra ("coin"). It fills its box, throws its shadow in
@@ -41,10 +44,13 @@ export function Clay({
       }, 60);
     }, { rootMargin: "300px" });
     io.observe(node);
+    // The desk changes room when it is given a file.
+    const room = area.closest("[data-room]"), painter = new MutationObserver(() => handle.current?.repaint());
+    if (room) painter.observe(room, { attributes: true, attributeFilter: ["data-room"] });
     const enter = () => setOver(true), leave = () => setOver(false);
     if (eager) { area.addEventListener("pointerenter", enter); area.addEventListener("pointerleave", leave); area.addEventListener("focusin", enter); area.addEventListener("focusout", leave); }
     return () => {
-      gone = true; io.disconnect(); window.clearTimeout(idle); handle.current?.free(); handle.current = null;
+      gone = true; io.disconnect(); painter.disconnect(); window.clearTimeout(idle); handle.current?.free(); handle.current = null;
       area.removeEventListener("pointerenter", enter); area.removeEventListener("pointerleave", leave); area.removeEventListener("focusin", enter); area.removeEventListener("focusout", leave);
     };
   }, [name, eager, lively, playable]);
@@ -56,10 +62,15 @@ export function Clay({
   const { top = 0, base = 0, left = 0, grow = 1 } = fit ?? {};
   useEffect(() => { handle.current?.fit({ top, base, left, grow }); }, [top, base, left, grow]);
 
+  // The engine fits an object by its height or its width, whichever is tighter. The still follows the same rule.
+  const shape = shapeOf(name), size = (grow / STILL.grow) * Math.max(1, shape / STILL.wide);
+
   return (
     <span ref={box} aria-hidden className={`clay ${ready ? "is-ready" : ""} ${className}`} style={style}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img key={name} ref={hideBroken} src={stillOf(name)} alt="" draggable={false} loading="lazy" decoding="async" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} style={{ inset: `${top}px 0 ${base}px ${left}px`, width: left ? `calc(100% - ${left}px)` : "100%", height: `calc(100% - ${top + base}px)` }} />
+      <span className="clay-still" style={{ top, bottom: base, left, right: -left }}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img key={name} ref={hideBroken} src={stillOf(name)} alt="" draggable={false} loading="lazy" decoding="async" onError={(e) => { e.currentTarget.style.visibility = "hidden"; }} style={{ height: `calc(min(100cqh, 100cqw / ${shape}) * ${size.toFixed(4)})` }} />
+      </span>
       <canvas ref={canvas} />
     </span>
   );

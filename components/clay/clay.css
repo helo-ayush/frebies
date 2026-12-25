@@ -14,8 +14,9 @@
 :root[data-app="dark"] [data-room="audio"] { --room: #12493b; --room-2: #0f3e32; --clay-floor: #12493b; --clay-shade: #01150f; }
 :root[data-app="dark"] [data-room="video"] { --room: #dfa794; --room-2: #d2967f; --clay-floor: #dfa794; --clay-shade: #7d3821; }
 
-.clay { position: absolute; inset: 0; display: block; pointer-events: none; }
+.clay { position: absolute; inset: 0; display: block; overflow: hidden; pointer-events: none; }
 .clay > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; }
-.clay > img { position: absolute; object-fit: contain; object-position: 50% 50%; user-select: none; }
+.clay-still { position: absolute; display: block; container-type: size; }
+.clay-still > img { position: absolute; left: 50%; top: 50%; width: auto; max-width: none; aspect-ratio: 9 / 5; transform: translate(-50%, -50%); user-select: none; }
 .clay.is-ready > canvas { opacity: 1; }
-.clay.is-ready > img { visibility: hidden; }
+.clay.is-ready > .clay-still { display: none; }
