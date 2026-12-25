@@ -74,32 +74,32 @@
 }
 
 :root[data-app="dark"] {
-  --c-canvas: 12 12 13;
-  --c-side: 18 18 20;
-  --c-panel: 18 18 20;
-  --c-raised: 27 27 30;
-  --c-tint: 15 15 16;
-  --c-ink: 246 246 247;
-  --c-ink-2: 219 219 223;
-  --c-on-ink: 18 18 20;
-  --c-line: 36 36 40;
-  --c-line-soft: 29 29 32;
-  --c-line-strong: 56 56 61;
-  --c-hover: 31 31 34;
-  --c-active: 42 42 46;
-  --c-key: 70 70 76;
-  --c-muted: 174 174 181;
-  --c-faint: 143 143 151;
-  --c-accent: 246 96 56;
+  --c-canvas: 28 28 31;
+  --c-side: 36 36 40;
+  --c-panel: 36 36 40;
+  --c-raised: 46 46 51;
+  --c-tint: 32 32 35;
+  --c-ink: 238 238 241;
+  --c-ink-2: 216 216 221;
+  --c-on-ink: 26 26 29;
+  --c-line: 56 56 62;
+  --c-line-soft: 48 48 53;
+  --c-line-strong: 84 84 92;
+  --c-hover: 51 51 56;
+  --c-active: 64 64 70;
+  --c-key: 95 95 103;
+  --c-muted: 193 193 200;
+  --c-faint: 168 168 176;
+  --c-accent: 247 104 65;
   --c-accent-deep: 208 62 22;
-  --c-accent-text: 255 142 110;
-  --c-accent-soft: 56 30 22;
+  --c-accent-text: 255 154 124;
+  --c-accent-soft: 74 42 32;
   --c-success: 92 202 138;
-  --c-success-soft: 20 42 30;
+  --c-success-soft: 30 58 43;
   --c-danger: 250 122 112;
-  --c-danger-soft: 54 25 23;
-  --fb-shadow-pop: 0 22px 56px -10px rgb(0 0 0 / 0.75), 0 0 0 1px rgb(255 255 255 / 0.08);
-  --btn: linear-gradient(180deg, #ffffff, #efeff2);
+  --c-danger-soft: 74 38 35;
+  --fb-shadow-pop: 0 22px 56px -10px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.09);
+  --btn: linear-gradient(180deg, #f7f7f9, #e7e7eb);
   --btn-hover: #dddde2;
   --btn-text: #17171a;
   --btn-shadow: inset 0 1px 0 #ffffff, 0 1px 2px rgb(0 0 0 / 0.5);
@@ -194,7 +194,7 @@
 }
 :root[data-app="dark"] .fb-checker,
 :root[data-app="dark"] .checkerboard {
-  background-color: #262626;
+  background-color: #38383c;
   background-image: repeating-conic-gradient(rgb(255 255 255 / 0.07) 0% 25%, transparent 0% 50%);
 }
 
@@ -457,10 +457,10 @@
 }
 /* Panels stand higher than the bars, so their fills do too. */
 :root[data-app="dark"] :is([data-editor-panel], [role="search"].fb-ed-pop) {
-  --c-hover: 43 43 43;
-  --c-active: 55 55 55;
-  --c-key: 84 84 84;
-  --c-line: 50 50 50;
+  --c-hover: 60 60 66;
+  --c-active: 73 73 80;
+  --c-key: 104 104 112;
+  --c-line: 68 68 75;
 }
 :root[data-app] .fb-ed-say { box-shadow: var(--fb-shadow-pop); border: 0; }
 :root[data-app] .fb-ed-say::before { display: none; }
@@ -484,12 +484,12 @@
 /* ---------- image: the desk a picture lies on, and the size bar ---------- */
 /* Lighter in the middle, so a picture has something to sit on. The bottom edge is the plain colour the tray continues. */
 :root[data-app] { --desk: 243 243 245; --desk-mid: 251 251 252; }
-:root[data-app="dark"] { --desk: 11 11 12; --desk-mid: 21 21 23; }
+:root[data-app="dark"] { --desk: 27 27 30; --desk-mid: 39 39 43; }
 :root[data-app] .app-desk { background: radial-gradient(85% 54% at 50% 46%, rgb(var(--desk-mid)), rgb(var(--desk))); }
 :root[data-app] .app-desk-edge { background: rgb(var(--desk)); }
 /* Paper and mounts throw a soft shadow; it is deeper in the dark, where it is harder to see. */
 :root[data-app] { --lift: 0 1px 2px rgb(20 20 30 / 0.06), 0 14px 34px -14px rgb(20 20 30 / 0.28); }
-:root[data-app="dark"] { --lift: 0 1px 2px rgb(0 0 0 / 0.5), 0 22px 48px -18px rgb(0 0 0 / 0.95); }
+:root[data-app="dark"] { --lift: 0 1px 2px rgb(0 0 0 / 0.4), 0 22px 48px -18px rgb(0 0 0 / 0.75); }
 :root[data-app] .app-lift { box-shadow: 0 0 0 1px rgb(var(--c-ink) / 0.09), var(--lift); }
 :root[data-app] .app-float { box-shadow: 0 0 0 1px rgb(var(--c-ink) / 0.08), 0 6px 18px -6px rgb(0 0 0 / 0.22); }
 /* Keys under a page: a floating bar for a mouse, a plain row for a finger. */
