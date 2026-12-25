@@ -2,7 +2,8 @@
 
 /**
  * PDF reading window: every page in one column, drawn only while it is near the
- * screen, with zoom, fit to width or page, page jump and a full-window mode.
+ * screen, with zoom, fit to width or page, page jump and a full-window mode. It can lay a document's text
+ * over its pages, so words can be selected, and marks drawn in the page's own points.
  */
 
 import {
@@ -13,11 +14,12 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from "react";
 import { ChevronLeft, ChevronRight, Loader2, Maximize, Minus, Plus, X } from "lucide-react";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
-import { openPdfDocument } from "@/components/tool/document/merge/pdf-thumbnail";
+import { loadPdfjs, openPdfDocument } from "@/components/tool/document/merge/pdf-thumbnail";
 import { createRenderQueue, type RenderQueue } from "./render-queue";
 import { ToolIcon } from "@/components/tool/kit";
 import { Lightbox } from "./Lightbox";
@@ -41,6 +43,9 @@ export function PdfReader({
   initialFit = "width",
   fullWindow = true,
   className = "",
+  textFrom = null,
+  marks,
+  spot = null,
   children,
 }: {
   pdf: PDFDocumentProxy;
@@ -53,6 +58,12 @@ export function PdfReader({
   /** Offer the full-window key. Off inside a lightbox, which already fills the window. */
   fullWindow?: boolean;
   className?: string;
+  /** The document whose text can be selected over the pages: this one, or a copy of it with text added. */
+  textFrom?: PDFDocumentProxy | null;
+  /** SVG shapes over a page, in its points with y running down. */
+  marks?: (page: number) => ReactNode;
+  /** Brings a place on a page into view whenever it changes. */
+  spot?: { page: number; top: number } | null;
   /** Overlay inside the window, e.g. a drop message. */
   children?: ReactNode;
 }) {
@@ -163,6 +174,18 @@ export function PdfReader({
     if (measured && initialPage > 1) goTo(initialPage, false);
   }, [measured, initialPage, goTo]);
 
+  const scaleNow = useRef(scale);
+  scaleNow.current = scale;
+  useEffect(() => {
+    const node = scroller.current;
+    const target = spot ? node?.querySelector<HTMLElement>(`[data-page="${spot.page}"]`) : null;
+    if (!node || !target || !spot) return;
+    const top = target.offsetTop + spot.top * scaleNow.current;
+    // Already comfortably in view: stay put.
+    if (top > node.scrollTop + 40 && top < node.scrollTop + node.clientHeight - 130) return;
+    node.scrollTo({ top: top - node.clientHeight * 0.38, behavior: "smooth" });
+  }, [spot]);
+
   function onScroll() {
     const node = scroller.current;
     if (!node) return;
@@ -254,7 +277,10 @@ export function PdfReader({
                     number={index + 1}
                     width={Math.max(40, Math.round(size.w * scale))}
                     height={Math.max(40, Math.round(size.h * scale))}
+                    size={size}
                     queue={queue}
+                    textFrom={textFrom}
+                    marks={marks?.(index + 1)}
                   />
                 ))
               : null}
@@ -351,13 +377,19 @@ function ReaderPage({
   number,
   width,
   height,
+  size,
   queue,
+  textFrom,
+  marks,
 }: {
   pdf: PDFDocumentProxy;
   number: number;
   width: number;
   height: number;
+  size: PageSize;
   queue: RenderQueue;
+  textFrom: PDFDocumentProxy | null;
+  marks?: ReactNode;
 }) {
   const holder = useRef<HTMLDivElement | null>(null);
   const canvas = useRef<HTMLCanvasElement | null>(null);
@@ -429,7 +461,50 @@ function ReaderPage({
           ))}
         </span>
       ) : null}
+      {marks ? (
+        <svg
+          aria-hidden
+          viewBox={`0 0 ${size.w} ${size.h}`}
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute inset-0 h-full w-full mix-blend-multiply"
+        >
+          {marks}
+        </svg>
+      ) : null}
+      {textFrom && near ? <PageWords pdf={textFrom} number={number} scale={width / size.w} /> : null}
     </div>
+  );
+}
+
+/** The page's own words, unseen, each over its place in the picture: they can be selected and copied. */
+function PageWords({ pdf, number, scale }: { pdf: PDFDocumentProxy; number: number; scale: number }) {
+  const layer = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const node = layer.current;
+    if (!node) return;
+    let stop: (() => void) | null = null;
+    let cancelled = false;
+    (async () => {
+      const [{ TextLayer }, page] = await Promise.all([loadPdfjs(), pdf.getPage(number)]);
+      const content = await page.getTextContent();
+      if (cancelled) return;
+      const words = new TextLayer({ textContentSource: content, container: node, viewport: page.getViewport({ scale: 1 }) });
+      stop = () => words.cancel();
+      await words.render();
+    })().catch(() => undefined);
+    return () => {
+      cancelled = true;
+      stop?.();
+      node.replaceChildren();
+    };
+  }, [pdf, number]);
+  return (
+    <div
+      ref={layer}
+      data-slot="page-words"
+      className="pdf-words"
+      style={{ "--total-scale-factor": scale, "--scale-round-x": "1px", "--scale-round-y": "1px" } as CSSProperties}
+    />
   );
 }
 

@@ -16,7 +16,7 @@ const LINE: Record<string, string> = {
   "/document/merge-pdf": "Several PDFs into one",
   "/document/split-pdf": "Pull out pages or ranges",
   "/document/pdf-to-jpg": "Pages as JPG, PNG or WebP",
-  "/document/ocr": "Scans into text you can copy",
+  "/document/ocr": "Make scans searchable, or copy their text",
   "/document/ai-editor": "Describe the edit you want",
   "/audio/convert": "MP3, WAV, M4A and OGG",
   "/audio/trim": "Cut to the exact moment",

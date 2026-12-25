@@ -1,52 +1,60 @@
-/**
- * Reads text off pages in a worker, so a long document never freezes the page. The page sends the models
- * once, then one page picture at a time; a cancelled page stops between lines.
- */
-import { isTooBig } from "../too-big";
-import { createRunner, type OcrRunner } from "./ocr-pipeline";
-import type { OcrWorkerIn, OcrWorkerOut } from "./useOcrEngine";
+/** One member of the reading team: finds lines and reads them, off the page so it stays responsive. */
+
+import { createPageReader, type Box, type FoundLine, type Frame, type Layout, type PageReader, type Pixels, type Reader } from "./read-page";
+
+export type ToReader =
+  | { do: "open"; id: number; finder: ArrayBuffer; quick: Reader }
+  | { do: "careful"; id: number; reader: Reader }
+  | { do: "picture"; page: number; picture: Pixels }
+  | { do: "drop"; page: number }
+  | { do: "find"; id: number; page: number }
+  | { do: "line"; id: number; page: number; frame: Frame; box: Box; careful: boolean };
+
+export type FromReader =
+  | { id: number; ok: true; value: Layout | FoundLine | null }
+  | { id: number; ok: false; message: string; name: string };
 
 const scope = self as unknown as {
-  postMessage(message: OcrWorkerOut): void;
-  onmessage: ((event: MessageEvent<OcrWorkerIn>) => void) | null;
+  postMessage(message: FromReader): void;
+  onmessage: ((event: MessageEvent<ToReader>) => void) | null;
 };
 
-let runner: Promise<OcrRunner> | null = null;
-const cancelled = new Set<number>();
+let reader: PageReader | null = null;
+const pictures = new Map<number, Pixels>();
 
-function textOf(error: unknown) {
-  return error instanceof Error ? error.message : String(error ?? "");
-}
-
-async function recognize(id: number, width: number, height: number, data: ArrayBuffer) {
-  try {
-    if (!runner) throw new Error("The OCR engine is not ready.");
-    const run = await runner;
-    const image = new ImageData(new Uint8ClampedArray(data), width, height);
-    const lines = await run.recognize(
-      image,
-      (value) => scope.postMessage({ type: "progress", id, value }),
-      () => cancelled.has(id),
-    );
-    scope.postMessage({ type: "lines", id, lines });
-  } catch (error) {
-    scope.postMessage({ type: "failed", id, message: textOf(error), tooBig: isTooBig(error) });
-  } finally {
-    cancelled.delete(id);
+async function answer(message: ToReader): Promise<Layout | FoundLine | null> {
+  if (message.do === "open") {
+    reader = await createPageReader(message.finder, message.quick);
+    return null;
   }
+  if (!reader) throw new Error("The reader is not open yet.");
+  if (message.do === "careful") {
+    await reader.addCareful(message.reader);
+    return null;
+  }
+  if (message.do === "find" || message.do === "line") {
+    const picture = pictures.get(message.page);
+    if (!picture) throw new Error("The page is gone.");
+    return message.do === "find"
+      ? reader.find(picture)
+      : reader.line(picture, message.frame, message.box, message.careful);
+  }
+  return null;
 }
 
-scope.onmessage = (event) => {
-  const message = event.data;
-  if (message.type === "init") {
-    runner = createRunner(message.models);
-    runner.then(
-      () => scope.postMessage({ type: "ready" }),
-      (error) => scope.postMessage({ type: "failed", id: 0, message: textOf(error), tooBig: isTooBig(error) }),
-    );
-  } else if (message.type === "run") {
-    void recognize(message.id, message.width, message.height, message.data);
-  } else if (message.type === "cancel") {
-    cancelled.add(message.id);
+scope.onmessage = async ({ data: message }) => {
+  if (message.do === "picture") {
+    pictures.set(message.page, message.picture);
+    return;
+  }
+  if (message.do === "drop") {
+    pictures.delete(message.page);
+    return;
+  }
+  try {
+    scope.postMessage({ id: message.id, ok: true, value: await answer(message) });
+  } catch (error) {
+    const { name = "Error", message: text = "" } = (error ?? {}) as { name?: string; message?: string };
+    scope.postMessage({ id: message.id, ok: false, name, message: text });
   }
 };

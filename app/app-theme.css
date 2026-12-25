@@ -371,6 +371,18 @@
 :root[data-app] :is(.studio-rail, .studio-main):hover::-webkit-scrollbar-thumb,
 :root[data-app] :is(.studio-rail, .studio-main)::-webkit-scrollbar-thumb:hover { background-color: rgb(var(--c-faint) / 0.7); }
 
+/* ---------- Words over a PDF page (pdf.js text layer) ---------- */
+.pdf-words { position: absolute; inset: 0; overflow: clip; line-height: 1; text-align: initial; text-size-adjust: none; -webkit-text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; }
+.pdf-words :is(span, br) { position: absolute; color: transparent; white-space: pre; cursor: text; transform-origin: 0 0; }
+.pdf-words span.markedContent { top: 0; height: 0; }
+:root[data-app] .pdf-words ::selection { background: rgb(242 85 44 / 0.3); color: transparent; }
+:root[data-app] .pdf-words br::selection { background: transparent; }
+
+/* A line lighting up on the page as it is read. */
+@keyframes app-read { from { transform: scaleX(0); } to { transform: none; } }
+.app-read { transform-box: fill-box; transform-origin: 0 50%; animation: app-read 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@media (prefers-reduced-motion: reduce) { .app-read { animation: none; } }
+
 /* ---------- Moving parts ---------- */
 @keyframes app-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 :root[data-app] .fb-unfold,
