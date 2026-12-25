@@ -1,0 +1,149 @@
+/* The white window with holes in its headline. Everything in the lines is measured in letters (em), so it grows as one. */
+.wa { --f: min((100vw - 112px) / 7.8, (100svh - 84px) / 4.04); --row: clamp(0.98em, (100svh - 214px) / 3.1, 1.05em); position: relative; height: 100svh; min-height: 560px; padding: 64px 0 calc(var(--f) * 0.16); display: grid; align-items: center; touch-action: pan-y; isolation: isolate; }
+.wa-run { margin-top: -64px; }
+.wa-in { position: relative; font-size: var(--f); width: 7.8em; margin-inline: auto; padding-bottom: 0.6em; }
+.wa-say { margin: 0; font-family: var(--font-host), system-ui, sans-serif; font-weight: 350; font-size: 1em; line-height: 1; letter-spacing: -0.052em; color: var(--ld-ink); }
+.wa-line { display: flex; align-items: center; gap: 0.15em; height: var(--row); margin-left: -0.055em; white-space: nowrap; }
+.wa-line.is-2 { width: 5.3em; }
+.wa-line.is-3 { gap: 0.2em; }
+/* Over the drawing: no shadow ever falls on the ink. */
+.wa-say [data-word] { position: relative; z-index: 2; }
+
+.wa-slot { position: relative; display: block; height: calc(var(--row) - 0.14em); flex: 1; }
+.wa-slot.is-pages { flex: 1; border-radius: 0.5em; }
+.wa-slot.is-sound { flex: 1.12; border-radius: 0.2em; --at: 0.1s; }
+.wa-slot.is-film { flex: none; width: 0.94em; height: 0.94em; border-radius: 50%; --at: 0.2s; }
+.wa-slot.is-picture { position: absolute; right: 0; top: calc(var(--row) + 0.07em); bottom: -0.06em; width: 2.36em; height: auto; border-radius: 1.18em 1.18em 0.3em 0.3em; --at: 0.3s; }
+.wa-slot.only-tall { display: none; }
+
+/* The holes as colour with a white edge (--edge: how much of it is seen, and where). They open before anything else has loaded, and lie behind the drawing from then on. */
+.wa-slot.is-pages { --edge: 0.07em -0.02em; }
+.wa-slot.is-sound { --edge: -0.14em -0.03em; }
+.wa-slot.is-film { --edge: -0.03em -0.07em; }
+.wa-slot.is-picture { --edge: calc(-0.14em * var(--rim, 1)) calc(-0.15em * var(--rim, 1)); }
+.wa-slot::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(80% 80% at 62% 88%, var(--back), var(--wall) 60%, var(--deep)); box-shadow: inset var(--edge) 0 0.5px #fbf5ee, inset 0.02em 0.05em 0.08em rgb(90 30 0 / 0.2), 0 0 0 0.08em #fff, 0.02em 0.05em 0.2em 0.05em rgb(168 102 64 / 0.16); padding: 1px; background-clip: content-box; animation: wa-open 0.66s calc(0.16s + var(--at, 0s)) both; }
+@keyframes wa-open { 0% { transform: scale(0, 0.03); animation-timing-function: cubic-bezier(0.3, 0.9, 0.4, 1); } 38% { transform: scale(1, 0.03); animation-timing-function: cubic-bezier(0.25, 1.42, 0.45, 1); } 100% { transform: none; } }
+/* Pictures of the things, taken from the drawing itself: for a browser without 3D, and for as long as the drawing takes to load. */
+.wa-slot:not(.is-picture)::after, .wa-slot b { content: ""; position: absolute; background: center / contain no-repeat; opacity: 0; filter: drop-shadow(0.05em 0.09em 0.1em rgb(150 80 45 / 0.26)); }
+.wa-slot.is-pages::after { left: 8.6%; width: 86.6%; bottom: -10%; aspect-ratio: 558 / 367; background-image: url("./still-pages.webp"); }
+.wa-slot.is-sound::after { left: 10.3%; width: 83.4%; bottom: -13.8%; aspect-ratio: 602 / 329; background-image: url("./still-sound.webp"); }
+.wa-slot.is-film::after { left: 7.2%; width: 111.6%; bottom: 7.9%; aspect-ratio: 393 / 249; background-image: url("./still-film.webp"); }
+.wa-slot .wa-toy { left: 2.6%; width: 87.6%; bottom: -11.2%; aspect-ratio: 774 / 665; background-image: url("./still-picture.webp"); }
+.wa-slot .wa-sky { left: 18.6%; width: 68.7%; top: 0; aspect-ratio: 607 / 364; background-image: url("./still-sky.webp"); filter: none; }
+.wa-run[data-still="true"] .wa-slot::after, .wa-run[data-still="true"] .wa-slot b { opacity: 1; animation: wa-up 0.55s var(--at, 0s) cubic-bezier(0.25, 1.5, 0.45, 1) backwards; }
+.wa-run[data-still="true"] .wa-slot .wa-sky { animation-name: wa-down; }
+.wa-run[data-still="true"] .wa-slot::before { animation: none; }
+@keyframes wa-up { 0% { opacity: 0; transform: translateY(12%) scale(0.4); } 35% { opacity: 1; } }
+@keyframes wa-down { 0% { opacity: 0; transform: translateY(-40%); } 35% { opacity: 1; } }
+.wa-run[data-bare="true"] .wa-slot .wa-toy { opacity: calc(1 - 1.5 * var(--show, 0)); translate: var(--bx, 0px) var(--by, 0px); scale: var(--bs, 1); }
+.wa-run[data-bare="true"] .wa-slot .wa-sky { opacity: calc(1 - 3 * (1 - var(--rim, 1))); }
+/* Once the drawing is there they go, or a thread of colour would show round the white rims. */
+.wa-run[data-live="true"] .wa-slot::before, .wa-run[data-live="true"] .wa-slot::after, .wa-run[data-live="true"] .wa-slot b { opacity: 0; transition: opacity 0s 0.18s; animation: none; }
+
+.wa-low { position: absolute; left: 0; bottom: 0; font-size: 15px; display: flex; align-items: center; gap: 12px 22px; z-index: 3; max-width: calc(var(--f) * 5.25); }
+.wa-do { display: flex; flex: none; gap: 8px; }
+.wa-low p { margin: 0; font-size: clamp(16px, calc(var(--f) * 0.088), 20px); line-height: 1.4; text-wrap: balance; }
+.wa-do .ld-btn { height: clamp(48px, calc(var(--f) * 0.27), 60px); padding: 0 clamp(22px, calc(var(--f) * 0.125), 28px); font-size: clamp(16px, calc(var(--f) * 0.088), 20px); }
+
+.wa-canvas, .wa-canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+/* A little longer than the window, or the last shadow would end in a straight cut. */
+.wa-canvas { z-index: 1; bottom: -70px; height: auto; opacity: 0; transition: opacity 0.16s; }
+.wa-run[data-live="true"] .wa-canvas { opacity: 1; }
+.wa-ways a { position: absolute; z-index: 2; color: inherit; text-decoration: none; }
+.wa-ways i { position: absolute; }
+.wa-ways span { position: absolute; left: 50%; translate: -50% 0; height: 32px; padding: 0 14px; display: grid; place-items: center; border-radius: 99px; background: var(--ld-ink); color: #fff; font-size: 13.5px; font-weight: 500; white-space: nowrap; opacity: 0.002; will-change: transform, opacity; scale: 0.8; transition: opacity 0.16s, scale 0.3s cubic-bezier(0.2, 1.6, 0.4, 1); pointer-events: none; }
+.wa-ways a:is(:hover, :focus-visible) span { opacity: 1; scale: 1; }
+.wa-box { margin-top: clamp(28px, 4vw, 56px); }
+/* The buttons work for as long as they are seen. */
+.wa-run[data-away="yes"] .wa-ways { visibility: hidden; pointer-events: none; }
+
+/* In the white window the menu stands on the same two edges as the words, and is plain white while they slide away under it. */
+.ld .ld-nav-row { transition: width 0.5s cubic-bezier(0.3, 0.8, 0.2, 1); }
+.ld:has(.wa-run[data-menu="top"]) .ld-nav .ld-wrap { width: max(min(100% - 36px, var(--least, 600px)), min((100vw - 112px) / 7.8, (100svh - 84px) / 4.04) * 7.8); }
+/* Never narrower than what stands in it, and its open list needs more. */
+.ld-nav .ld-tray { --least: 900px; }
+.ld:has(.wa-run[data-menu="under"]) .ld-nav { background: var(--ld-bg); backdrop-filter: none; }
+
+/* Scrolling: the window stays while the door grows into the box, and the page goes on from there. */
+@media (prefers-reduced-motion: no-preference) and (min-height: 560px) and (scripting: enabled) {
+  .wa-run { --run: 66svh; --box: 78px; height: calc(100svh + var(--run)); margin-bottom: calc(var(--box) + var(--tall, 546px) - 100svh); }
+  /* Never quite unseen, and a layer of its own: the browser then paints the box once, ahead of time, and not in the middle of the movement. */
+  .wa-stick { position: sticky; top: 0; height: 100svh; }
+  .wa-canvas { bottom: 0; }
+  .wa-box { position: absolute; left: 0; right: 0; top: var(--box); margin-top: 0; z-index: 4; opacity: 0.002; pointer-events: none; translate: 0 104vh; will-change: transform, opacity; }
+  .wa-run:is([data-box="soon"], [data-boxed="true"]) .wa-box { translate: 0 0; }
+  .wa-run[data-boxed="true"] .wa-box { opacity: 1; pointer-events: auto; }
+  .wa-run[data-boxed="true"] :is(.wa-canvas, .wa-in) { visibility: hidden; }
+  .wa-slot.is-picture::before { inset: auto; left: var(--dx, 0); top: var(--dy, 0); width: var(--dw, 100%); height: var(--dh, 100%); border-radius: var(--dr, 1.18em) var(--dr, 1.18em) var(--df, 0.3em) var(--df, 0.3em); }
+}
+
+@media (max-aspect-ratio: 3/2) { .wa { --row: clamp(1.12em, (100svh - 250px) / 3.6, 1.26em); padding-bottom: 0; } .wa-in { padding-bottom: 0.78em; } }
+
+/* Higher than wide: five lines, and the door stands beside the buttons. */
+@media (max-aspect-ratio: 1/1), (max-width: 700px) and (min-height: 560px) {
+  .wa-run { --run: 64svh; }
+  .wa-do .ld-btn { height: clamp(44px, 5.7svh, 50px); padding: 0 clamp(12px, calc(var(--f) * 0.21), 19px); font-size: clamp(14px, calc(var(--f) * 0.18), 15.5px); }
+  .wa { --f: min((100vw - 36px) / 4.02, (100svh - 296px) / 4.75); --row: clamp(0.95em, (100svh - 303px) / 5, 1.2em); padding-bottom: 0; align-items: start; min-height: 560px; }
+  .wa-in { width: 4.02em; height: calc(100svh - 64px); min-height: 496px; padding: 2px 0 0; }
+  .ld:has(.wa-run[data-menu="top"]) .ld-nav .ld-wrap { width: max(min(100% - 36px, var(--least, 600px)), min((100vw - 36px) / 4.02, (100svh - 296px) / 4.75) * 4.02); }
+  .wa-line { flex-wrap: wrap; height: auto; gap: 0 0.14em; }
+  .wa-line > * { flex-shrink: 0; }
+  .wa-line [data-word] { height: var(--row); display: flex; align-items: center; }
+  .wa-slot:not(.is-picture, .is-film) { height: 0.78em; }
+  .wa-line.is-2 { width: auto; }
+  .wa-slot.is-pages { flex: 1 0 1em; }
+  .wa-slot.is-sound:not(.is-film) { flex: 1 0 2em; order: 1; height: 0.71em; margin-top: 0.15em; }
+  .wa-line.is-1 [data-word]:nth-of-type(2) { order: 2; }
+  .wa-slot.only-wide { display: none; }
+  .wa-slot.only-tall { display: block; width: 0.86em; height: 0.86em; }
+  .wa-line.is-3 [data-word]:last-child { flex-basis: 100%; }
+  .wa-slot.is-picture { top: calc(2px + 4 * var(--row) + 0.08em); bottom: 20px; width: 2.1em; border-radius: 1.05em 1.05em 0.26em 0.26em; }
+  .wa-slot.is-sound::after { left: 15.5%; width: 69%; bottom: -6%; }
+  .wa-slot .wa-toy { left: -6%; width: 96%; bottom: -0.05em; }
+  .wa-low { bottom: 20px; flex-direction: column-reverse; align-items: flex-start; gap: 14px; max-width: calc(var(--f) * 1.8); }
+  .wa-do { flex-direction: column; align-items: flex-start; }
+  /* A file has been chosen: its card takes the whole width, and the door ends above it. */
+  .wa-low:has(.ld-job) { right: 0; max-width: none; display: block; transition: opacity 0.18s; }
+  .wa-run[data-away="yes"] .wa-low:has(.ld-job) { opacity: 0; pointer-events: none; }
+  .wa-low .ld-job { gap: 8px 6px; padding: 10px 12px 14px 16px; border-radius: 22px; }
+  /* The name, the size and Clear in one line, the tools below. */
+  .wa-low .ld-job > * { order: 3; }
+  .wa-low .ld-job > :first-child { order: 0; flex: 1 1 calc(100% - 180px); max-width: none; }
+  .wa-low .ld-job > :nth-child(2) { order: 1; margin: 0; }
+  .wa-low .ld-job > :last-child { order: 2; height: 40px; }
+  .wa-low .ld-job :is(a, .ld-job-go) { height: 40px; }
+  .wa-in:has(.ld-job) .wa-slot.is-picture { bottom: calc(var(--low, 150px) + 20px + 0.3em); }
+  .wa-low p { font-size: clamp(15px, 2.05svh, 18px); line-height: 1.38; }
+}
+/* A phone on its side: smaller, so that the words and the buttons still fit in one look. */
+@media (max-height: 559px) and (min-aspect-ratio: 1/1) {
+  .wa { --f: min((100vw - 64px) / 7.8, (100svh - 146px) / 3.2); --row: 0.98em; height: max(100svh, 320px); min-height: 0; padding-bottom: 0; }
+  .wa-in { padding-bottom: 66px; }
+  .ld:has(.wa-run[data-menu="top"]) .ld-nav .ld-wrap { width: max(min(100% - 36px, var(--least, 600px)), min((100vw - 64px) / 7.8, (100svh - 146px) / 3.2) * 7.8); }
+  .wa-do .ld-btn { height: 42px; padding: 0 17px; font-size: 15px; }
+  .wa-low { gap: 16px; max-width: calc(var(--f) * 5.4); }
+  .wa-low p { font-size: 14px; }
+  /* A chosen file: one line that can be pushed sideways, so the words above it stay free. */
+  .wa-low .ld-job { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .wa-low .ld-job > * { flex-shrink: 0; }
+  .wa-low .ld-job > :first-child { max-width: 24vw; }
+}
+@media (max-height: 389px) and (min-aspect-ratio: 1/1) { .wa-low p { display: none; } }
+/* So high that the next words are seen while these are still on their way out: one after the other. */
+@media (min-height: 1200px) { .ld-few { transition: opacity 0.3s; } .ld:has(.wa-run[data-away="yes"][data-boxed="false"]) .ld-few { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .wa-slot::before, .wa-run[data-still="true"] .wa-slot::after, .wa-run[data-still="true"] .wa-slot b { animation: none; } }
+@media (max-width: 860px) { .wa-run { --tall: 604px; } }
+@media (max-width: 380px) { .wa-run { --tall: 640px; } }
+@media (scripting: none) { .wa-slot::after, .wa-slot b { opacity: 1 !important; } }
+/* Contrast themes put plates behind words, which would cut through the lines. */
+@media (forced-colors: active) { .wa-run { forced-color-adjust: none; } .wa-run:not([data-boxed="true"]) { background: var(--ld-bg); } }
+@media print {
+  .ld .ld-nav { position: static !important; }
+  .wa-canvas, .wa-ways { display: none !important; }
+  .wa-run { height: auto !important; margin-bottom: 0 !important; }
+  .wa-stick { position: static !important; height: auto !important; }
+  .wa-in { visibility: visible !important; }
+  .wa-in [data-word], .wa-low { translate: none !important; }
+  .wa-slot { visibility: hidden; }
+  .wa-box { position: static !important; translate: none !important; opacity: 1 !important; clip-path: none !important; }
+}

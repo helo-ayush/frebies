@@ -100,3 +100,7 @@
 .ld-pin { position: relative; height: calc(100svh * (1 + var(--long, 1.6))); }
 .ld-pin > .ld-stick { position: sticky; top: 0; height: 100svh; min-height: 560px; overflow: clip; }
 .ld-gap { padding-block: clamp(64px, 8.5vw, 130px); }
+.ld-few { padding-block: clamp(76px, 9vw, 132px) clamp(20px, 3vw, 44px); text-align: center; }
+.ld-few p { margin: 0 auto; text-wrap: balance; }
+.ld-few p:first-child { max-width: 21ch; font-family: var(--font-host), system-ui, sans-serif; font-weight: 350; font-size: clamp(32px, 4.1vw, 58px); line-height: 1.1; letter-spacing: -0.035em; }
+.ld-few p + p { margin-top: 20px; font-size: 16px; color: var(--ld-mute); }

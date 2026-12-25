@@ -2,7 +2,8 @@
 
 import { useCalmSliders } from "./scroll";
 import { JobProvider, Menu } from "./shared";
-import { Hero } from "./sections/hero";
+import { Hero } from "./hero";
+import { FewWords } from "./sections/hero";
 import { FitALimit, Images, TryIt } from "./sections/images";
 import { Line } from "./sections/line";
 import { PagesCards, PagesScene } from "./sections/pages";
@@ -20,9 +21,10 @@ export function Home() {
         <Menu />
         <main>
           <Hero />
-          <About />
+          <FewWords />
           <TryIt />
           <PagesScene />
+          <About />
           <PagesCards />
           <Line />
           <Images />
