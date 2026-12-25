@@ -7,19 +7,11 @@ import { sweepHeldFiles } from "@/lib/held-file";
 import { CommandMenu } from "./CommandMenu";
 import { PointerLight } from "./PointerLight";
 import { Sidebar } from "./Sidebar";
-import { SIDE_FOLD, SIDE_MAX, SIDE_MIN, SIDE_UNFOLD } from "./sizes";
+import { SIDE_STATE, SIDE_WIDTH, remember, useBeforePaint } from "./panels";
+import { SIDE_FOLD, SIDE_MAX, SIDE_MIN, SIDE_RAIL, SIDE_UNFOLD } from "./sizes";
 import { Topbar } from "./Topbar";
 
-const RAIL = 64;
 const SIDE_DEFAULT = 256;
-
-function remember(key: string, value: string) {
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-    // Storage can be blocked; the choice then lasts for this visit.
-  }
-}
 
 /** The app's frame: sidebar on the left, a slim top bar, the page under it. */
 export function WorkbenchShell({ children }: { children: ReactNode }) {
@@ -27,6 +19,10 @@ export function WorkbenchShell({ children }: { children: ReactNode }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [width, setWidth] = useState(SIDE_DEFAULT);
+  /** The saved size is known. Until then <html> has it (./panels.ts), so the page never shows another one first. */
+  const [ready, setReady] = useState(false);
+  /** That size has been painted, so changes from here on may be animated. */
+  const [settled, setSettled] = useState(false);
   const [dragging, setDragging] = useState(false);
   /** True while a drag folds or opens the sidebar, so that jump is animated and the rest of the drag is not. */
   const [snapping, setSnapping] = useState(false);
@@ -71,19 +67,22 @@ export function WorkbenchShell({ children }: { children: ReactNode }) {
   }, []);
 
   // The sidebar comes back the way it was left.
-  useEffect(() => {
+  useBeforePaint(() => {
     try {
-      if (window.localStorage.getItem("frebies:sidebar") === "collapsed") setCollapsed(true);
-      const saved = Number(window.localStorage.getItem("frebies:sidebar-width"));
+      if (window.localStorage.getItem(SIDE_STATE) === "collapsed") setCollapsed(true);
+      const saved = Number(window.localStorage.getItem(SIDE_WIDTH));
       if (saved >= SIDE_MIN && saved <= SIDE_MAX) setWidth(saved);
     } catch {
       // The open sidebar is a fine default.
     }
+    setReady(true);
+    const frame = window.setTimeout(() => setSettled(true), 60);
+    return () => window.clearTimeout(frame);
   }, []);
 
   const toggleSidebar = useCallback(() => {
     setCollapsed((current) => {
-      remember("frebies:sidebar", current ? "expanded" : "collapsed");
+      remember(SIDE_STATE, current ? "expanded" : "collapsed");
       return !current;
     });
   }, []);
@@ -91,16 +90,18 @@ export function WorkbenchShell({ children }: { children: ReactNode }) {
   const resize = useCallback((next: number) => {
     const clamped = Math.round(Math.min(SIDE_MAX, Math.max(SIDE_MIN, next)));
     setWidth(clamped);
-    remember("frebies:sidebar-width", String(clamped));
+    remember(SIDE_WIDTH, String(clamped));
   }, []);
 
   const fold = useCallback((next: boolean) => {
     setCollapsed(next);
-    remember("frebies:sidebar", next ? "collapsed" : "expanded");
+    remember(SIDE_STATE, next ? "collapsed" : "expanded");
   }, []);
 
   // The drag reads the latest state from here: its listeners live as long as the drag does.
   const folded = useRef(collapsed);
+  /** The width a drag started from: a sidebar folded by dragging opens to it again. */
+  const before = useRef(width);
   folded.current = collapsed;
 
   /** The sidebar's edge follows the cursor to `x`; pulled far enough left it folds, pulled back it opens. */
@@ -110,6 +111,7 @@ export function WorkbenchShell({ children }: { children: ReactNode }) {
       if (next !== folded.current) {
         folded.current = next;
         fold(next);
+        if (next) resize(before.current);
         setSnapping(true);
       }
       if (!next) resize(x);
@@ -123,7 +125,7 @@ export function WorkbenchShell({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(timer);
   }, [snapping, collapsed]);
 
-  const still = dragging && !snapping;
+  const still = !settled || (dragging && !snapping);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -151,14 +153,18 @@ export function WorkbenchShell({ children }: { children: ReactNode }) {
   return (
     <div
       className="min-h-dvh bg-canvas text-ink"
-      style={{ "--fb-side": `${collapsed ? RAIL : width}px` } as CSSProperties}
+      style={ready ? ({ "--fb-side": `${collapsed ? SIDE_RAIL : width}px` } as CSSProperties) : undefined}
     >
       <Sidebar
         open={navOpen}
+        ready={ready}
         collapsed={collapsed}
         width={width}
         still={still}
-        onDragging={setDragging}
+        onDragging={(on) => {
+          if (on) before.current = width;
+          setDragging(on);
+        }}
         onDrag={dragTo}
         onResize={resize}
         onFold={fold}

@@ -11,16 +11,16 @@ import { seamLabel } from "@/components/ui/Seam";
 import { categories, toolsForCategory, type CategorySlug, type Tool } from "@/lib/registry/tools";
 import { CreditMeter } from "./CreditMeter";
 import { useAuthSuffix } from "./Topbar";
+import { SIDE_GROUPS as STORE, SIDE_SCROLL, SIDE_SCROLL_SCRIPT, useBeforePaint } from "./panels";
 import { SIDE_MAX, SIDE_MIN } from "./sizes";
 
-const STORE = "frebies:groups";
 type Folded = Partial<Record<CategorySlug, boolean>>;
 
 /** Groups start open; the ones folded by hand stay folded between visits, except the one you are in. */
 function useGroups(current: CategorySlug | null) {
   const [folded, setFolded] = useState<Folded>({});
 
-  useEffect(() => {
+  useBeforePaint(() => {
     try {
       const saved = window.localStorage.getItem(STORE);
       if (saved) setFolded(JSON.parse(saved) as Folded);
@@ -29,7 +29,7 @@ function useGroups(current: CategorySlug | null) {
     }
   }, []);
 
-  useEffect(() => {
+  useBeforePaint(() => {
     if (current) setFolded((now) => (now[current] ? { ...now, [current]: false } : now));
   }, [current]);
 
@@ -92,6 +92,7 @@ function useGlide() {
 
 export function Sidebar({
   open,
+  ready,
   collapsed,
   width,
   still,
@@ -103,6 +104,8 @@ export function Sidebar({
   onClose,
 }: {
   open: boolean;
+  /** False until the saved size is known: both looks are then in the page and app/app-theme.css shows the right one. */
+  ready: boolean;
   collapsed: boolean;
   width: number;
   /** No width animation: the edge is following the cursor. */
@@ -117,6 +120,7 @@ export function Sidebar({
 }) {
   const pathname = usePathname();
   const listRef = useRef<HTMLDivElement | null>(null);
+  const keysRef = useRef<HTMLDivElement | null>(null);
   const drawerRef = useRef<HTMLDivElement | null>(null);
   const current =
     categories.find((category) => pathname === `/${category.slug}` || pathname.startsWith(`/${category.slug}/`))?.slug ??
@@ -125,14 +129,28 @@ export function Sidebar({
 
   // Keep the current tool in view. Moves this list only, never the page.
   useEffect(() => {
-    const list = listRef.current;
+    if (!ready) return;
+    const list = collapsed ? keysRef.current : listRef.current;
     const row = list?.querySelector<HTMLElement>('[aria-current="page"]');
     if (!list || !row) return;
     const above = row.getBoundingClientRect().top - list.getBoundingClientRect().top;
     const below = above + row.offsetHeight - list.clientHeight;
     if (above < 0) list.scrollTop += above - 44;
     else if (below > 0) list.scrollTop += below + 44;
-  }, [pathname, collapsed]);
+  }, [pathname, collapsed, ready]);
+
+  // Where the list was scrolled to outlasts a full page load.
+  useEffect(() => {
+    const save = () => {
+      try {
+        window.sessionStorage.setItem(SIDE_SCROLL, String((keysRef.current ?? listRef.current)?.scrollTop ?? 0));
+      } catch {
+        // The list then starts at the top.
+      }
+    };
+    window.addEventListener("pagehide", save);
+    return () => window.removeEventListener("pagehide", save);
+  }, []);
 
   // The drawer takes the focus while it is open and gives it back after.
   useEffect(() => {
@@ -152,12 +170,12 @@ export function Sidebar({
           still ? "" : "transition-[width] duration-200 motion-reduce:transition-none"
         }`}
       >
-        {collapsed ? (
-          <>
+        {collapsed || !ready ? (
+          <div className={ready ? "contents" : "side-early-folded"}>
             <Link href="/" aria-label="frebies home" title="frebies" className="grid h-[var(--fb-bar)] shrink-0 place-items-center text-ink">
               <LogoMark size={21} />
             </Link>
-            <div ref={listRef} onKeyDown={onListKeys} className="flex min-h-0 flex-1 flex-col items-center gap-0.5 overflow-y-auto overscroll-contain pb-3">
+            <div ref={keysRef} data-side-list onKeyDown={onListKeys} className="flex min-h-0 flex-1 flex-col items-center gap-0.5 overflow-y-auto overscroll-contain pb-3">
               <RailKey label="All tools" href="/dashboard" active={pathname === "/dashboard"}>
                 <LayoutGrid size={18} strokeWidth={1.9} aria-hidden />
               </RailKey>
@@ -171,16 +189,19 @@ export function Sidebar({
                 </nav>
               ))}
             </div>
-          </>
-        ) : (
-          <>
+            <Foot collapsed />
+          </div>
+        ) : null}
+        {collapsed && ready ? null : (
+          <div className={ready ? "contents" : "side-early-open"}>
             <div className="flex h-[var(--fb-bar)] shrink-0 items-center px-5">
               <Brand />
             </div>
             <Body listRef={listRef} pathname={pathname} groups={groups} />
-          </>
+            <Foot collapsed={false} />
+          </div>
         )}
-        <Foot collapsed={collapsed} />
+        {ready ? null : <script dangerouslySetInnerHTML={{ __html: SIDE_SCROLL_SCRIPT }} />}
         <ResizeHandle
           width={width}
           collapsed={collapsed}
@@ -259,7 +280,7 @@ function Body({
   const row = roomy ? "h-10 text-[14.5px]" : "h-9 text-[13.5px]";
   const home = pathname === "/dashboard";
   return (
-      <div ref={listRef} onKeyDown={onListKeys} {...glide.on} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-6 pt-1 [mask-image:linear-gradient(#000_calc(100%-24px),transparent)]">
+      <div ref={listRef} data-side-list onKeyDown={onListKeys} {...glide.on} className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-6 pt-1 [mask-image:linear-gradient(#000_calc(100%-24px),transparent)]">
         {glide.mark}
         <Link
           href="/dashboard"
@@ -297,6 +318,7 @@ function Body({
               </button>
               <div
                 id={panelId}
+                data-group={category.slug}
                 className={`grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none ${
                   unfolded ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
                 }`}

@@ -363,6 +363,36 @@
 :root[data-app] .fb-deck-range::-webkit-slider-thumb { width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; }
 :root[data-app] .fb-deck-range::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; }
 
+/* ---------- The two side panels ----------
+   Their saved sizes are on <html> before the first paint (components/shell/panels.ts). */
+.side-early-open { display: contents; }
+.side-early-folded,
+:root[data-side="folded"] .side-early-open { display: none; }
+:root[data-side="folded"] .side-early-folded { display: contents; }
+:is(.side-early-open, .side-early-folded) * { transition: none !important; }
+:root[data-side-groups~="image"] .side-early-open [data-group="image"],
+:root[data-side-groups~="document"] .side-early-open [data-group="document"],
+:root[data-side-groups~="audio"] .side-early-open [data-group="audio"],
+:root[data-side-groups~="video"] .side-early-open [data-group="video"] { grid-template-rows: 0fr; }
+
+/* A tool's controls: the visitor's width, or the usual one, always leaving 340px for the work beside them. */
+:root { --fb-rail: clamp(300px, var(--fb-rail-size, clamp(340px, 27%, 400px)), max(300px, calc(100% - 340px))); }
+:root[data-rail="folded"] { --fb-rail: 44px; }
+/* The panels' edges show their own line when reached with the keyboard. */
+:root[data-app] [role="separator"][tabindex="0"]:focus-visible { outline: none; box-shadow: none; }
+.rail-strip { display: none; }
+@media (min-width: 1024px) {
+  .studio-grid { transition: grid-template-columns 200ms ease; }
+  :root[data-rail-drag=""] .studio-grid { transition: none; }
+  :root[data-rail-drag] body { cursor: col-resize; user-select: none; }
+  .rail-body { min-width: 299px; }
+  :root[data-rail="folded"] .rail-body { display: none; }
+  :root[data-rail="folded"] .rail-strip { display: block; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio-grid { transition: none; }
+}
+
 /* ---------- Scrolling panes: a thin bar, no channel ---------- */
 :root[data-app] .studio-rail { scrollbar-gutter: auto; }
 :root[data-app] :is(.studio-rail, .studio-main)::-webkit-scrollbar { width: 9px; height: 9px; }

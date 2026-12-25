@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect } from "react";
+import { PANELS_SCRIPT } from "./panels";
 import { THEME_SCRIPT, applyTheme, clearTheme, onThemeChange } from "./theme";
 
 const useBeforePaint = typeof window === "undefined" ? useEffect : useLayoutEffect;
@@ -19,5 +20,5 @@ export function AppTheme() {
     };
   }, []);
 
-  return <script suppressHydrationWarning dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />;
+  return <script suppressHydrationWarning dangerouslySetInnerHTML={{ __html: `${THEME_SCRIPT};${PANELS_SCRIPT}` }} />;
 }

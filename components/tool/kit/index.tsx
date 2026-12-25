@@ -18,8 +18,8 @@ import { buttonClasses } from "@/components/ui/Button";
 
 /** Height that makes a studio fill the screen under the top bar and tool header. */
 export const STUDIO_HEIGHT = "lg:h-[calc(100dvh-var(--fb-bar)-var(--fb-head))] lg:min-h-[540px]";
-/** Stage on the left, settings rail on the right. */
-export const STUDIO_GRID = "grid lg:grid-cols-[minmax(0,1fr)_clamp(340px,27%,400px)]";
+/** Stage on the left, settings rail on the right. The rail's width (--fb-rail, app/app-theme.css) is the visitor's: see StudioRail. */
+export const STUDIO_GRID = "studio-grid grid lg:grid-cols-[minmax(0,1fr)_var(--fb-rail)]";
 
 /**
  * Outer frame of a studio. `fill` locks it to the viewport height so the stage
