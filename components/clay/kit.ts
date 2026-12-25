@@ -278,6 +278,29 @@ export function studio(renderer: THREE.WebGLRenderer) {
   return target;
 }
 
+/** The baked light, kept so that the next drawing can have the very same texels without baking them again. */
+let light: { data: Uint16Array; w: number; h: number } | null = null, keeping = false;
+async function keepLight(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget) {
+  const { width: w, height: h } = target, data = new Uint16Array(w * h * 4);
+  try {
+    await renderer.readRenderTargetPixelsAsync(target, 0, 0, w, h, data);
+    if (!renderer.getContext().isContextLost() && data[0] && data[(w * (h >> 1) + (w >> 1)) * 4]) light = { data, w, h };
+  } catch { /* A card that cannot hand it back bakes it every time. */ }
+  keeping = false;
+}
+
+/** The studio for a page with many drawings: baked by the first one, handed on to the rest. */
+export function sharedStudio(renderer: THREE.WebGLRenderer): { texture: THREE.Texture; dispose(): void } {
+  if (light) {
+    const t = new THREE.DataTexture(light.data, light.w, light.h, THREE.RGBAFormat, THREE.HalfFloatType);
+    t.mapping = THREE.CubeUVReflectionMapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.colorSpace = THREE.LinearSRGBColorSpace; t.needsUpdate = true;
+    return t;
+  }
+  const target = studio(renderer);
+  if (!keeping) { keeping = true; void keepLight(renderer, target); }
+  return target;
+}
+
 /** A floor that is invisible except for shadow: tight where things touch it, softer with distance. */
 export function softFloor(size: number, light: number) {
   const m = new THREE.ShadowMaterial({ transparent: true, depthWrite: false });
@@ -332,9 +355,12 @@ export function shadowPairs(scene: THREE.Object3D) {
   scene.traverse((o) => {
     if (!(o instanceof THREE.Mesh) || !o.castShadow) return;
     const m: THREE.Material = Array.isArray(o.material) ? o.material[0] : o.material, side = m.shadowSide ?? turned[m.side], own = o.customDepthMaterial;
-    const key = `${own?.uuid ?? ""} ${side} ${o instanceof THREE.InstancedMesh ? (o.instanceColor ? 2 : 1) : 0}`;
+    // A shadow takes over the picture of what throws it, and with a picture it is another shader.
+    const { map = null, alphaMap = null, alphaTest } = m as THREE.MeshStandardMaterial;
+    const key = `${own?.uuid ?? ""} ${side} ${o instanceof THREE.InstancedMesh ? (o.instanceColor ? 2 : 1) : 0} ${map ? 1 + map.channel : 0} ${alphaMap ? 1 : 0} ${alphaTest > 0 ? 1 : 0}`;
     if (pairs.has(key)) return;
     const depth = own ?? new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); depth.side = side;
+    Object.assign(depth, { map, alphaMap, alphaTest });
     pairs.set(key, { mesh: o, depth, own: Boolean(own) });
   });
   return { pairs: [...pairs.values()], tone: THREE.NoToneMapping, space: THREE.LinearSRGBColorSpace };

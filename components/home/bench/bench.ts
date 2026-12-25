@@ -1,53 +1,18 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { DAY, DAYFIELD, FULL, GROUND_FRAG, GROUND_VERT, KNOB_VERT, SHEET_FRAG, SHEET_VERT, SOLID_FRAG } from "./glsl";
-import { Sheets, Spring, TAU, clamp, ease, mix, pictureTexture, shiftLens, turned } from "./kit";
-import type { Rect } from "./plan";
+import { Form, formPictures, Note, notePicture } from "./everyday";
+import { DAY, DAYFIELD, FULL } from "./glsl";
+import { breath, compiled, drawn, letGo, seated } from "../objects/kept";
+import { Spring, TAU, clamp, ease, mix, pictureTexture, shiftLens, turned } from "./kit";
+import { CREAM, FULL_RECT, GREEN, PX, Set } from "./set";
 
 /* One canvas behind all five cards. Each card is its own small set, drawn only in its own rectangle. */
-const PX = 100;
 const EYE = 12;
-export type Card = "fit" | "convert" | "crop" | "pdf" | "upscale";
+export type Card = "fit" | "convert" | "sign" | "pdf" | "note";
+/** A picture of our own for the cards that show one. */
+export interface Art { fit: ImageBitmap; pdf: ImageBitmap }
 
-const FULL_RECT: Rect = { x0: 0, y0: 0, x1: 1, y1: 1 };
-const GREEN = new THREE.Color().setRGB(0.075, 0.250, 0.192, THREE.LinearSRGBColorSpace), CORAL = new THREE.Color().setRGB(0.949, 0.325, 0.165, THREE.LinearSRGBColorSpace), CREAM = new THREE.Color().setRGB(0.965, 0.900, 0.790, THREE.LinearSRGBColorSpace);
 const v = new THREE.Vector3(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e = new THREE.Euler(), Z = new THREE.Vector3(0, 0, 1), Y = new THREE.Vector3(0, 1, 0);
-
-abstract class Set {
-  scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(30, 1, 0.5, 40);
-  w = 2.3; h = 1.8; left = 0; top = 0; on = false; unit = PX;
-  enter = new Spring(0, 30, 6.4);
-  px = new Spring(0, 60, 13); py = new Spring(0, 60, 13); near = new Spring(0, 60, 14);
-  floor = -0.9;
-  spots = Array.from({ length: 6 }, () => new THREE.Vector4()); turns = Array.from({ length: 6 }, () => new THREE.Vector4(1, 0, 0, 0));
-  protected junk: { dispose(): void }[] = [];
-  protected key = { value: new THREE.Vector3(-0.5, 0.62, 0.6).normalize() };
-  protected ground: THREE.Mesh;
-  protected wide = { value: 9 };
-  constructor(tint = new THREE.Vector3(0.18, 0.12, 0.09)) {
-    const g = new THREE.PlaneGeometry(14, 6).rotateX(-Math.PI / 2); const m = new THREE.ShaderMaterial({ vertexShader: GROUND_VERT, fragmentShader: GROUND_FRAG, transparent: true, depthWrite: false, uniforms: { uSpot: { value: this.spots }, uSpotTurn: { value: this.turns }, uTint: { value: tint }, uWide: this.wide } });
-    this.ground = new THREE.Mesh(g, m); this.ground.renderOrder = -1; this.scene.add(this.ground); this.junk.push(g, m);
-  }
-  protected sheets(count: number, before: THREE.Texture, after: THREE.Texture, back: THREE.Texture, blocks = 0, round = 0.035) {
-    const s = new Sheets(count);
-    const u = { uBefore: { value: before }, uAfter: { value: after }, uBack: { value: back }, uCut: { value: -1 }, uCutOn: { value: 0 }, uBlocks: { value: blocks }, uSheet: { value: 0.05 }, uShelf: { value: -99 }, uRound: { value: round }, uKey: this.key };
-    const m = new THREE.ShaderMaterial({ vertexShader: SHEET_VERT, fragmentShader: SHEET_FRAG, uniforms: u });
-    const mesh = new THREE.Mesh(s.geometry, m); mesh.frustumCulled = false; this.scene.add(mesh); this.junk.push(s.geometry, m);
-    return { s, u };
-  }
-  protected solid(geometry: THREE.BufferGeometry, color: THREE.Color, shine = 1, label?: { map: THREE.Texture; box: THREE.Vector4 }) {
-    const m = new THREE.ShaderMaterial({ vertexShader: KNOB_VERT, fragmentShader: SOLID_FRAG, uniforms: { uKey: this.key, uColor: { value: color }, uShine: { value: shine }, uFloor2: { value: -99 }, uLabel: { value: label?.map ?? null }, uLabelBox: { value: label?.box ?? new THREE.Vector4() } } });
-    const mesh = new THREE.Mesh(geometry, m); this.scene.add(mesh); this.junk.push(geometry, m); return mesh;
-  }
-  protected shade(i: number, x: number, z: number, hw: number, hd: number, yaw: number, lift: number, strength: number) { this.spots[i].set(x, z, hw, hd); this.turns[i].set(Math.cos(yaw), Math.sin(yaw), Math.max(0, lift), strength); }
-  base(dt: number) { this.enter.step(dt); this.px.step(dt); this.py.step(dt); this.near.step(dt); }
-  get busy() { return this.enter.busy || this.px.busy || this.py.busy || this.near.busy; }
-  abstract step(dt: number, time: number): void;
-  abstract pose(time: number): void;
-  resize() { this.floor = -this.h / 2 + 0.34; this.wide.value = this.w / 2; }
-  dispose() { this.junk.forEach((x) => x.dispose()); }
-}
 
 const LIMITS = [20, 50, 100];
 const HOMES = [0.86, 1.50, 2.34];
@@ -149,23 +114,6 @@ class Formats extends Set {
   }
 }
 
-/** A window of the picture that stands proud of the rest and follows the cursor. */
-class Window extends Set {
-  u = new Spring(0.36, 90, 12); y = new Spring(0.58, 90, 12); up = new Spring(0.5, 90, 11);
-  private s: ReturnType<Window["sheets"]>;
-  constructor(tex: THREE.Texture, back: THREE.Texture) { super(); this.s = this.sheets(5, tex, tex, back, 0, 0.022); }
-  step(dt: number) { const n = this.near.x; this.u.t = mix(0.36, clamp(this.px.x / 1.75 + 0.5, 0.23, 0.77), n); this.y.t = mix(0.60, clamp(0.5 - this.py.x / 1.2, 0.29, 0.71), n); this.up.t = 0.6 + n * 0.4; this.u.step(dt); this.y.step(dt); this.up.step(dt); }
-  get busy() { return super.busy || this.u.busy || this.y.busy; }
-  pose() {
-    const k = Math.min(1.1, this.enter.x), F = this.floor; this.ground.position.y = F; const W = 1.78, H = 1.19; const lean = this.near.x * clamp(this.px.x, -1.2, 1.2);
-    const yaw = 0.40 + lean * 0.10 + (1 - Math.min(1, k)) * 0.9; q.setFromEuler(e.set(-0.03, yaw, 0, "YXZ")); const c = v.set(0, F + H / 2 + 0.10 + (1 - Math.min(1, k)) * 0.6, -0.35).clone();
-    const a = { x0: this.u.x - 0.21, x1: this.u.x + 0.21, y0: this.y.x - 0.27, y1: this.y.x + 0.27 };
-    const G = 0.045 + 0.02 * this.up.x; const put = (i: number, r: Rect, ox: number, oy: number, z: number, t: number, dim: number) => { v.set(((r.x0 + r.x1) / 2 - 0.5) * W + ox, (0.5 - (r.y0 + r.y1) / 2) * H + oy, z).applyQuaternion(q).add(c); this.s.s.put(i, v, q, (r.x1 - r.x0) * W, (r.y1 - r.y0) * H, t, r, dim, 1, 0, 0); };
-    put(0, a, 0, 0, 0.10 + this.up.x * 0.20, 0.24, 1.04); put(1, { x0: 0, y0: 0, x1: 1, y1: a.y0 }, 0, G, 0, 0.12, 0.40); put(2, { x0: 0, y0: a.y1, x1: 1, y1: 1 }, 0, -G, 0, 0.12, 0.40); put(3, { x0: 0, y0: a.y0, x1: a.x0, y1: a.y1 }, -G, 0, 0, 0.12, 0.40); put(4, { x0: a.x1, y0: a.y0, x1: 1, y1: a.y1 }, G + 0.10 + this.up.x * 0.05, 0, 0, 0.12, 0.40);
-    this.s.s.flush(); this.shade(0, 0, -0.35, W / 2, 0.08, yaw, 0.05, 0.5 * Math.min(1, k)); shiftLens(this.camera, this.w, this.h, lean * 0.2, F + 1.5, 9);
-  }
-}
-
 /** Pages held at the foot, opened like a hand of cards. */
 class Pages extends Set {
   open = [0, 1, 2, 3].map(() => new Spring(0, 70, 9.5));
@@ -183,27 +131,6 @@ class Pages extends Set {
   }
 }
 
-const COLS = 18, ROWS = 12;
-/** A picture of coarse colour blocks standing in relief. Where the cursor is they sink and join into the full picture. */
-class Blocks extends Set {
-  sharp = Array.from({ length: COLS * ROWS }, () => new Spring(0, 60, 9));
-  private s: ReturnType<Blocks["sheets"]>;
-  constructor(tex: THREE.Texture, small: THREE.Texture, private tall: Float32Array) { super(); this.s = this.sheets(COLS * ROWS, small, tex, tex, 1, 0.012); }
-  step(dt: number) {
-    const n = this.near.x, cx = mix(-0.46, this.px.x, n), cy = mix(-0.10, this.py.x - this.floor - 0.72, n);
-    this.sharp.forEach((s, i) => { const x = ((i % COLS) + 0.5) / COLS * 1.92 - 0.96, y = 0.64 - (Math.floor(i / COLS) + 0.5) / ROWS * 1.28; const d = Math.hypot(x - cx, (y - cy) * 0.92); s.t = 1 - ease(0.56, 0.98, d); s.step(dt); });
-  }
-  get busy() { return super.busy || this.sharp.some((s) => s.busy); }
-  pose() {
-    const k = Math.min(1.1, this.enter.x), F = this.floor; this.ground.position.y = F; const W = 1.92, H = 1.28; const lean = this.near.x * clamp(this.px.x, -1.2, 1.2); const yaw = -0.40 + lean * 0.10; q.setFromEuler(e.set(-0.03, yaw, 0, "YXZ")); const c = v.set(0, F + H / 2 + 0.05, -0.35).clone();
-    this.sharp.forEach((s, i) => {
-      const col = i % COLS, row = Math.floor(i / COLS), rough = clamp(1 - s.x), d = ease(0.35, 0.8, 1 - rough); const x = (col + 0.5) / COLS, y = (row + 0.5) / ROWS; const depth = 0.12 + rough * (0.05 + this.tall[i] * 0.40); const away = (1 - Math.min(1, k)) * (0.2 + this.tall[i] * 1.6);
-      v.set((x - 0.5) * W, (0.5 - y) * H, depth / 2 + away).applyQuaternion(q).add(c); this.s.s.put(i, v, q, W / COLS + 0.004, H / ROWS + 0.004, depth, { x0: col / COLS, y0: row / ROWS, x1: (col + 1) / COLS, y1: (row + 1) / ROWS }, 1, d);
-    });
-    this.s.s.flush(); this.shade(0, 0.05, -0.25, W / 2, 0.14, yaw, 0.02, 0.5 * Math.min(1, k)); shiftLens(this.camera, this.w, this.h, lean * 0.2, F + 1.5, 9);
-  }
-}
-
 export class Bench {
   private renderer: THREE.WebGLRenderer;
   private sets = {} as Record<Card, Set>;
@@ -217,37 +144,45 @@ export class Bench {
 
   constructor(private grid: HTMLElement, host: HTMLElement, private els: Record<Card, HTMLElement>, private calm: boolean) {
     this.font = getComputedStyle(host).getPropertyValue("--font-host") || "sans-serif";
-    const r = this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: true }); r.autoClear = false; r.outputColorSpace = THREE.LinearSRGBColorSpace; r.setClearColor(0, 0); host.appendChild(r.domElement);
+    const r = this.renderer = seated(() => new THREE.WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: true })); r.autoClear = false; r.debug.checkShaderErrors = false; r.outputColorSpace = THREE.LinearSRGBColorSpace; r.setClearColor(0, 0); host.appendChild(r.domElement);
   }
 
   /** Built one small piece at a time, with a breath between them, so a visitor who is already scrolling never feels it. */
-  async build(picture: ImageBitmap) {
-    const r = this.renderer, font = this.font; const breath = () => new Promise<void>((ok) => { if ("requestIdleCallback" in window) requestIdleCallback(() => ok(), { timeout: 240 }); else setTimeout(ok, 30); });
-    await breath(); if (this.gone) return;
-    const tex = pictureTexture(r, picture), ratio = picture.width / picture.height;
-    const small = document.createElement("canvas"); small.width = COLS; small.height = ROWS; const c = small.getContext("2d")!; c.imageSmoothingQuality = "high"; const half = document.createElement("canvas"); half.width = COLS * 8; half.height = ROWS * 8; const hc = half.getContext("2d")!; hc.imageSmoothingQuality = "high"; hc.drawImage(picture, 0, 0, half.width, half.height); c.drawImage(half, 0, 0, COLS, ROWS); const dots = c.getImageData(0, 0, COLS, ROWS).data, tall = Float32Array.from({ length: COLS * ROWS }, (_, i) => (dots[i * 4] * 0.35 + dots[i * 4 + 1] * 0.45 + dots[i * 4 + 2] * 0.2) / 255);
-    const coarse = new THREE.CanvasTexture(small); coarse.flipY = false; coarse.generateMipmaps = false; coarse.minFilter = coarse.magFilter = THREE.NearestFilter;
-    this.trash.push(tex, coarse); await breath(); if (this.gone) return;
-    const labels = pictureTexture(r, sleeves(font)); this.trash.push(labels); await breath(); if (this.gone) return;
-    const pages = pictureTexture(r, leaves(picture, font)); this.trash.push(pages); await breath(); if (this.gone) return;
-    const add: [Card, () => Set][] = [["fit", () => { this.fit = new Balance(tex, font, r); this.fit.img = ratio; return this.fit; }], ["convert", () => (this.formats = new Formats(labels))], ["crop", () => new Window(tex, labels)], ["pdf", () => new Pages(pages)], ["upscale", () => new Blocks(tex, coarse, tall)]];
+  async build(art: Art, again: boolean) {
+    const r = this.renderer, font = this.font, images = Object.values(art) as ImageBitmap[]; const quit = () => { images.forEach((x) => x.close()); return false; };
+    this.trash.push({ dispose: () => images.forEach((x) => x.close()) });
+    await breath(); if (this.gone) return quit();
+    const fit = pictureTexture(r, art.fit); this.trash.push(fit); await breath(); if (this.gone) return quit();
+    const labels = pictureTexture(r, sleeves(font)); this.trash.push(labels); await breath(); if (this.gone) return quit();
+    const pages = pictureTexture(r, leaves(art.pdf, font)); this.trash.push(pages); await breath(); if (this.gone) return quit();
+    const [signed, blank] = formPictures(font).map((c) => pictureTexture(r, c)); this.trash.push(signed, blank); await breath(); if (this.gone) return quit();
+    const said = notePicture(font), sayings = pictureTexture(r, said.canvas); this.trash.push(sayings); await breath(); if (this.gone) return quit();
+    const add: [Card, () => Set][] = [["fit", () => { this.fit = new Balance(fit, font, r); this.fit.img = art.fit.width / art.fit.height; return this.fit; }], ["convert", () => (this.formats = new Formats(labels))], ["sign", () => new Form(signed, blank, labels)], ["pdf", () => new Pages(pages)], ["note", () => new Note(sayings, said.words)]];
     for (const [name, make] of add) {
-      const s = make(); this.sets[name] = s; if (this.calm) s.enter.set(1);
-      await r.compileAsync(s.scene, s.camera).catch(() => undefined); if (s === this.fit) await r.compileAsync(this.fit.back, s.camera).catch(() => undefined);
-      await breath(); if (this.gone) return;
-      if (s === this.fit) this.fit.bake(r); s.pose(this.time); r.setScissorTest(true); r.setScissor(0, 0, 1, 1); r.render(s.scene, s.camera); await breath(); if (this.gone) return;
+      const s = make(); this.sets[name] = s; if (this.calm || again) s.enter.set(1);
+      await (this.linking = compiled(r, s.scene, s.camera)); if (s === this.fit && !this.gone) await (this.linking = compiled(r, this.fit.back, s.camera));
+      await breath(); if (this.gone) return quit();
+      if (s === this.fit) { this.fit.bake(r); await drawn(r.getContext()); if (this.gone) return quit(); } s.pose(this.time); r.setScissorTest(true); r.setScissor(0, 0, 1, 1); r.render(s.scene, s.camera); await drawn(r.getContext()); if (this.gone) return quit();
     }
+    return true;
+  }
+  /** Starts the drawing. A bench that comes back is already at rest, just as it was left. */
+  open(again: boolean) {
+    if (this.gone) return;
+    this.layout();
+    if (again) for (const s of Object.values(this.sets)) for (let i = 0; i < 260; i++) { s.base(0.012); s.step(0.012, this.time); }
     this.size = new ResizeObserver(() => this.layout()); this.size.observe(this.grid);
     this.look = new IntersectionObserver(([x]) => { this.seen = x.isIntersecting; this.share = x.intersectionRatio; if (this.seen) { this.place(); this.wake(); } }, { rootMargin: "80px", threshold: [0, 0.2, 0.45, 0.7] }); this.look.observe(this.grid);
     window.addEventListener("pointermove", this.onMove, { passive: true }); window.addEventListener("scroll", this.onScroll, { passive: true });
-    this.layout();
   }
 
   picture(view: ImageBitmap, first: number) { const t = pictureTexture(this.renderer, view); this.fit.picture(t, view.width / view.height); this.fit.first = first; this.freeOwn(); this.own = t; this.wake(); }
   private freeOwn() { if (this.own) { const im = this.own.image as ImageBitmap; this.own.dispose(); im.close?.(); this.own = null; } }
+  /** What the file weighed as it came: the print's full thickness. */
+  first(n: number) { if (this.fit) this.fit.first = n; }
   bytes(n: number) { if (!this.fit) return; this.fit.bytes = n; this.wake(); }
   weight(i: number) { if (!this.fit) return; this.fit.put(i); this.wake(); }
-  sizes(list: number[]) { this.formats.bytes = list; this.wake(); }
+  sizes(list: number[]) { if (!this.formats) return; this.formats.bytes = list; this.wake(); }
   /** A press on the balance: on a weight it says which one, anywhere else it rocks the plank. */
   press(clientX: number, clientY: number) {
     if (!this.fit) return -1;
@@ -269,15 +204,18 @@ export class Bench {
   private wake() { this.until = performance.now() + 700; if (!this.raf && !this.gone && this.seen) { this.last = performance.now(); this.raf = requestAnimationFrame(this.frame); } }
   private frame = (now: number) => {
     this.raf = 0; if (this.gone || !this.seen || document.hidden) return; const live = Object.values(this.sets).filter((s) => s.on); const quiet = now > this.until && !live.some((s) => s.busy);
-    if (!(quiet && this.calm)) this.raf = requestAnimationFrame(this.frame); this.tick++; if (quiet ? this.tick % 3 : this.share < 0.45 && this.tick % 2) return;
+    if (!(quiet && (this.calm || now > this.until + 25000))) this.raf = requestAnimationFrame(this.frame); this.tick++; if (quiet ? this.tick % 3 : this.share < 0.45 && this.tick % 2) return;
     const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now; const n = this.calm ? 40 : Math.max(1, Math.ceil(dt / 0.009)); const one = this.calm ? 0.012 : dt / n; if (!this.calm) this.time += dt;
     const r = this.renderer; if (this.fit.on && (this.tick % 3 === 0 || this.tick < 5)) this.fit.bake(r); r.setScissorTest(false); r.clear();
     r.setScissorTest(true);
     for (const s of live) { for (let i = 0; i < n; i++) { s.base(one); s.step(one, this.time); } s.pose(this.time); const w = s.w * s.unit, h = s.h * s.unit, y = this.H - s.top - h; r.setViewport(s.left, y, w, h); r.setScissor(s.left, y, w, h); r.render(s.scene, s.camera); }
   };
+  /** The shaders being made right now, if any. */
+  private linking: Promise<void> = Promise.resolve();
   dispose() {
     this.gone = true; cancelAnimationFrame(this.raf); this.size?.disconnect(); this.look?.disconnect(); window.removeEventListener("pointermove", this.onMove); window.removeEventListener("scroll", this.onScroll);
-    Object.values(this.sets).forEach((s) => s.dispose()); this.trash.forEach((x) => x.dispose()); this.freeOwn(); this.renderer.dispose(); this.renderer.forceContextLoss(); this.renderer.domElement.remove();
+    this.renderer.domElement.remove();
+    void this.linking.then(() => { Object.values(this.sets).forEach((s) => s.dispose()); this.trash.forEach((x) => x.dispose()); this.freeOwn(); letGo(this.renderer); });
   }
 }
 
@@ -288,12 +226,12 @@ function sleeves(font: string) {
   });
   return c;
 }
+/** Four receipts, each photographed onto its own page. */
 function leaves(picture: ImageBitmap, font: string) {
   const c = document.createElement("canvas"); c.width = 2048; c.height = 710; const d = c.getContext("2d")!; const w = picture.width, h = picture.height; d.imageSmoothingQuality = "high";
-  const cuts = [[0.46, 0.30, 0.44], [0.0, 0.0, 0.36], [0.54, 0.05, 0.42], [0.14, 0.52, 0.34]];
-  cuts.forEach(([x, y, k], i) => {
-    d.save(); d.translate(i * 512, 0); d.fillStyle = "#fbf2e2"; d.fillRect(0, 0, 512, 710); const pw = k * w, ph = Math.min(pw * 0.96, h * (1 - y)); d.drawImage(picture, x * w, y * h, ph / 0.96, ph, 44, 44, 424, 407);
-    d.fillStyle = "#d9c9ad"; [500, 540, 580].forEach((yy, j) => { d.beginPath(); d.roundRect(44, yy, [424, 380, 250][j], 13, 6); d.fill(); });
+  [0.125, 0.373, 0.63, 0.872].forEach((mid, i) => {
+    d.save(); d.translate(i * 512, 0); d.fillStyle = "#fbf2e2"; d.fillRect(0, 0, 512, 710); const pw = 0.25 * w, ph = Math.min(h * 0.94, (pw * 540) / 424); d.drawImage(picture, Math.max(0, mid * w - pw / 2), 0.07 * h, pw, ph, 44, 44, 424, 540);
+    d.fillStyle = "#d9c9ad"; [614, 648].forEach((yy, j) => { d.beginPath(); d.roundRect(44, yy, [424, 240][j], 13, 6); d.fill(); });
     if (i === 3) { d.fillStyle = "#f2552c"; d.beginPath(); d.roundRect(284, 566, 196, 108, 54); d.fill(); d.fillStyle = "#12100f"; d.font = `600 64px ${font}`; d.letterSpacing = "-1px"; d.fillText("PDF", 318, 643); }
     d.restore();
   });

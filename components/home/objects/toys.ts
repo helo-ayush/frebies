@@ -3,6 +3,10 @@ import * as THREE from "three";
 import { clamp, clay, cushion, faceUV, join, mixNum, newTint, paint, roundedPoly, roundedRect, Spring, type Tint } from "@/components/clay/kit";
 import { INK } from "./things";
 
+/** How the cards were left, so they can be built again the same. The toys read it when they are made and write to it as they are used. */
+export interface Kept { face: number; shape: number; cx: number; cy: number; bound: boolean; sharp: boolean; ratio: number }
+export const FRESH: Kept = { face: 0, shape: 0, cx: 4.4, cy: 3.4, bound: false, sharp: false, ratio: 1 };
+
 export interface Feel { px: number; py: number; near: number; time: number; scroll: number; calm: boolean }
 export interface Toy {
   root: THREE.Group;
@@ -21,9 +25,9 @@ export interface Toy {
 const mesh = (g: THREE.BufferGeometry, m: THREE.Material) => { const o = new THREE.Mesh(g, m); o.castShadow = o.receiveShadow = true; return o; };
 const family = () => getComputedStyle(document.querySelector(".ld-h2") ?? document.body).fontFamily;
 
-/* ---------- Compressor: the painting as a block exactly as thick as its file is big ---------- */
+/* ---------- Compressor: the picture as a block exactly as thick as its file is big ---------- */
 
-export function makeBlock(texture: THREE.Texture, onSqueeze: (delta: number) => void): Toy & { thick(ratio: number, kick?: boolean): void } {
+export function makeBlock(texture: THREE.Texture, onSqueeze: (delta: number) => void, kept: Kept): Toy & { thick(ratio: number, kick?: boolean): void } {
   const tint = newTint(), root = new THREE.Group(), body = new THREE.Group(); root.add(body);
   const W = 3.3, H = 2.2, D = 1.7;
   // The picture on the front, and behind it the layers that make up its weight.
@@ -34,7 +38,7 @@ export function makeBlock(texture: THREE.Texture, onSqueeze: (delta: number) => 
   body.add(mesh(join(layers.map((c, i) => paint(cushion(outline, T, 0.07, 0, 1, 4).translate(0, 0, D / 2 - T * (i + 1.5)), c))), clay({ painted: true, tint, rough: 0.6 })));
   const z = new Spring(1, 210, 11), yaw = new Spring(0, 80, 11), tilt = new Spring(0, 90, 10), lift = new Spring(0, 50, 6), roll = new Spring(0, 80, 7);
   const all = [z, yaw, tilt, lift, roll];
-  let target = 1, held = false, acc = 0, moved = 0;
+  let target = kept.ratio, held = false, acc = 0, moved = 0;
   return {
     root, tint, size: new THREE.Vector3(W, H, D), yaw: -0.56,
     step(dt, f) {
@@ -53,7 +57,7 @@ export function makeBlock(texture: THREE.Texture, onSqueeze: (delta: number) => 
     drag(_x, _y, dx) { acc += dx; moved += Math.abs(dx); while (Math.abs(acc) > 0.2) { onSqueeze(Math.sign(acc)); acc -= Math.sign(acc) * 0.2; } },
     release() { held = false; if (moved < 0.08) onSqueeze(-3); },
     act() { onSqueeze(-3); return false; },
-    thick(ratio, kick) { target = ratio; if (kick) { z.v -= 1.2; tilt.v += 0.5; } },
+    thick(ratio, kick) { target = kept.ratio = ratio; if (kick) { z.v -= 1.2; tilt.v += 0.5; } },
   };
 }
 
@@ -62,7 +66,7 @@ export function makeBlock(texture: THREE.Texture, onSqueeze: (delta: number) => 
 /** Six of the formats the converter can save. */
 const FORMATS = ["JPG", "PNG", "WebP", "SVG", "TIFF", "GIF"];
 
-export function makeDie(onFace: (i: number) => void): Toy {
+export function makeDie(onFace: (i: number) => void, kept: Kept): Toy {
   const tint = newTint(), root = new THREE.Group(), body = new THREE.Group(); root.add(body);
   const S = 1.62;
   // Three crossed cushions would show seams, so the cube is one ball pushed out to its walls.
@@ -91,9 +95,10 @@ export function makeDie(onFace: (i: number) => void): Toy {
   const to = new THREE.Quaternion(), from = new THREE.Quaternion();
   const go = new Spring(1, 70, 9.5), hop = new Spring(0, 160, 10), yaw = new Spring(0, 80, 10), tilt = new Spring(0, 80, 10), sq = new Spring(1, 260, 13);
   const all = [go, hop, yaw, tilt, sq];
-  let face = 0, moved = 0, turn = 0, applied = 1;
+  let face = kept.face, moved = 0, turn = 0, applied = 1;
+  cube.quaternion.copy(cube.children[1 + face].quaternion).invert(); from.copy(cube.quaternion); to.copy(cube.quaternion);
   const show = (i: number) => {
-    face = i; from.copy(cube.quaternion);
+    face = kept.face = i; from.copy(cube.quaternion);
     const f = new THREE.Quaternion(); const q = cube.children[1 + i].quaternion.clone().invert(); f.copy(q);
     to.copy(f); if (from.dot(to) < 0) to.set(-to.x, -to.y, -to.z, -to.w);
     go.x = 0; go.v = 0; go.to = 1; applied = 0; hop.v += 3.6; onFace(i);
@@ -145,7 +150,7 @@ function tiles(texture: THREE.Texture, cols: number, rows: number, w: number, de
 
 /* ---------- Resize and crop: the part inside the frame comes forward ---------- */
 
-export function makeCrop(texture: THREE.Texture, onSize: (w: number, h: number) => void): Toy {
+export function makeCrop(texture: THREE.Texture, whole: { w: number; h: number }, onSize: (w: number, h: number) => void, kept: Kept): Toy {
   const tint = newTint(), root = new THREE.Group(), body = new THREE.Group(); root.add(body);
   const C = 12, R = 8, W = 2.9, H = (W * R) / C;
   const t = tiles(texture, C, R, W, 0.24, tint, 0.1, 0.055); body.add(t.mesh);
@@ -159,12 +164,13 @@ export function makeCrop(texture: THREE.Texture, onSize: (w: number, h: number) 
   const x0 = new Spring(-1, 110, 11), x1 = new Spring(1, 110, 11), y0 = new Spring(-0.5, 110, 11), y1 = new Spring(0.5, 110, 11), yaw = new Spring(0, 80, 11), tilt = new Spring(0, 80, 11);
   const all = [x0, x1, y0, y1, yaw, tilt];
   const SHAPES: [number, number][] = [[6, 4], [4, 4], [8, 4], [3, 5]];
-  let shape = 0, cx = 7, cy = 3, held = false, lastSize = "";
+  let { shape, cx, cy } = kept, held = false, lastSize = "";
   const aim = () => {
     const [w, h] = SHAPES[shape];
     const a = clamp(Math.round(cx - w / 2), 0, C - w), b = clamp(Math.round(cy - h / 2), 0, R - h);
     x0.to = (a - C / 2) * t.s; x1.to = (a + w - C / 2) * t.s; y0.to = (b - R / 2) * t.s; y1.to = (b + h - R / 2) * t.s;
-    const key = `${w}x${h}`; if (key !== lastSize) { lastSize = key; onSize(Math.round((w / C) * 1200), Math.round((h / R) * 801)); }
+    const key = `${w}x${h}`; if (key !== lastSize) { lastSize = key; onSize(Math.round((w / C) * whole.w), Math.round((h / R) * whole.h)); }
+    kept.shape = shape; kept.cx = cx; kept.cy = cy;
   };
   aim();
   return {
@@ -201,14 +207,14 @@ function rimless(o: { p: THREE.Vector2[] }) {
 
 /* ---------- Upscaler: every block turns over to show the detail on its other side ---------- */
 
-export function makeSharp(texture: THREE.Texture): Toy {
+export function makeSharp(texture: THREE.Texture, kept: Kept): Toy {
   const tint = newTint(), root = new THREE.Group(), body = new THREE.Group(); root.add(body);
   const C = 15, R = 10, W = 3.6, H = (W * R) / C;
   const t = tiles(texture, C, R, W, 0.16, tint); body.add(t.mesh);
   const flips = Array.from({ length: C * R }, () => new Spring(Math.PI, 75, 9));
   const yaw = new Spring(0, 80, 11), tilt = new Spring(0, 80, 11), line = new Spring(-0.1, 60, 12);
   const place = new THREE.Object3D();
-  let on = false;
+  let on = kept.sharp;
   return {
     root, tint, size: new THREE.Vector3(W, H, 0.5), yaw: 0.3,
     step(dt, f) {
@@ -228,34 +234,35 @@ export function makeSharp(texture: THREE.Texture): Toy {
     busy: () => [yaw, tilt, line].some((s) => s.busy) || flips.some((s) => s.busy),
     press() { flips.forEach((s) => (s.v += (Math.random() - 0.5) * 3)); },
     drag() {}, release() {},
-    act() { on = !on; return on; },
+    act() { on = kept.sharp = !on; return on; },
   };
 }
 
 /* ---------- Image to PDF: three pictures drop into one page ---------- */
 
-export function makeBinder(texture: THREE.Texture, onTurn: (on: boolean) => void): Toy {
+/** Width by height of the three pictures that go into the page. */
+export const LEAVES: [number, number][] = [[1.18, 0.62], [0.56, 0.66], [0.52, 0.66]];
+
+export function makeBinder(textures: THREE.Texture[], onTurn: (on: boolean) => void, kept: Kept): Toy {
   const tint = newTint(), root = new THREE.Group(), body = new THREE.Group(); root.add(body);
   const W = 1.62, H = 2.1, cut = 0.36;
   const painted = clay({ painted: true, tint, rough: 0.7 });
   const outline = roundedPoly([[-W / 2, -H / 2, 0.13], [W / 2, -H / 2, 0.13], [W / 2, H / 2 - cut, 0.06], [W / 2 - cut, H / 2, 0.06], [-W / 2, H / 2, 0.13]], 6, 0.6);
   const flap = roundedPoly([[W / 2 - cut + 0.015, H / 2 - cut + 0.015, 0.07], [W / 2 - 0.02, H / 2 - cut + 0.015, 0.03], [W / 2 - cut + 0.015, H / 2 - 0.02, 0.03]], 4, 0.3);
-  const spots: [number, number, number, number][] = [[-0.02, 0.36, 1.18, 0.62], [-0.32, -0.45, 0.56, 0.66], [0.32, -0.45, 0.52, 0.66]];
+  const spots = ([[-0.02, 0.36], [-0.32, -0.45], [0.32, -0.45]] as [number, number][]).map(([x, y], i): [number, number, number, number] => [x, y, ...LEAVES[i]]);
   const page = mesh(join([paint(cushion(outline, 0.2, 0.07, 0, 5, 5), INK.paper), paint(cushion(flap, 0.08, 0.035, 0, 2, 3).translate(0, 0, 0.11), INK.coral),
     ...spots.map(([x, y, w, h]) => paint(cushion(roundedRect(w - 0.02, h - 0.02, 0.07, 5, 5), 0.03, 0.012, 0, 1, 2, false).translate(x, y, 0.094), "#ecd3b2"))]), painted);
   body.add(page);
-  const crops: [number, number, number, number][] = [[0.02, 0.05, 0.46, 0.5], [0.42, 0.42, 0.5, 0.5], [0.5, 0.05, 0.5, 0.42]];
   const away: [number, number, number, number][] = [[-1.44, 0.52, 0.02, 0.15], [-1.24, -0.42, 0.06, -0.13], [1.24, -0.2, 0.5, -0.12]];
   const cards = spots.map(([, , w, h], i) => {
     const g = cushion(roundedRect(w, h, 0.07, 6, 5), 0.13, 0.045); faceUV(g, w, h);
-    const uv = g.getAttribute("uv"), [u, v, du, dv] = crops[i]; for (let k = 0; k < uv.count; k++) uv.setXY(k, u + uv.getX(k) * du, v + uv.getY(k) * dv);
-    const m = mesh(g, clay({ map: texture, tint: newTint(), rough: 0.55, emit: 0.1 })); body.add(m);
+    const m = mesh(g, clay({ map: textures[i], tint: newTint(), rough: 0.55, emit: 0.1 })); body.add(m);
     return { m, k: new Spring(0, 85 - i * 14, 10.5), wob: new Spring(0, 60, 6) };
   });
   const yaw = new Spring(0, 80, 11), tilt = new Spring(0, 80, 11), knock = new Spring(0, 220, 11);
   const all = [yaw, tilt, knock, ...cards.flatMap((c) => [c.k, c.wob])];
-  let on = false;
-  const flip = () => { on = !on; if (on) knock.v += 1.4; onTurn(on); return on; };
+  let on = kept.bound;
+  const flip = () => { on = kept.bound = !on; if (on) knock.v += 1.4; onTurn(on); return on; };
   return {
     root, tint, size: new THREE.Vector3(3.6, H, 0.7), yaw: -0.3,
     step(dt, f) {

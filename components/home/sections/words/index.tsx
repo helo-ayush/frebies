@@ -1,6 +1,7 @@
 "use client";
 
-/** Placeholder: this section is being built. */
-export function About() { return null; }
-export function Pricing() { return null; }
-export function Questions() { return null; }
+import "./wd.css";
+
+export { About } from "./About";
+export { Pricing } from "./Pricing";
+export { Questions } from "./Questions";

@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { blobOf, useKept } from "../objects/kept";
+import { useNear } from "../scroll";
 import { JobCard, sizeOf, useJob } from "../shared";
 import type { Engine } from "./engine";
 import { Figure } from "./figure";
@@ -15,9 +17,9 @@ const REST = 0.34;
 
 const TAB: Record<JobName, { name: string; hint: string; plain: string; link: string; open: string }> = {
   compress: { name: "Compress", hint: "Slide the knob to make the file lighter. Drag across the picture to compare.", plain: "Slide to make the file lighter.", link: "/image/compress", open: "Open Compress" },
-  convert: { name: "Convert", hint: "Pick a format and the print turns over to show what the file weighs. Drag it to spin it round.", plain: "Pick a format to see what the file weighs.", link: "/image/convert", open: "Open Convert" },
+  convert: { name: "Convert", hint: "Pick a format and the print turns over to show its new weight. Drag it to spin it round.", plain: "Pick a format to see what the file weighs.", link: "/image/convert", open: "Open Convert" },
   crop: { name: "Crop", hint: "Pull a corner in and let go. What you cut away falls off.", plain: "Pick a shape to crop to.", link: "/image/resize", open: "Open Resize & Crop" },
-  sound: { name: "Cut a sound", hint: "Move the two knobs to set the start and the end. Pick any bar to hear it from there.", plain: "Set the start and the end, then press Play.", link: "/audio/trim", open: "Open Trim" },
+  sound: { name: "Cut a sound", hint: "Set the start and the end with the two knobs. Pick any bar to hear it from there.", plain: "Set the start and the end, then press Play.", link: "/audio/trim", open: "Open Trim" },
 };
 const FORMATS: { type: Format; name: string; ext: string; quality: number }[] = [
   { type: "image/webp", name: "WebP", ext: "webp", quality: 0.8 },
@@ -29,7 +31,8 @@ const extOf = (type: string) => (type === "image/png" ? "png" : type === "image/
 const nameOf = (type: string) => FORMATS.find((f) => f.type === type)?.name ?? (type.split("/")[1] ?? "file").toUpperCase();
 const clock = (s: number, long: boolean) => (long ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : s.toFixed(1));
 
-interface Pic { name: string; bytes: number; type: string; w: number; h: number; blob: Blob }
+/** `focus` is the part a ready-made crop keeps in the middle: the two figures of the painting, or simply the centre of anybody's own picture. */
+interface Pic { name: string; bytes: number; type: string; w: number; h: number; blob: Blob; focus: [number, number]; own: boolean }
 interface Out { bytes: number; type: string; w: number; h: number; blob: Blob }
 
 /** The same cut in whole pixels, so a square is exactly square. */
@@ -64,12 +67,17 @@ export function Stage() {
   const [note, setNote] = useState("");
   const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
+  const [held, setHeld] = useState(false);
+  const noDepth = useRef(false);
 
   const panel = useRef<HTMLDivElement>(null), host = useRef<HTMLDivElement>(null), tag = useRef<HTMLDivElement>(null), rail = useRef<HTMLDivElement>(null);
   const rings = useRef<(HTMLElement | null)[]>([null, null]), corners = useRef<(HTMLElement | null)[]>([null, null, null, null]);
   const engine = useRef<Engine | null>(null), press = useRef<Press | null>(null);
   const line = useRef<{ busy: boolean; next: (Ask & { pic: Pic; done: (made: Made) => void }) | null }>({ busy: false, next: null });
-  const now = useRef({ pic: null as Pic | null, touched: false });
+  const now = useRef({ pic: null as Pic | null, touched: false, waiting: null as File | null, back: false, slid: false });
+  const latest = useRef({ tab, t, cropped, out, format });
+  latest.current = { tab, t, cropped, out, format };
+  const near = useKept(panel);
   const audio = useRef<{ context: AudioContext; source: AudioBufferSourceNode | null; raf: number } | null>(null);
   const shapeWait = useRef(0);
 
@@ -92,65 +100,93 @@ export function Stage() {
     void pump();
   }, []);
 
-  const bring = useCallback(async (blob: Blob, name: string, first: boolean) => {
-    const opened = await press.current!.open(blob);
-    const next: Pic = { name, bytes: blob.size, type: blob.type || "image/jpeg", w: opened.width, h: opened.height, blob };
+  const bring = useCallback(async (blob: Blob, name: string, own: boolean, first = false) => {
+    const p = press.current!, opened = await p.open(blob);
+    if (press.current !== p) { opened.view.close(); return; }
+    const next: Pic = { name, bytes: blob.size, type: blob.type || "image/jpeg", w: opened.width, h: opened.height, blob, own, focus: own ? [0.5, 0.5] : [0.36, 0.62] };
     now.current.pic = next;
-    engine.current?.picture(opened.view, opened.width, opened.height, first);
-    engine.current?.setWeight(1);
+    now.current.back = false;
+    if (engine.current) { engine.current.picture(opened.view, opened.width, opened.height, first ? "first" : "next"); engine.current.setWeight(1); } else opened.view.close();
     setPic(next);
     setOut({ bytes: next.bytes, type: next.type, w: next.w, h: next.h, blob });
     setCropped(WHOLE);
     setLive(null);
     setShape(0);
-    return next;
   }, []);
+  const bringOwn = useCallback((file: File) => {
+    now.current.touched = true;
+    // Kept in hand until it is really up there: walking away in the middle must not lose it.
+    now.current.waiting = file;
+    return bring(file, file.name, true).then(() => { if (now.current.pic?.blob !== file) return; now.current.waiting = null; window.setTimeout(() => setT((v) => (v > 0.9 ? 0.6 : v)), 900); }).catch(() => { now.current.waiting = null; setNote("This browser can’t show that picture here. The tools below can still open it."); });
+  }, [bring]);
 
-  /* Start: the page paints first, then the stage loads behind it. */
+  /* The stage is built just before it comes into view and freed when it is far away. What was done on it is kept here, so it comes back the same. */
   useEffect(() => {
-    let gone = false;
-    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!near) return;
+    let gone = false, stopWatching = () => {};
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches, s = now.current;
+    const inSight = () => new Promise<void>((seen) => { const io = new IntersectionObserver(([x]) => { if (x.isIntersecting) { io.disconnect(); seen(); } }, { threshold: 0.35 }); io.observe(panel.current!); stopWatching = () => io.disconnect(); });
     press.current = new Press();
     line.current = { busy: false, next: null };
     const start = async () => {
-      const [{ Engine: Make }, blob] = await Promise.all([import("./engine"), fetch(SAMPLE).then((r) => r.blob())]);
-      if (gone) return;
-      try {
-        engine.current = new Make(panel.current!, host.current!, { tag: tag.current, rings: rings.current, corners: corners.current, labels: rail.current }, calm);
-      } catch { setFailed(true); }
-      const made = engine.current;
+      const p = press.current!, sample = s.pic ? null : blobOf(SAMPLE);
+      const { Engine: Make } = await import("./engine");
       await document.fonts?.ready;
+      if (gone) return;
+      if (!noDepth.current) try {
+        engine.current = new Make(panel.current!, host.current!, { tag: tag.current, rings: rings.current, corners: corners.current, labels: rail.current }, calm);
+      } catch { noDepth.current = true; setFailed(true); }
+      const made = engine.current;
       await made?.ready();
       if (gone) return;
-      if (!now.current.pic) await bring(blob, "painting.jpg", true);
-      if (gone) return;
-      setReady(true);
-      if (calm) { setT(REST); return; }
+      if (s.pic) {
+        // Back again: the same picture, the same job, the same place of every knob.
+        const pic = s.pic, opened = await p.open(pic.blob), was = latest.current;
+        if (gone) { opened.view.close(); return; }
+        if (made) {
+          made.picture(opened.view, opened.width, opened.height, was.tab === "crop" ? was.cropped : WHOLE);
+          made.setJob(was.tab);
+          if (was.out) { made.setWeight(was.out.bytes / pic.bytes); if (was.tab === "convert") made.turned({ title: FORMATS[was.format].name, size: sizeOf(was.out.bytes), name: pic.name }); }
+        } else opened.view.close();
+        s.back = true;
+        setReady(true);
+      } else {
+        const blob = await sample!;
+        if (gone) return;
+        setReady(true);
+        // The picture drops in when somebody is there to see it.
+        if (!calm && !s.waiting) await inSight();
+        if (gone) return;
+        if (!s.waiting && !s.pic) await bring(blob, "painting.jpg", false, true);
+      }
+      if (s.waiting) { await bringOwn(s.waiting); if (!s.pic) await bring(await blobOf(SAMPLE), "painting.jpg", false, true); }
+      if (gone || s.touched || s.slid) return;
+      if (calm) { s.slid = true; setT(REST); return; }
       window.setTimeout(() => {
         const from = performance.now();
         const go = (at: number) => {
-          if (gone || now.current.touched) return;
-          const k = Math.min(1, (at - from) / 1500);
+          if (gone || s.touched) { s.slid = true; return; }
+          // Already scrolled past: it goes there in one step, and the page keeps its time for what is on screen now.
+          const box = panel.current!.getBoundingClientRect(), k = box.bottom < 0 || box.top > innerHeight ? 1 : Math.min(1, (at - from) / 1500);
           setT(1 + (REST - 1) * (k < 0.5 ? 4 * k ** 3 : 1 - (-2 * k + 2) ** 3 / 2));
-          if (k < 1) requestAnimationFrame(go);
+          if (k < 1) requestAnimationFrame(go); else s.slid = true;
         };
         requestAnimationFrame(go);
       }, 1000);
     };
-    const wait = window.setTimeout(() => void start().catch(() => setFailed(true)), 60);
+    void start().catch(() => { if (!gone) { noDepth.current = true; setFailed(true); } });
     return () => {
       gone = true;
-      window.clearTimeout(wait);
+      stopWatching();
       window.clearTimeout(shapeWait.current);
       engine.current?.dispose();
       engine.current = null;
       press.current?.close();
       press.current = null;
-      now.current.pic = null;
+      setReady(false); setLive(null); setPlaying(false); setHeld(false);
       if (audio.current) { cancelAnimationFrame(audio.current.raf); void audio.current.context.close(); audio.current = null; }
     };
-  }, [bring]);
-
+  }, [near, bring, bringOwn]);
   /* A browser without 3D gets the same tool flat: the real result as a plain picture and the browser's own slider. */
   const [flat, setFlat] = useState(SAMPLE);
   const shown = tab === "crop" || tab === "compress" ? out?.blob : pic?.blob;
@@ -161,18 +197,24 @@ export function Stage() {
     return () => URL.revokeObjectURL(url);
   }, [failed, shown]);
 
-  /* The visitor's own file goes straight on stage. */
+  /* The visitor's own file goes straight on stage, or waits for the stage to be there. Cleared, it gives the painting its place back. */
   useEffect(() => {
-    if (!file) return;
     setNote("");
-    now.current.touched = true;
+    if (!file) {
+      now.current.waiting = null;
+      if (!now.current.pic?.own) return;
+      if (press.current) blobOf(SAMPLE).then((blob) => bring(blob, "painting.jpg", false)).catch(() => undefined);
+      else { now.current.pic = null; setPic(null); setOut(null); setCropped(WHOLE); setShape(0); }
+      return;
+    }
     if (kind === "image") {
       setTab((v) => (v === "sound" ? "compress" : v));
-      bring(file, file.name, false).then(() => { window.setTimeout(() => setT((v) => (v > 0.9 ? 0.6 : v)), 900); }).catch(() => setNote("This browser can’t show that picture here. The tools below can still open it."));
+      if (press.current && now.current.pic) void bringOwn(file); else now.current.waiting = file;
     } else if (kind === "audio") {
+      now.current.touched = true;
       readSound(file).then((data) => { setSound({ data, name: file.name }); setTrim([0, 1]); setTab("sound"); }).catch(() => setNote("This browser can’t play that sound here. The tools below can still open it."));
     }
-  }, [file, kind, bring]);
+  }, [file, kind, bring, bringOwn]);
 
   useEffect(() => { engine.current?.setOver(over); }, [over, ready]);
   useEffect(() => {
@@ -190,14 +232,15 @@ export function Stage() {
 
   /* Compress */
   useEffect(() => {
-    if (tab !== "compress" || !pic) return;
+    if (tab !== "compress" || !pic || !ready) return;
     if (t >= UNTOUCHED) { line.current.next = null; ask({ pic, type: "image/jpeg", quality: 0.5, region: { x: 0, y: 0, w: 1, h: 1 }, done: () => apply(pic, null) }); return; }
     ask({ pic, type: pic.type === "image/jpeg" ? "image/jpeg" : "image/webp", quality: qualityAt(t), view: true, done: (made) => apply(pic, made) });
-  }, [t, tab, pic, ask, apply]);
+  }, [t, tab, pic, ready, ask, apply]);
 
   /* Convert */
   useEffect(() => {
-    if (tab !== "convert" || !pic) return;
+    if (tab !== "convert" || !pic || !ready) return;
+    if (now.current.back) return;
     const f = FORMATS[format];
     const show = (bytes: number, o: Out) => {
       engine.current?.result(null);
@@ -207,18 +250,18 @@ export function Stage() {
     };
     if (f.type === pic.type) { show(pic.bytes, { bytes: pic.bytes, type: pic.type, w: pic.w, h: pic.h, blob: pic.blob }); return; }
     ask({ pic, type: f.type, quality: f.quality, done: (made) => show(made.blob.size, { bytes: made.blob.size, type: made.type, w: made.width, h: made.height, blob: made.blob }) });
-  }, [format, tab, pic, ask]);
+  }, [format, tab, pic, ready, ask]);
 
   /* Crop */
   useEffect(() => {
-    if (tab !== "crop" || !pic) return;
+    if (tab !== "crop" || !pic || !ready) return;
     const whole = cropped.x1 - cropped.x0 > 0.999 && cropped.y1 - cropped.y0 > 0.999;
     const original = { bytes: pic.bytes, type: pic.type, w: pic.w, h: pic.h, blob: pic.blob };
     if (whole) { engine.current?.result(null); engine.current?.setWeight(1); setOut(original); return; }
     const region = pixels(cropped, pic);
     const type = (pic.type === "image/png" || pic.type === "image/webp" ? pic.type : "image/jpeg") as Format;
     ask({ pic, type, quality: 0.85, region, done: (made) => { engine.current?.result(null); engine.current?.setWeight(Math.min(1.2, made.blob.size / pic.bytes)); setOut({ bytes: made.blob.size, type: made.type, w: made.width, h: made.height, blob: made.blob }); } });
-  }, [cropped, tab, pic, ask]);
+  }, [cropped, tab, pic, ready, ask]);
 
   /* Sound: written the first time the tab is opened. */
   useEffect(() => { if (tab === "sound" && !sound) setSound({ data: makeTune(), name: "tune.wav" }); }, [tab, sound]);
@@ -259,15 +302,22 @@ export function Stage() {
     a.raf = requestAnimationFrame(tick);
     setPlaying(true);
   }, [sound, stop]);
-  useEffect(() => { if (tab !== "sound") stop(); }, [tab, stop]);
+  const inView = useNear(panel, 0);
+  // Nothing goes on playing from a panel nobody can see.
+  useEffect(() => { if (tab !== "sound" || !inView) stop(); }, [tab, inView, stop]);
   useEffect(() => { stop(); }, [trim, sound, stop]);
 
   /* Knobs */
-  const [held, setHeld] = useState(false);
   const knob = tab === "compress" ? t : tab === "convert" ? format / 2 : tab === "crop" ? Math.max(0, shape) / 3 : trim[0];
   useEffect(() => {
     engine.current?.setKnobs(knob, trim[1], tab === "convert" ? [0, 0.5, 1] : tab === "crop" ? [0, 1 / 3, 2 / 3, 1] : [], held);
   }, [knob, trim, tab, held, ready]);
+  /* Keep this one last: by now every setting has reached a stage that came back, and it takes its old pose at once instead of moving there. */
+  useEffect(() => {
+    if (!ready || !now.current.back) return;
+    now.current.back = false;
+    engine.current?.settle();
+  }, [ready]);
 
   const pickShape = (i: number) => {
     if (!pic) return;
@@ -276,7 +326,7 @@ export function Stage() {
     const ratio = SHAPES[i].ratio, whole = pic.w / pic.h;
     if (!ratio) { engine.current?.crop(WHOLE, WHOLE); setCropped(WHOLE); return; }
     const w = ratio > whole ? 1 : ratio / whole, h = ratio > whole ? whole / ratio : 1;
-    const [fx, fy] = file && kind === "image" ? [0.5, 0.45] : [0.36, 0.62];
+    const [fx, fy] = pic.focus;
     const cx = Math.min(1 - w / 2, Math.max(w / 2, fx)), cy = Math.min(1 - h / 2, Math.max(h / 2, fy));
     const r = { x0: cx - w / 2, y0: cy - h / 2, x1: cx + w / 2, y1: cy + h / 2 };
     engine.current?.crop(r, WHOLE);
@@ -409,6 +459,7 @@ export function Stage() {
         </div>
 
         <div id="ldc-work" role="tabpanel" aria-labelledby={`ldc-tab-${tab}`} className="ldc-read">
+          <p className="im-hint" role={note ? "status" : undefined}>{note || (over ? "Let go and it lands on the rail." : failed ? TAB[tab].plain : TAB[tab].hint)}</p>
           {tab === "crop" ? <p className="ldc-figure is-wide"><span>{area.w || ""}</span>{area.w ? <small>×</small> : null}<span>{area.h || ""}</span></p> : tab === "sound" ? <Figure key="s" n={sound ? clock(kept, long) : ""} unit={sound && !long ? "s" : ""} /> : <Figure key="b" n={size[0]} unit={size[1] ?? ""} />}
           <p className="ldc-words">{words}</p>
           <div className="ldc-acts">
@@ -437,9 +488,8 @@ export function Stage() {
         </div>
 
         <div className="ldc-foot">
-          {file ? <JobCard className="ldc-card" /> : <p>{over ? "Let go and it lands on the rail." : failed ? TAB[tab].plain : TAB[tab].hint}</p>}
+          <JobCard className="ldc-card" />
           <Link href={TAB[tab].link} className="ldc-open">{TAB[tab].open}</Link>
-          {note && <p className="ldc-note" role="status">{note}</p>}
         </div>
       </div>
     </div>

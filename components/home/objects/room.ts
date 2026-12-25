@@ -1,6 +1,7 @@
 /** The room the four objects stand in: camera, light, floor, who is in front, and what the cursor is doing. */
 import * as THREE from "three";
-import { clamp, contact, cushion, clay, dropHush, frameIn, freeAll, mixNum, newTint, roundedRect, softFloor, Spring, studio, turn } from "@/components/clay/kit";
+import { clamp, contact, cushion, clay, dropHush, frameIn, freeAll, mixNum, newTint, roundedRect, softFloor, Spring, sharedStudio, turn } from "@/components/clay/kit";
+import { breath, compiled, drawn, letGo, seated } from "./kept";
 import { makeFilm, makePages, makePicture, makeSound, type Mood, type Thing } from "./things";
 import { WORLDS } from "./worlds";
 
@@ -10,6 +11,14 @@ export interface StageOptions {
   area: HTMLElement;
   active: number;
   calm: boolean;
+  /** How it was left: the job that was on, the language, and the visitor's file on its object. */
+  on: boolean;
+  language: number;
+  held: { index: number; content: Content } | null;
+  /** The four objects outlive the drawing: far away they give back the graphics card and wait here, so coming back costs next to nothing. */
+  bag: Bag;
+  /** True once the page has gone on without it. */
+  over(): boolean;
   onReady(): void;
   onPick(index: number): void;
   onSpoke(index: number): void;
@@ -18,27 +27,34 @@ export interface StageOptions {
   onHeld(on: boolean): void;
 }
 export type Content = Parameters<Thing["hold"]>[0];
-export interface StageHandle { show(index: number): void; act(): boolean; expect(on: boolean): void; take(index: number, content: Content): void; clear(): void; free(): void }
+export interface Bag { things: Thing[]; active: number; on: boolean; holds: Content | null }
+export interface StageHandle { readonly on: boolean; show(index: number): void; act(): boolean; expect(on: boolean): void; take(index: number, content: Content): void; clear(): void; free(): void }
 
 interface Slot { x: number; z: number; yaw: number; gone?: number }
 const REST = [-0.52, -0.34, -0.34, -0.34];
 /** Tall things are made a little smaller, so all four fill the same space. */
 const FIT = [1.11, 0.99, 0.95, 0.96];
+/** How far each one reaches to its left and right in metres: standing in front, and turned away behind. */
+const FRONT = [[1.95, 1.8], [1.3, 1.3], [1.8, 1.8], [1.35, 1.75]];
+const ASIDE = [[1.66, 1.55], [1.36, 0.95], [1.46, 1.46], [1.1, 1.52]];
 
-export function createStage(o: StageOptions): StageHandle {
+/** Built one piece at a time with a breath in between, so the page never stops for it. Null when it was not wanted any more. */
+export async function createStage(o: StageOptions): Promise<StageHandle | null> {
   const { canvas, area, calm } = o;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
+  const renderer = seated(() => new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" }), canvas, Math.min(window.devicePixelRatio || 1, area.clientWidth > 700 ? 1.2 : 1.5));
   renderer.setClearColor(0, 0);
   renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = 1;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
+  // Asking the graphics card for its notes on every shader would make the page wait for it.
+  renderer.debug.checkShaderErrors = false;
   // Wide panels hold many more pixels, so they are drawn a little less finely than phones.
   let ratio = Math.min(window.devicePixelRatio || 1, area.clientWidth > 700 ? 1.2 : 1.5);
 
   const scene = new THREE.Scene();
-  const env = studio(renderer);
+  const env = sharedStudio(renderer);
   scene.environment = env.texture;
   scene.environmentIntensity = 0.5;
   const camera = new THREE.PerspectiveCamera(21, 2, 1, 60);
@@ -53,7 +69,11 @@ export function createStage(o: StageOptions): StageHandle {
   const floor = softFloor(34, 0.3); scene.add(floor);
   const floorClay = floor.material as THREE.ShadowMaterial;
 
-  const things: Thing[] = [makePicture(), makePages(), makeSound(o.onStrike), makeFilm(o.onSpoke)];
+  const things = o.bag.things, again = things.length === 4;
+  const quit = () => { things.forEach((t) => { t.free(); freeAll(t.root); }); freeAll(scene); dropHush(); key.dispose(); env.dispose(); letGo(renderer); return null; };
+  const make = [makePicture, makePages, () => makeSound(o.onStrike), () => makeFilm(o.onSpoke, o.language)];
+  while (things.length < 4) { await breath(); if (o.over()) return quit(); things.push(make[things.length]()); }
+  await breath(); if (o.over()) return quit();
   const rugs = things.map((t) => { const m = contact(t.size.x * 1.55, t.size.z * 2.9); scene.add(m, t.root); return m; });
   const moves = things.map(() => ({ x: new Spring(0, 62, 12.5), z: new Spring(0, 62, 13), yaw: new Spring(0, 56, 11), focus: new Spring(0, 60, 14), look: new Spring(0, 80, 12), lift: new Spring(0, 130, 11), gone: new Spring(0, 90, 14) }));
 
@@ -65,17 +85,24 @@ export function createStage(o: StageOptions): StageHandle {
 
   let active = o.active, wide = 1, W = 1, H = 1, expecting = false;
   const shadeNow = new THREE.Color(WORLDS[active].shade), shadeTo = shadeNow.clone(), roomNow = new THREE.Color(WORLDS[active].floor), roomTo = roomNow.clone(), clayNow = new THREE.Color(WORLDS[active].clay), clayTo = clayNow.clone();
-  const slot = (rel: number): Slot => {
-    // Wide panels: neighbours either side, the last one a step further back. Phones: two peek in from the edges and the last one waits.
-    const s = clamp((wide - 0.75) / 1.35);
-    if (rel === 0) return { x: 0, z: 0, yaw: REST[active] };
-    if (rel === 1) return { x: mixNum(2.35, 3.95, s), z: mixNum(-3.6, -2, s), yaw: -0.68 };
-    if (rel === 3) return { x: mixNum(-2.3, -3.85, s), z: mixNum(-3.6, -2, s), yaw: 0.72 };
-    return { x: mixNum(4, 7.3, s), z: mixNum(-7, -4.6, s), yaw: -0.8, gone: s < 0.45 ? 1 : 0 };
+  /** Half of what the panel shows, in metres, at a distance behind the middle object. */
+  const half = (z: number) => Math.tan((camera.fov * Math.PI) / 360) * (camera.position.length() - z) * wide;
+  /** Places seen from the front: what stands further back looks closer to the middle. */
+  const flat = (z: number) => half(0) / half(z);
+  const slots = (): Slot[] => {
+    // Wide panels: neighbours either side, and the last one whole in the wider gap behind them. Phones: two peek in from the edges and the last one waits.
+    const s = clamp((wide - 0.75) / 1.35), right = (active + 1) % 4, far = (active + 2) % 4, left = (active + 3) % 4, z = mixNum(-3.6, -2, s), back = mixNum(-7, -5.4, s);
+    const xr = mixNum(2.35, Math.min(4.7, half(z) - 0.46 - ASIDE[right][1]), s), xl = mixNum(-2.3, -Math.min(4.5, half(z) - 0.46 - ASIDE[left][0]), s);
+    const gapR = [FRONT[active][1], (xr - ASIDE[right][0]) * flat(z)], gapL = [(xl + ASIDE[left][1]) * flat(z), -FRONT[active][0]], onRight = gapR[1] - gapR[0] >= gapL[1] - gapL[0], gap = onRight ? gapR : gapL;
+    const out: Slot[] = [];
+    out[active] = { x: 0, z: 0, yaw: REST[active] }; out[right] = { x: xr, z, yaw: -0.68 }; out[left] = { x: xl, z, yaw: 0.72 };
+    out[far] = { x: (gap[0] + gap[1]) / 2 / flat(back), z: back, yaw: onRight ? -0.62 : 0.62, gone: s < 0.45 ? 1 : 0 };
+    return out;
   };
   const aim = (snap = false) => {
+    setCamera(); const all = slots();
     things.forEach((_, i) => {
-      const s = slot((i - active + 4) % 4), m = moves[i], f = i === active ? 1 : 0;
+      const s = all[i], m = moves[i], f = i === active ? 1 : 0;
       m.x.to = s.x; m.z.to = s.z; m.yaw.to = s.yaw; m.focus.to = f; m.gone.to = s.gone ?? 0;
       if (snap) Object.values(m).forEach((q) => q.set(q.to));
     });
@@ -144,7 +171,7 @@ export function createStage(o: StageOptions): StageHandle {
     if (on === active) {
       const l = onFace(active)!; pointer.lx = l.x; pointer.ly = l.y; things[active].press(l.x, l.y);
       if (e.pointerType === "mouse") { area.setPointerCapture(e.pointerId); e.preventDefault(); }
-      area.style.cursor = "grabbing"; o.onHeld(false);
+      area.style.cursor = "grabbing"; isOn = false; o.onHeld(false);
     }
     wake(1500);
   };
@@ -198,11 +225,13 @@ export function createStage(o: StageOptions): StageHandle {
       Object.assign(mood, { px, py, near, focus: clamp(m.focus.x), scroll: calm ? 0 : scroll, time });
       t.step(dt, mood);
       const lift = Math.max(0, m.lift.x) + m.look.x * 0.05;
-      t.root.position.set(m.x.x, lift, m.z.x);
+      // Turning towards the cursor makes it wider: a small step inwards keeps it off the panel's edge.
+      const x = m.x.x * (1 - m.look.x * 0.08);
+      t.root.position.set(x, lift, m.z.x);
       t.root.rotation.set(rush * (calm ? 0 : 0.03) * m.focus.x, m.yaw.x * (1 - m.look.x * 0.45) - (calm ? 0 : scroll * 0.28 * m.focus.x), clamp(-m.x.v * 0.018, -0.16, 0.16));
       t.tint.mix.value = clamp(1 - m.focus.x) * (1 - m.look.x * 0.45); t.tint.color.value.copy(clayNow);
       const here = clamp(1 - m.gone.x), grow = FIT[i] * mixNum(0.86, 1, clamp(m.focus.x)) * Math.max(0.001, here); t.root.scale.setScalar(grow); t.root.visible = here > 0.01;
-      const rug = rugs[i]; rug.position.set(m.x.x, 0.004 + i * 0.001, m.z.x + 0.05); rug.rotation.z = m.yaw.x * 0.9; rug.scale.setScalar(grow); rug.visible = here > 0.01;
+      const rug = rugs[i]; rug.position.set(x, 0.004 + i * 0.001, m.z.x + 0.05); rug.rotation.z = m.yaw.x * 0.9; rug.scale.setScalar(grow); rug.visible = here > 0.01;
       const rm = rug.material as THREE.MeshBasicMaterial; rm.color.copy(shadeNow); rm.opacity = 0.62 * (1 - clamp(lift * 1.6));
     });
     rush *= Math.exp(-dt * 5);
@@ -237,38 +266,50 @@ export function createStage(o: StageOptions): StageHandle {
   const eyeObserver = new IntersectionObserver(([e]) => { seen = e.isIntersecting; share = e.intersectionRatio; if (seen) wake(0); else if (raf) { cancelAnimationFrame(raf); raf = 0; } }, { threshold: [0, 0.15, 0.4] });
   const sizeObserver = new ResizeObserver(() => { frameCamera(); size(); });
   frameCamera(); size();
-  update(0.001); settleAll(); update(0); settleAll(); update(0);
-  renderer.compileAsync(scene, camera).then(() => {
-    if (dead) return;
-    renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); started = true;
-    eyeObserver.observe(canvas); sizeObserver.observe(canvas);
-    last = performance.now(); wake(1200); o.onReady();
-  });
+  let holding = o.held?.content ?? null;
+  if (holding !== o.bag.holds) { things.forEach((t) => t.hold(null)); if (o.held) things[o.held.index].hold(o.held.content); }
+  if (again && o.bag.active !== active) things[o.bag.active].rest();
+  let isOn = again && o.bag.active === active && o.bag.on;
+  if (o.on !== isOn) isOn = things[active].act();
+  for (let i = 0; i < 3; i++) { update(i ? 0 : 0.001); settleAll(); } update(0);
 
-  return {
+  const handle: StageHandle = {
+    get on() { return isOn; },
     show(i) {
       if (i === active) return;
-      pointer.down = false; things[active].rest();
+      pointer.down = false; isOn = false; things[active].rest();
       active = i; aim(); shadeTo.set(WORLDS[i].shade); roomTo.set(WORLDS[i].floor); clayTo.set(WORLDS[i].clay); hover = -2; wake(2500);
     },
-    act() { wake(2500); return things[active].act(); },
+    act() { wake(2500); return (isOn = things[active].act()); },
     expect(on) { expecting = on; wake(1200); },
     take(i, content) {
+      holding = content;
       things.forEach((t) => t.hold(null));
-      if (i !== active) { this.show(i); o.onPick(i); }
+      if (i !== active) { handle.show(i); o.onPick(i); }
       const t = things[i];
       if (calm) { t.hold(content); wake(300); return; }
       parcel.position.set(0, t.size.y + 3.4, 0.25); parcel.rotation.set(-0.3, 0.4, 0); parcel.visible = false;
       fall = { v: 1.5, to: t.size.y - 0.25, content, wait: 0.45 };
       wake(3000);
     },
-    clear() { things.forEach((t) => t.hold(null)); wake(1500); },
+    clear() { holding = null; fall = null; parcel.visible = false; things.forEach((t) => t.hold(null)); wake(1500); },
     free() {
       dead = true; if (raf) cancelAnimationFrame(raf);
+      if (fall) things[active].hold(fall.content);
+      if (pointer.down) things[active].release();
+      o.bag.active = active; o.bag.on = isOn; o.bag.holds = holding;
       eyeObserver.disconnect(); sizeObserver.disconnect(); window.removeEventListener("scroll", scrolled);
       area.removeEventListener("pointermove", move); area.removeEventListener("pointerdown", down); area.removeEventListener("pointerup", up); area.removeEventListener("pointercancel", up); area.removeEventListener("pointerleave", leave);
       area.style.cursor = "";
-      things.forEach((t) => t.free()); freeAll(scene); dropHush(); key.dispose(); env.dispose(); renderer.dispose(); renderer.forceContextLoss();
+      things.forEach((t) => t.free()); freeAll(scene); scene.clear(); dropHush(); key.dispose(); env.dispose(); letGo(renderer);
     },
   };
+  await compiled(renderer, scene, camera); await breath();
+  if (o.over()) { handle.free(); return null; }
+  // The pictures and the shadows go to the graphics card one object at a time.
+  for (const t of things) { things.forEach((q) => (q.root.visible = q === t)); renderer.shadowMap.needsUpdate = true; renderer.setScissorTest(true); renderer.setScissor(0, 0, 2, 2); renderer.render(scene, camera); renderer.setScissorTest(false); await drawn(renderer.getContext()); if (o.over()) { handle.free(); return null; } }
+  update(0); renderer.shadowMap.needsUpdate = true; renderer.render(scene, camera); started = true;
+  eyeObserver.observe(canvas); sizeObserver.observe(canvas);
+  last = performance.now(); wake(1200); o.onReady();
+  return handle;
 }

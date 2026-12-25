@@ -1,5 +1,2 @@
-"use client";
-
-/** Placeholder: this section is being built. */
-export function PagesScene() { return null; }
-export function PagesCards() { return null; }
+export { PagesScene } from "./Scene";
+export { PagesCards } from "./Cards";

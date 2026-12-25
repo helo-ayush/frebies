@@ -1,0 +1,63 @@
+/* Video and languages. The colour runs edge to edge; the word hangs on the wall, the ring turns in front of it. */
+.vo { background: #f6bfab; color: #1f0f0a; }
+.vo-stick { --bar: 64px; background: radial-gradient(58% 60% at 50% 62%, #ffd6c6, #f6bfab 64%, #efac94 125%); touch-action: pan-y; user-select: none; -webkit-user-select: none; isolation: isolate; cursor: grab; }
+/* Nothing in the scene stands higher than the foot of the word, so that is where the picture starts. */
+.vo-stick { --word-top: calc(var(--bar) + 2.4svh); --word: clamp(124px, 25svh, 264px); }
+.vo-canvas, .vo-canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.vo-canvas { top: calc(var(--word-top) + var(--word) * 0.62); height: auto; z-index: 1; opacity: 0; transition: opacity 0.4s; pointer-events: none; }
+.vo-canvas.is-ready { opacity: 1; }
+
+.vo-wall { position: absolute; left: 0; right: 0; top: var(--word-top); height: var(--word); overflow: hidden; }
+.vo-line { position: absolute; inset: 0; will-change: transform, opacity; }
+.vo-line svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.vo-native { font-weight: 300; fill: #1f0f0a; }
+.vo-label { font-size: 18px; font-family: var(--font-app), system-ui, sans-serif; font-weight: 500; fill: #1f0f0a; }
+
+.vo-words { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); bottom: clamp(18px, 3.4svh, 34px); display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 24px; pointer-events: none; }
+.vo-words > * { pointer-events: auto; }
+.vo-words h2 { pointer-events: none; }
+
+.vo-pick { display: flex; align-items: center; gap: 6px; }
+.vo-pick button, .vo-pick label { height: 42px; border: 0; border-radius: 999px; background: #1f0f0a; color: #fffaf4; font: inherit; font-size: 15px; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: transform 0.22s cubic-bezier(0.2, 1.5, 0.4, 1), background-color 0.18s; }
+.vo-pick button { width: 42px; }
+.vo-pick button:hover, .vo-pick label:hover { background: #41251b; }
+.vo-pick button:active { transform: scale(0.9); }
+.vo-pick label { position: relative; gap: 6px; min-width: 132px; padding: 0 14px 0 18px; }
+.vo-pick select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; font-size: 16px; color: #1f0f0a; background: #fffaf4; }
+.vo-pick label:focus-within { outline: 2px solid #1f0f0a; outline-offset: 3px; }
+
+.vo-side { justify-self: end; display: grid; width: min(100%, 376px); }
+.vo-side > * { grid-area: 1 / 1; align-self: end; transition: opacity 0.16s, transform 0.5s cubic-bezier(0.2, 1.2, 0.35, 1); }
+.is-strip .vo-end, .vo-side:focus-within .vo-end, .vo-stick:not(.is-strip) .vo-lead { transition-delay: 0.15s; }
+.vo-side p { margin: 0; font-size: 15.5px; line-height: 1.45; text-wrap: pretty; }
+.vo-end { opacity: 0; transform: translateY(18px); pointer-events: none; }
+.vo-end .ld-btn { margin-bottom: 12px; background: #1f0f0a; color: #fffaf4; }
+.vo-end .ld-btn:hover { background: #41251b; }
+.is-strip .vo-end, .vo-side:focus-within .vo-end { opacity: 1; transform: none; pointer-events: auto; }
+.is-strip .vo-lead, .vo-side:focus-within .vo-lead { opacity: 0; transform: translateY(-14px); }
+
+/* No 3D on this device: the word on the wall and one plain bubble. */
+.vo-plain { position: absolute; left: 50%; top: 56%; transform: translate(-50%, -50%); margin: 0; padding: 0.5em 0.9em; border-radius: 0.9em; background: #fffaf1; color: #c23a14; font-size: clamp(38px, 6vw, 72px); font-weight: 600; line-height: 1.25; white-space: nowrap; }
+
+@media (max-width: 860px) {
+  .vo { --long: 1.5 !important; }
+  .vo-stick { --word-top: calc(var(--bar) + 10px); --word: clamp(96px, 18svh, 160px); }
+  .vo-words { grid-template-columns: 1fr; gap: 12px; bottom: clamp(14px, 2.4svh, 24px); }
+  .vo-pick { order: -1; justify-self: center; margin-bottom: 2px; }
+  .vo-side { justify-self: start; width: 100%; }
+  .vo-side > * { align-self: start; }
+  .vo-side p { font-size: 15px; }
+  .vo-end .ld-btn { margin-bottom: 9px; }
+}
+
+/* Laid out in the normal flow with everything already in place: less movement asked for, or no 3D. */
+.vo.is-flat { height: auto; }
+.vo.is-flat > .vo-stick { position: relative; height: clamp(600px, 100svh, 860px); --bar: 12px; }
+.vo.is-flat .vo-side > * { grid-area: auto; opacity: 1; transform: none; pointer-events: auto; }
+.vo.is-flat .vo-side { gap: 14px; }
+@media (prefers-reduced-motion: reduce) {
+  .vo { height: auto; }
+  .vo > .vo-stick { position: relative; height: clamp(660px, 100svh, 880px); --bar: 12px; }
+  .vo .vo-side > * { grid-area: auto; opacity: 1; transform: none; pointer-events: auto; }
+  .vo .vo-side { gap: 14px; }
+}

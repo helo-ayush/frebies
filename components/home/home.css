@@ -19,6 +19,7 @@
   letter-spacing: 0.005em;
   min-height: 100vh;
   overflow-x: clip;
+  --focus-outline: var(--ld-ink); --focus-outline-offset: 3px;
 }
 .ld ::selection { background: #ffd9cc; }
 .ld :focus-visible { outline: 2px solid var(--ld-ink); outline-offset: 3px; }
@@ -42,6 +43,13 @@
 .ld-btn.is-quiet { background: var(--ld-card); color: var(--ld-ink); box-shadow: 0 0 0 1px var(--ld-line), 0 1px 2px rgb(15 14 17 / 0.05); }
 .ld-btn.is-quiet:hover { box-shadow: 0 0 0 1px #d6d3cf, 0 2px 6px rgb(15 14 17 / 0.07); }
 .ld-btn.is-small { height: 36px; padding: 0 15px; font-size: 14px; }
+
+/* A finger needs more than the height of the letters. On text in a line this moves nothing on the page. */
+@media (pointer: coarse) {
+  .ld h3 a:not(.ld-btn) { padding-block: 11px; }
+  .sf-foot h2 a, .sf-foot li a { padding-block: 8px; }
+  .ldc-go, .sf-link { padding-block: 10px; margin-bottom: -10px; translate: 0 -10px; }
+}
 
 /* The big soft panel and the quiet cards. */
 .ld-panel { position: relative; background: var(--ld-soft); border-radius: 22px; overflow: hidden; }

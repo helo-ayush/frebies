@@ -1,0 +1,68 @@
+/* The line: a full-width cream room with the belt running through it. */
+.ln { --long: 2.5; --base: 80; background: #f8e6ca; color: #1b120e; }
+.ln-stick { background: radial-gradient(58% 62% at 37% 58%, #fff4e1, #fae8cd 58%, #f3d9b5 118%); user-select: none; -webkit-user-select: none; touch-action: pan-y; isolation: isolate; }
+.ln-canvas { position: absolute; inset: 64px 0 0; z-index: -1; opacity: 0; transition: opacity 0.5s; pointer-events: none; }
+.ln-canvas.is-ready { opacity: 1; }
+.ln-canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.ln-flat { position: absolute; left: max(24px, calc(50% - 590px)); bottom: 120px; width: min(46%, 640px); aspect-ratio: 3 / 2; border-radius: 22px; background: url("./meadow.webp") center / cover; transition: aspect-ratio 0.4s, width 0.4s; }
+.ln-flat.is-cut { width: min(34%, 430px); aspect-ratio: 1; background-position: 60% 50%; }
+
+.ln-words { position: absolute; inset: 64px 0 auto; display: grid; justify-items: end; pointer-events: none; }
+.ln-beat { grid-area: 1 / 1; width: min(488px, 42.5%); padding-top: clamp(14px, 3.4vh, 40px); visibility: hidden; opacity: 0; transform: translateX(56px); transition: opacity 0.22s, transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s 0.22s; }
+.ln-beat.is-past { transform: translateX(-56px); }
+.ln-beat.is-on { visibility: visible; opacity: 1; transform: none; transition: opacity 0.35s 0.08s, transform 0.6s cubic-bezier(0.2, 0.9, 0.2, 1) 0.04s, visibility 0s; }
+.ln-beat a, .ln-beat button { pointer-events: auto; }
+.ln-big { margin: 0 0 0 -0.04em; font-family: var(--font-host), system-ui, sans-serif; font-weight: 300; font-size: clamp(58px, 6.4vw, 104px); line-height: 1; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ln-big.is-words { font-size: clamp(38px, 4.3vw, 66px); line-height: 1.03; letter-spacing: -0.038em; margin-left: 0; }
+.ln-big small { font-size: 0.42em; letter-spacing: -0.02em; margin-left: 0.24em; font-weight: 350; }
+.ln-sub { transition: opacity 0.35s 0.1s, transform 0.5s cubic-bezier(0.2, 0.9, 0.2, 1) 0.1s; }
+.ln-name { margin-top: 10px; font-size: 18px; }
+.ln-text { margin: 4px 0 14px; font-size: 16.5px; line-height: 1.45; max-width: 304px; min-height: 2.9em; text-wrap: pretty; color: #3f2f25; }
+.is-words + .ln-text { margin-top: 14px; max-width: 384px; }
+.ln-acts { display: flex; flex-wrap: wrap; gap: 10px; }
+.ln .ld-btn.is-quiet { box-shadow: none; background: #fffaf1; }
+.ln .ld-btn.is-quiet:hover { background: #fff; }
+
+.ln-digit { position: relative; display: inline-block; clip-path: inset(0 -0.08em); }
+.ln-digit::before { content: "0"; visibility: hidden; }
+.ln-digit > span { position: absolute; left: 0; top: 0; transition: transform 0.42s cubic-bezier(0.22, 1.15, 0.36, 1); }
+.ln-digit i { display: block; font-style: normal; height: 1em; }
+.ln-turn { display: inline-block; overflow: hidden; padding-bottom: 0.16em; margin-bottom: -0.16em; padding-inline: 0.05em; margin-inline: -0.05em; vertical-align: top; }
+.ln-turn > span { display: block; animation: ln-up 0.5s cubic-bezier(0.2, 1.1, 0.3, 1) both; }
+@keyframes ln-up { from { transform: translateY(105%); } }
+
+.ln-rail { position: absolute; inset: auto 0 14px; }
+.ln-track { display: block; height: 2px; border-radius: 2px; background: rgb(94 58 24 / 0.2); overflow: hidden; }
+.ln-track span { display: block; height: 100%; background: #1b120e; transform: scaleX(0); transform-origin: 0 0; }
+.ln-rail ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); }
+.ln-rail button { display: flex; align-items: baseline; gap: 10px; width: 100%; min-height: 40px; padding: 10px 8px 0 0; border: 0; background: none; font: inherit; font-size: 14.5px; line-height: 1.3; color: #5b4636; text-align: left; cursor: pointer; transition: color 0.2s; }
+.ln-rail button:hover, .ln-rail button[aria-current] { color: #1b120e; }
+.ln-rail button[aria-current] > span:first-child { font-weight: 550; }
+.ln-result { opacity: 0; transform: translateX(-6px); transition: opacity 0.3s, transform 0.4s cubic-bezier(0.2, 0.9, 0.2, 1); font-variant-numeric: tabular-nums; }
+.ln-result.is-in { opacity: 1; transform: none; }
+
+@media (min-width: 861px) {
+  .ln-beat.is-end { padding-top: 24vh; }
+  .ln-words.is-passing .ln-sub { opacity: 0; visibility: hidden; transform: translateX(-24px); transition: opacity 0.16s, transform 0.3s, visibility 0s 0.16s; }
+}
+@media (max-width: 860px) {
+  .ln { --long: 1.5; --base: 78; }
+  .ln-words { justify-items: start; }
+  .ln-beat { width: 100%; padding-top: 14px; }
+  .ln-big { font-size: clamp(48px, 15vw, 66px); }
+  .ln-big.is-words { font-size: clamp(34px, 10vw, 46px); }
+  .ln-name { margin-top: 4px; font-size: 16.5px; }
+  .ln-text { font-size: 15.5px; margin: 2px 0 10px; }
+  .is-words + .ln-text { margin-top: 10px; }
+  .ln-rail ol { grid-template-columns: 1fr 1fr 1.25fr 1fr; }
+  .ln-result { white-space: nowrap; }
+  .ln-rail button { flex-direction: column; gap: 0; font-size: 13.5px; min-height: 52px; padding-top: 8px; }
+  .ln-flat { left: 18px; right: 18px; width: auto; }
+}
+
+/* Asked to keep still: nothing is pinned, the finished document is on show, and the names step through the jobs. */
+@media (prefers-reduced-motion: reduce) {
+  .ln.ld-pin { height: auto; }
+  .ln.ld-pin > .ld-stick { position: relative; height: min(100svh, 820px); }
+  .ln-back { display: none; }
+}

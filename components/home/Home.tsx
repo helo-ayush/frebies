@@ -1,5 +1,6 @@
 "use client";
 
+import { useCalmSliders } from "./scroll";
 import { JobProvider, Menu } from "./shared";
 import { Hero } from "./sections/hero";
 import { FitALimit, Images, TryIt } from "./sections/images";
@@ -12,6 +13,7 @@ import { About, Pricing, Questions } from "./sections/words";
 import { Closing, Footer } from "./sections/end";
 
 export function Home() {
+  useCalmSliders();
   return (
     <JobProvider>
       <div className="ld">
@@ -20,14 +22,14 @@ export function Home() {
           <Hero />
           <About />
           <TryIt />
-          <Line />
-          <Images />
-          <FitALimit />
           <PagesScene />
           <PagesCards />
+          <Line />
+          <Images />
           <SoundScene />
           <SoundCards />
           <Voices />
+          <FitALimit />
           <Safe />
           <AllTools />
           <Pricing />

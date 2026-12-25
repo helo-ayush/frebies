@@ -1,5 +1,6 @@
 "use client";
 
-/** Placeholder: this section is being built. */
-export function Closing() { return null; }
-export function Footer() { return null; }
+import "./end.css";
+
+export { Closing } from "./Closing";
+export { Footer } from "./Footer";

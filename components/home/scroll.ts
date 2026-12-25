@@ -40,3 +40,23 @@ export function useTravel(ref: RefObject<Element | null>, onMove: (progress: num
     return () => { io.disconnect(); cancelAnimationFrame(raf); window.removeEventListener("scroll", ask); window.removeEventListener("resize", ask); };
   }, [ref]);
 }
+
+/**
+ * A finger that comes down on a slider has already moved it, even when it only meant to scroll the page: that is how
+ * browsers do it. As soon as the touch turns out to be a scroll, the slider goes back to where it was.
+ */
+export function useCalmSliders() {
+  useEffect(() => {
+    let held: { slider: HTMLInputElement; value: string } | null = null;
+    const down = (e: PointerEvent) => { const el = e.target; held = e.pointerType !== "mouse" && el instanceof HTMLInputElement && el.type === "range" ? { slider: el, value: el.value } : null; };
+    const up = () => { held = null; };
+    const scrolls = () => {
+      const was = held; held = null;
+      if (!was || was.slider.value === was.value) return;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(was.slider, was.value);
+      was.slider.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    document.addEventListener("pointerdown", down, true); document.addEventListener("pointerup", up, true); document.addEventListener("pointercancel", scrolls, true);
+    return () => { document.removeEventListener("pointerdown", down, true); document.removeEventListener("pointerup", up, true); document.removeEventListener("pointercancel", scrolls, true); };
+  }, []);
+}

@@ -5,7 +5,8 @@ import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } f
 import { creditLabel } from "@/lib/registry/tools";
 import { JobCard, toolAt, useJob } from "../shared";
 import { chime, chimeFree, chimeOn } from "./chime";
-import type { StageHandle } from "./room";
+import { useKept } from "./kept";
+import type { Bag, Content, StageHandle } from "./room";
 import { WORLDS } from "./worlds";
 
 const LANGUAGES = ["English", "Hindi", "Spanish", "Japanese", "Tamil", "Arabic", "Korean"];
@@ -23,6 +24,11 @@ export function Stage() {
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<StageHandle | null>(null);
   const now = useRef(0);
+  /** What the room has to look like when it is built again: the job left on, the language, the visitor's file. */
+  const left = useRef({ on: false, language: 0, held: null as { index: number; content: Content } | null });
+  const bag = useRef<Bag>({ things: [], active: 0, on: false, holds: null });
+  left.current.on = on; left.current.language = language;
+  const kept = useKept(area, 0.7, 1.3, 40);
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   const world = WORLDS[active];
 
@@ -32,34 +38,50 @@ export function Stage() {
   };
   const goRef = useRef(go); goRef.current = go;
 
+  useEffect(() => { setSound(chimeOn()); }, []);
+  /* The 3D is there while the panel is near the window. Far away nothing of it is left, and it comes back as it was. */
   useEffect(() => {
+    if (!kept) return;
     let gone = false;
-    setSound(chimeOn());
+    const node = host.current!, canvas = document.createElement("canvas");
+    canvas.setAttribute("aria-hidden", "true");
     const begin = async () => {
       const { createStage } = await import("./room");
-      if (gone || !host.current || !area.current) return;
-      const canvas = document.createElement("canvas");
-      canvas.setAttribute("aria-hidden", "true");
-      host.current.appendChild(canvas);
-      try {
-        stage.current = createStage({
-          canvas, area: area.current, active: now.current, calm: matchMedia("(prefers-reduced-motion: reduce)").matches,
-          onReady: () => setReady(true), onPick: (i) => goRef.current(i), onSpoke: setLanguage, onStrike: chime, onHeld: setOn,
-        });
-      } catch { canvas.remove(); }
+      if (gone) return;
+      node.appendChild(canvas);
+      const { language: spoken, held } = left.current;
+      /** Pressed and staying pressed: only the first two objects have that. */
+      const wanted = () => left.current.on && WORLDS[now.current].act !== WORLDS[now.current].actOn;
+      const made = await createStage({
+        canvas, area: area.current!, active: now.current, on: wanted(), language: spoken, held, bag: bag.current, over: () => gone,
+        calm: matchMedia("(prefers-reduced-motion: reduce)").matches,
+        onReady: () => setReady(true), onPick: (i) => goRef.current(i), onSpoke: setLanguage, onStrike: chime, onHeld: setOn,
+      });
+      if (gone) { made?.free(); return; }
+      stage.current = made;
+      // Whatever changed while it was being built.
+      if (made && now.current !== first) made.show(now.current);
+      if (made && made.on !== wanted()) made.act();
+      const mine = left.current.held;
+      if (made && mine !== held) { if (mine) made.take(mine.index, mine.content); else made.clear(); }
     };
-    const id = window.setTimeout(() => requestAnimationFrame(() => void begin()), 60);
-    const node = host.current;
-    return () => { gone = true; window.clearTimeout(id); stage.current?.free(); stage.current = null; node?.replaceChildren(); setReady(false); chimeFree(); };
-  }, []);
+    const first = now.current;
+    const id = window.setTimeout(() => void begin().catch(() => canvas.remove()), 20);
+    return () => { gone = true; window.clearTimeout(id); stage.current?.free(); stage.current = null; node.replaceChildren(); setReady(false); chimeFree(); };
+  }, [kept]);
 
   useEffect(() => { stage.current?.expect(job.over); }, [job.over]);
   useEffect(() => {
     const { file, kind } = job;
-    if (!file) { stage.current?.clear(); return; }
+    if (!file) { left.current.held = null; stage.current?.clear(); return; }
     if (!kind) return;
     let old = false;
-    void import("./read-file").then(({ wear }) => wear(file, kind)).then((content) => { if (!old) stage.current?.take(WORLDS.findIndex((w) => w.key === kind), content); });
+    void import("./read-file").then(({ wear }) => wear(file, kind)).then((content) => {
+      if (old) return;
+      const index = WORLDS.findIndex((w) => w.key === kind);
+      left.current.held = { index, content };
+      if (stage.current) stage.current.take(index, content); else goRef.current(index);
+    });
     return () => { old = true; };
   }, [job.file, job.kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -87,7 +109,7 @@ export function Stage() {
       </div>
 
       <div className="lda-do">
-        <button type="button" className="lda-act" aria-pressed={world.act === world.actOn ? undefined : on} onClick={() => setOn(stage.current?.act() ?? false)}>
+        <button type="button" className="lda-act" aria-pressed={world.act === world.actOn ? undefined : on} onClick={() => setOn(stage.current ? stage.current.act() : world.act !== world.actOn && !on)}>
           {on ? world.actOn : world.act}
         </button>
         {world.key === "audio" && (

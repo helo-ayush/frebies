@@ -3,9 +3,11 @@ const NOTES = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
 let ctx: AudioContext | null = null;
 let out: GainNode | null = null;
 let on = true;
+/** Once the visitor has used the switch, that is the answer for the rest of the visit. */
+let chosen = false;
 
 export function chimeOn(next?: boolean) {
-  if (next === undefined) { try { on = localStorage.getItem("kobra-sound-muted") !== "true"; } catch { /* private window */ } } else on = next;
+  if (next !== undefined) { on = next; chosen = true; } else if (!chosen) { try { on = localStorage.getItem("kobra-sound-muted") !== "true"; } catch { /* private window */ } }
   return on;
 }
 

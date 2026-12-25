@@ -3,10 +3,18 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { creditLabel } from "@/lib/registry/tools";
+import { Press } from "../bench/press";
 import { Opening, sizeOf, toolAt } from "../shared";
-import type { CardKind, CardsHandle, CardSpec } from "./cards";
+import type { CardKind, CardsHandle, CardSpec, Pictures } from "./cards";
+import { blobOf, readyPicture, useKept } from "./kept";
 
-const PICTURE = "/showcase/ai-upscale.jpg";
+/** Our own clay pictures, a different one for every card. */
+const PICTURE = { block: "/showcase/lake.jpg", crop: "/showcase/town.jpg", sharp: "/showcase/cat.jpg" };
+/** Three pictures for one PDF, each cut to its place on the page: left, top, width and height in the 1400 by 934 original. */
+const PAGE: [string, [number, number, number, number]][] = [["/showcase/fruit.jpg", [170, 268, 1080, 567]], ["/showcase/portrait.jpg", [392, 34, 504, 594]], ["/showcase/lake.jpg", [830, 420, 400, 508]]];
+/** The cat's face, half of it on each side of the line. */
+const FACE: [number, number, number, number] = [330, 62, 1000, 667];
+const WHOLE = { w: 1400, h: 934 };
 /** From the file as it is down to very light. Every step below the first is encoded here, in the visitor's browser. */
 const STEPS = [null, 0.72, 0.62, 0.52, 0.42, 0.34, 0.27, 0.21, 0.16, 0.12, 0.08, 0.05] as const;
 const START = 4;
@@ -20,19 +28,23 @@ const LAYOUT: Record<CardKind, Omit<CardSpec, "canvas" | "area" | "kind">> = {
   binder: { top: 26, base: 86, tall: 2.2, across: 3.9, ...QUIET },
   sharp: { top: 26, base: 86, tall: 2.46, across: 4.1, narrow: { under: 460, base: 104, across: 4.5 }, ...QUIET },
 };
+/** What the cards show in a browser without 3D. */
+const FLAT: Record<CardKind, string> = { ...PICTURE, binder: PAGE[0][0], die: PAGE[1][0] };
 
 export function Images() {
   const section = useRef<HTMLElement>(null);
   const areas = useRef<Partial<Record<CardKind, HTMLDivElement | null>>>({});
   const cards = useRef<CardsHandle | null>(null);
+  const near = useKept(section);
   const [ready, setReady] = useState(false);
+  const [plain, setPlain] = useState(false);
   const [face, setFace] = useState(0);
-  const [crop, setCrop] = useState<[number, number]>([600, 401]);
+  const [crop, setCrop] = useState<[number, number]>([700, 467]);
   const [on, setOn] = useState<Partial<Record<CardKind, boolean>>>({});
   const [step, setStep] = useState(START);
   const [sizes, setSizes] = useState<number[]>([]);
-  const files = useRef<(Blob | null)[]>([]);
-  const canvas = useRef<HTMLCanvasElement | null>(null);
+  const files = useRef<Blob[]>([]);
+  const toys = useRef<import("./toys").Kept | null>(null);
   const stepRef = useRef(START);
   const later = useRef(0);
 
@@ -44,9 +56,9 @@ export function Images() {
     cards.current?.thick(blob.size / first.size, kick);
     // Show the picture as this file really looks. While the page is scrolling that can wait a moment.
     window.clearTimeout(later.current);
-    later.current = window.setTimeout(() => void createImageBitmap(blob).then((image) => {
-      if (stepRef.current !== n || !canvas.current) { image.close(); return; }
-      canvas.current.getContext("2d")!.drawImage(image, 0, 0); image.close(); cards.current?.repaint();
+    later.current = window.setTimeout(() => void readyPicture(blob).then((image) => {
+      if (stepRef.current !== n || !cards.current) { image.close(); return; }
+      cards.current.repaint(image);
     }).catch(() => {}), kick ? 0 : 220);
   }, []);
   const squeezeRef = useRef(squeeze); squeezeRef.current = squeeze;
@@ -62,15 +74,18 @@ export function Images() {
     if (n !== stepRef.current) squeezeRef.current(n, false);
   }, []);
 
+  /* Built just before it comes into view, freed when it is far away. The files made once are kept, and so is what was done to every card. */
   useEffect(() => {
-    let gone = false;
-    const made: HTMLCanvasElement[] = [];
+    if (!near) return;
+    let gone = false, press: Press | null = null;
+    const made: HTMLCanvasElement[] = [], calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const begin = async () => {
-      const [{ createCards }, original] = await Promise.all([import("./cards"), fetch(PICTURE).then((r) => r.blob())]);
-      const image = await createImageBitmap(original);
+      const [{ createCards }, { FRESH }, lake, town, cat, ...rest] = await Promise.all([import("./cards"), import("./toys"), files.current[0] ?? blobOf(PICTURE.block), blobOf(PICTURE.crop), blobOf(PICTURE.sharp), ...PAGE.map(([url]) => blobOf(url))]);
       if (gone) return;
-      const copy = () => { const c = document.createElement("canvas"); c.width = image.width; c.height = image.height; c.getContext("2d")!.drawImage(image, 0, 0); return c; };
-      const still = copy(); canvas.current = copy(); image.close();
+      toys.current ??= { ...FRESH };
+      const [block, crop, sharp, ...binder] = await Promise.all([readyPicture(files.current[stepRef.current] ?? lake), readyPicture(town, 1024), readyPicture(cat, 1024, FACE), ...PAGE.map(([, cut], i) => readyPicture(rest[i], i ? 256 : 420, cut))]);
+      const pictures: Pictures = { block, crop, sharp, binder, whole: WHOLE };
+      if (gone) { [block, crop, sharp, ...binder].forEach((image) => image.close()); return; }
       const specs: CardSpec[] = [];
       for (const kind of Object.keys(LAYOUT) as CardKind[]) {
         const area = areas.current[kind]; if (!area) continue;
@@ -78,40 +93,43 @@ export function Images() {
         specs.push({ kind, canvas: c, area, ...LAYOUT[kind] });
       }
       try {
-        cards.current = createCards(specs, still, canvas.current, matchMedia("(prefers-reduced-motion: reduce)").matches, {
+        const handle = await createCards(specs, pictures, toys.current, calm, {
           onSqueeze: (d) => { const n = stepRef.current - d; byHandRef.current(d === -3 && stepRef.current >= STEPS.length - 1 ? 0 : d === -3 ? stepRef.current + 3 : n); },
-          onFace: setFace, onSize: (w, h) => setCrop([w, h]), onBind: (v) => setOn((s) => ({ ...s, binder: v })), onReady: () => setReady(true),
+          onFace: setFace, onSize: (w, h) => setCrop([w, h]), onBind: (v) => setOn((s) => ({ ...s, binder: v })), onReady: () => setReady(true), over: () => gone,
         });
-      } catch { /* no WebGL here: words, slider and links still work */ }
-      files.current = [original];
-      for (const q of STEPS.slice(1)) {
-        const blob = await new Promise<Blob | null>((done) => still.toBlob(done, "image/jpeg", q!));
-        if (gone) return;
-        files.current.push(blob);
+        if (gone) { handle?.free(); return; }
+        cards.current = handle;
+      } catch { made.forEach((c) => c.remove()); if (!gone) setPlain(true); /* No WebGL here: flat pictures, and the words, slider and links still work. */ }
+      if (gone) return;
+      if (files.current.length < STEPS.length) {
+        // Every lighter version for real, one after another on a thread of its own.
+        const all: Blob[] = [lake]; press = new Press();
+        const opened = await press.open(lake); opened.view.close();
+        for (const q of STEPS.slice(1)) { const one = await press.make({ type: "image/jpeg", quality: q! }); if (gone) return; all.push(one.blob); }
+        press.close(); press = null;
+        files.current = all; setSizes(all.map((b) => b.size));
+        squeezeRef.current(stepRef.current, false);
       }
-      setSizes(files.current.map((b) => b?.size ?? 0));
-      squeezeRef.current(stepRef.current, false); follow();
+      follow();
     };
     window.addEventListener("scroll", follow, { passive: true });
-    // Built in a quiet moment after the first screen is up, or at once if somebody scrolls here first.
-    let begun = false, idle = 0;
-    const once = () => { if (begun || gone) return; begun = true; io.disconnect(); window.clearTimeout(idle); void begin(); };
-    const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) once(); }, { rootMargin: "200px" });
-    if (section.current) io.observe(section.current);
-    idle = window.setTimeout(() => ("requestIdleCallback" in window ? window.requestIdleCallback(once, { timeout: 1500 }) : once()), 1400);
-    return () => { gone = true; io.disconnect(); window.clearTimeout(idle); window.removeEventListener("scroll", follow); cards.current?.free(); cards.current = null; made.forEach((c) => c.remove()); setReady(false); };
-  }, [follow]);
+    void begin().catch(() => {});
+    return () => { gone = true; window.clearTimeout(later.current); window.removeEventListener("scroll", follow); press?.close(); cards.current?.free(); cards.current = null; made.forEach((c) => c.remove()); setReady(false); };
+  }, [near, follow]);
 
   const hold = (kind: CardKind) => (el: HTMLDivElement | null) => { areas.current[kind] = el; };
   const act = (kind: CardKind) => { const v = cards.current?.act(kind) ?? false; setOn((s) => ({ ...s, [kind]: v })); };
+  // eslint-disable-next-line @next/next/no-img-element
+  const flat = (kind: CardKind) => (plain ? <img className={`im-flat is-${kind}`} src={FLAT[kind]} alt="" /> : null);
   const small = (kind: CardKind, path: string, line: ReactNode, label: string, className = "") => (
     <div ref={hold(kind)} className={`ld-card lda-card ${ready ? "is-ready" : ""} ${className}`}>
+      {flat(kind)}
       <div className="lda-foot">
         <div>
           <h3 className="ld-h3"><Link href={path}>{toolAt(path).name}</Link></h3>
           <p aria-live="polite">{line}</p>
         </div>
-        <button type="button" className="ld-btn is-quiet is-small" onClick={() => act(kind)}>{label}</button>
+        {!plain && <button type="button" className="ld-btn is-quiet is-small" onClick={() => act(kind)}>{label}</button>}
       </div>
     </div>
   );
@@ -123,10 +141,11 @@ export function Images() {
       </Opening>
       <div className="lda-bento">
         <div ref={hold("block")} className={`ld-card lda-card is-block ${ready ? "is-ready" : ""}`}>
+          {flat("block")}
           <div className="lda-squeeze">
             <div className="lda-name">
               <h3 className="ld-h3"><Link href="/image/compress">{toolAt("/image/compress").name}</Link></h3>
-              <p>The block is as thick as its file is big.</p>
+              <p>{plain ? "Every step is a real file." : "The block is as thick as its file is big."}</p>
             </div>
             <label className="lda-slide">
               <span>Drag to make it lighter</span>

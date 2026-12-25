@@ -201,6 +201,8 @@ export function makePages(): Thing {
     if (i === N - 1) body.add(m);
     return { m, bend, x: new Spring(0, 190 - i * 5, 15), y: new Spring(0, 190 - i * 5, 15), z: new Spring(0, 190, 17), rz: new Spring(0, 150 - i * 5, 12), b: new Spring(0, 120, 7) };
   });
+  // Paper lies against paper: every sheet is held a hair away from where it would go alone.
+  sheets.forEach((q) => { q.b.slack = 12; });
   const backGeo = makeSheet(0), bends = new THREE.InstancedBufferAttribute(new Float32Array(N - 1), 1);
   backGeo.setAttribute("aBend", bends);
   const back = new THREE.InstancedMesh(backGeo, clay({ painted: true, tint, bendEach: true, rough: 0.74 }), N - 1);
@@ -330,6 +332,7 @@ export function makeSound(strike: (bar: number, force: number) => void): Thing {
   const mallet = mesh(join([paint(ball(0.19, 28), INK.paper), paint(stick, "#c98a54"), paint(ball(0.05, 12).translate(0, -1.4, 0), "#c98a54")]), painted);
   body.add(mallet);
   const bars = ramp.map((_, i) => ({ dip: new Spring(0, 260, 8), lean: new Spring(0, 160, 9), size: new Spring(rest[i], 70, 9) }));
+  bars.forEach((b) => { b.dip.slack = 20; });
   const yaw = new Spring(0, 80, 12), tilt = new Spring(0, 90, 11), hop = new Spring(0, 200, 11);
   const mx = new Spring(1.5, 150, 17), my = new Spring(1.9, 150, 17), mz = new Spring(0.9, 320, 17), swing = new Spring(0, 120, 9);
   const all = [yaw, tilt, hop, mx, my, mz, swing, ...bars.flatMap((b) => [b.dip, b.lean, b.size])];
@@ -398,7 +401,7 @@ export function makeSound(strike: (bar: number, force: number) => void): Thing {
 
 export const WORDS: [string, string, string][] = [["Hello", "en", "English"], ["नमस्ते", "hi", "Hindi"], ["Hola", "es", "Spanish"], ["こんにちは", "ja", "Japanese"], ["வணக்கம்", "ta", "Tamil"], ["مرحبا", "ar", "Arabic"], ["안녕하세요", "ko", "Korean"]];
 
-export function makeFilm(spoke: (index: number) => void): Thing {
+export function makeFilm(spoke: (index: number) => void, start = 0): Thing {
   const tint = newTint(), root = new THREE.Group(), body = new THREE.Group(), head = new THREE.Group();
   root.add(body); body.add(head);
   const W = 2.5, H = 1.72, D = 0.82;
@@ -462,8 +465,8 @@ export function makeFilm(spoke: (index: number) => void): Thing {
     let size = 176; do { g.font = `500 ${size}px ${family}`; size -= 6; } while (g.measureText(word).width > 660);
     g.fillText(word, 384, 200); faces[side].needsUpdate = true;
   };
-  let index = 0, talk = 0, shown = 0, blink = 2.5;
-  write(0, WORDS[0][0]); write(1, WORDS[1][0]);
+  let index = start % WORDS.length, talk = 0, shown = index, blink = 2.5;
+  write(0, WORDS[index][0]); write(1, WORDS[(index + 1) % WORDS.length][0]);
   const spin = new Spring(0, 62, 10.5), yaw = new Spring(0, 70, 8), tilt = new Spring(0, 90, 10), bx = new Spring(0, 60, 6), by = new Spring(0, 70, 6), jaw = new Spring(0.2, 260, 16), hop = new Spring(0, 200, 11), nod = new Spring(0, 120, 9);
   const all = [spin, yaw, tilt, bx, by, jaw, hop, nod];
   let turn = 0, moved = 0;

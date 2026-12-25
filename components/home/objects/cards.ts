@@ -1,7 +1,8 @@
 /** One hidden renderer that draws every card of the Images section into its own small canvas, and only when that card moves. */
 import * as THREE from "three";
-import { clamp, dropHush, contact, frameIn, freeAll, softFloor, Spring, studio, turn } from "@/components/clay/kit";
-import { makeBinder, makeBlock, makeCrop, makeDie, makeSharp, type Feel, type Toy } from "./toys";
+import { clamp, dropHush, contact, frameIn, freeAll, softFloor, Spring, sharedStudio, turn } from "@/components/clay/kit";
+import { breath, allCompiled, drawn, letGo, seated } from "./kept";
+import { makeBinder, makeBlock, makeCrop, makeDie, makeSharp, type Feel, type Kept, type Toy } from "./toys";
 
 export type CardKind = "block" | "die" | "crop" | "binder" | "sharp";
 export interface CardSpec {
@@ -15,18 +16,23 @@ export interface CardSpec {
   /** What changes when the card is narrow. */
   narrow?: { under: number; top?: number; base?: number; across?: number };
 }
-export interface CardsHandle { act(kind: CardKind): boolean; thick(ratio: number, kick?: boolean): void; repaint(): void; free(): void }
-export interface CardEvents { onSqueeze(d: number): void; onFace(i: number): void; onSize(w: number, h: number): void; onBind(on: boolean): void; onReady(): void }
+/** One picture for each card that shows one, upside down as WebGL wants them. The renderer closes them when it is done. */
+export interface Pictures { block: ImageBitmap; crop: ImageBitmap; binder: ImageBitmap[]; sharp: ImageBitmap; whole: { w: number; h: number } }
+export interface CardsHandle { act(kind: CardKind): boolean; thick(ratio: number, kick?: boolean): void; repaint(image: ImageBitmap): void; free(): void }
+export interface CardEvents { onSqueeze(d: number): void; onFace(i: number): void; onSize(w: number, h: number): void; onBind(on: boolean): void; onReady(): void; over(): boolean }
 
 interface Card { spec: CardSpec; toy: Toy; scene: THREE.Scene; camera: THREE.PerspectiveCamera; key: THREE.DirectionalLight; rug: THREE.Mesh; out: CanvasRenderingContext2D; seen: boolean; dirty: boolean; w: number; h: number; pitch: Spring; turn: Spring; pt: { x: number; y: number; inside: boolean; down: boolean; id: number; lx: number }; feel: Feel; awake: number; coast: number; share: number; owed: number; off(): void }
 
-export function createCards(specs: CardSpec[], picture: HTMLCanvasElement, block: HTMLCanvasElement, calm: boolean, ev: CardEvents): CardsHandle {
+/** Built a card at a time with a breath in between. Null when the page has gone on without it. */
+export async function createCards(specs: CardSpec[], pictures: Pictures, kept: Kept, calm: boolean, ev: CardEvents): Promise<CardsHandle | null> {
   const gl = document.createElement("canvas");
-  const renderer = new THREE.WebGLRenderer({ canvas: gl, antialias: true, alpha: true, powerPreference: "high-performance" });
-  renderer.setClearColor(0, 0); renderer.toneMapping = THREE.NeutralToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false; renderer.autoClear = true;
-  const env = studio(renderer);
-  const wrap = (c: HTMLCanvasElement) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t; };
-  const small = wrap(picture), large = wrap(block);
+  const renderer = seated(() => new THREE.WebGLRenderer({ canvas: gl, antialias: true, alpha: true, powerPreference: "high-performance" }));
+  renderer.setClearColor(0, 0); renderer.toneMapping = THREE.NeutralToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.shadowMap.autoUpdate = false; renderer.autoClear = true; renderer.debug.checkShaderErrors = false;
+  const env = sharedStudio(renderer);
+  const trash: THREE.Texture[] = [];
+  const drop = (t: THREE.Texture) => { (t.image as ImageBitmap | null)?.close(); t.dispose(); };
+  const wrap = (image: ImageBitmap) => { const t = new THREE.Texture(image); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; trash.push(t); return t; };
+  const large = wrap(pictures.block), town = wrap(pictures.crop), cat = wrap(pictures.sharp), leaves = pictures.binder.map(wrap);
   const ratio = Math.min(window.devicePixelRatio || 1, innerWidth > 860 ? 1.2 : 1.5);
   let big: ReturnType<typeof makeBlock> | null = null;
   let dead = false, started = false, raf = 0, last = 0, time = 0, scroll = 0, pace = 16.7;
@@ -37,8 +43,9 @@ export function createCards(specs: CardSpec[], picture: HTMLCanvasElement, block
     if (!raf && !dead && started) { last = performance.now(); raf = requestAnimationFrame(frame); }
   };
 
-  const cards: Card[] = specs.map((spec) => {
-    const toy = spec.kind === "block" ? (big = makeBlock(large, ev.onSqueeze)) : spec.kind === "die" ? makeDie(ev.onFace) : spec.kind === "crop" ? makeCrop(small, ev.onSize) : spec.kind === "binder" ? makeBinder(small, ev.onBind) : makeSharp(small);
+  const cards: Card[] = [];
+  const make = (spec: CardSpec) => {
+    const toy = spec.kind === "block" ? (big = makeBlock(large, ev.onSqueeze, kept)) : spec.kind === "die" ? makeDie(ev.onFace, kept) : spec.kind === "crop" ? makeCrop(town, pictures.whole, ev.onSize, kept) : spec.kind === "binder" ? makeBinder(leaves, ev.onBind, kept) : makeSharp(cat, kept);
     const scene = new THREE.Scene(); scene.environment = env.texture; scene.environmentIntensity = 0.5;
     const camera = new THREE.PerspectiveCamera(21, 1, 1, 60);
     const key = new THREE.DirectionalLight("#fff3e2", 2.35); key.position.set(-4.8, 6.6, 8.6); key.target.position.set(0.2, 0, -0.6); key.castShadow = true;
@@ -51,7 +58,7 @@ export function createCards(specs: CardSpec[], picture: HTMLCanvasElement, block
     const c: Card = { spec, toy, scene, camera, key, rug, out: spec.canvas.getContext("2d")!, seen: false, dirty: true, w: 1, h: 1, pitch: new Spring(0.13, 40, 12), turn: new Spring(0, 40, 12), pt: { x: 0, y: 0, inside: false, down: false, id: -1, lx: 0 }, feel: { px: 0, py: 0, near: 0, time: 0, scroll: 0, calm }, awake: 0, coast: 0, share: 1, owed: 0, off: () => {} };
     c.off = listen(c);
     return c;
-  });
+  };
 
   function face(c: Card) {
     ndc.set((c.pt.x / c.w) * 2 - 1, -(c.pt.y / c.h) * 2 + 1); ray.setFromCamera(ndc, c.camera);
@@ -144,20 +151,33 @@ export function createCards(specs: CardSpec[], picture: HTMLCanvasElement, block
   };
   const io = new IntersectionObserver((es) => { es.forEach((e) => { const c = cards.find((k) => k.spec.canvas === e.target); if (c) { if (!c.seen && e.isIntersecting) c.dirty = true; c.seen = e.isIntersecting; c.share = e.intersectionRatio; } }); wake(null, 0); }, { rootMargin: "30px", threshold: [0, 0.12, 0.3] });
   const ro = new ResizeObserver(measure);
+  const free = () => {
+    dead = true; if (raf) cancelAnimationFrame(raf); io.disconnect(); ro.disconnect(); window.removeEventListener("scroll", onScroll);
+    cards.forEach((c) => { c.off(); freeAll(c.scene); c.key.dispose(); }); trash.forEach(drop); dropHush(); env.dispose(); letGo(renderer);
+  };
+
+  for (const t of trash) { await breath(); if (ev.over()) { free(); return null; } renderer.initTexture(t); }
+  for (const spec of specs) { await breath(); if (ev.over()) { free(); return null; } cards.push(make(spec)); }
+  await breath(); if (ev.over()) { free(); return null; }
   measure();
-  cards.forEach((c) => { update(c, 0.001); settle(c); update(c, 0); settle(c); });
-  Promise.all(cards.map((c) => renderer.compileAsync(c.scene, c.camera))).then(() => {
-    if (dead) return;
-    cards.forEach((c) => { update(c, 0); draw(c); }); started = true;
-    cards.forEach((c) => { io.observe(c.spec.canvas); ro.observe(c.spec.canvas); }); window.addEventListener("scroll", onScroll, { passive: true }); onScroll(); ev.onReady();
-  });
+  for (const c of cards) { for (let i = 0; i < 3; i++) { update(c, i ? 0 : 0.001); settle(c); } update(c, 0); }
+  await allCompiled(renderer, cards);
+  for (const c of cards) {
+    await breath(); if (ev.over()) { free(); return null; }
+    draw(c); c.dirty = false; await drawn(renderer.getContext()); if (ev.over()) { free(); return null; }
+    c.spec.canvas.dataset.drawn = "";
+  }
+  started = true;
+  cards.forEach((c) => { io.observe(c.spec.canvas); ro.observe(c.spec.canvas); }); window.addEventListener("scroll", onScroll, { passive: true }); onScroll(); ev.onReady();
+
   return {
     act(kind) { const c = cards.find((k) => k.spec.kind === kind); if (!c) return false; wake(c, 2500); return c.toy.act(); },
     thick(r, kick) { big?.thick(r, kick); wake(cards.find((k) => k.spec.kind === "block") ?? null, kick ? 2000 : 0); },
-    repaint() { large.needsUpdate = true; const c = cards.find((k) => k.spec.kind === "block"); if (c) { c.dirty = true; wake(c, 300); } },
-    free() {
-      dead = true; if (raf) cancelAnimationFrame(raf); io.disconnect(); ro.disconnect(); window.removeEventListener("scroll", onScroll);
-      cards.forEach((c) => { c.off(); freeAll(c.scene); c.key.dispose(); }); small.dispose(); large.dispose(); dropHush(); env.dispose(); renderer.dispose(); renderer.forceContextLoss();
+    repaint(image) {
+      // Same size, same place on the graphics card: only the picture itself is sent again.
+      (large.image as ImageBitmap).close(); large.image = image; large.needsUpdate = true;
+      const c = cards.find((k) => k.spec.kind === "block"); if (c) { c.dirty = true; wake(c, 300); }
     },
+    free,
   };
 }

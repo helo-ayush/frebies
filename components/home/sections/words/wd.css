@@ -1,0 +1,141 @@
+/* About, pricing and questions. */
+
+/* ---------- About ---------- */
+.wd-about { padding-block: clamp(36px, 6vw, 96px) clamp(64px, 8.5vw, 130px); scroll-margin-top: 64px; }
+.wd-say { margin: 0; font-family: var(--font-host), system-ui, sans-serif; font-weight: 300; font-size: clamp(31px, 4.25vw, 62px); line-height: 1.32; letter-spacing: -0.035em; color: var(--ld-ink); touch-action: pan-y; }
+.wd-say.is-title { color: var(--ld-coral-deep); }
+.wd-pair { white-space: nowrap; }
+.wd-obj { position: relative; display: inline-block; width: 1.42em; height: 1em; margin: 0 0.1em 0 0.3em; vertical-align: baseline; line-height: 0; cursor: grab; user-select: none; -webkit-user-select: none; }
+.wd-obj[data-kind="pages"] { width: 1em; }
+.wd-obj[data-kind="coin"] { width: 1.04em; }
+.wd-obj[data-kind="screen"] { width: 1.5em; }
+.wd-obj[data-kind="picture"] { margin-left: 0.42em; }
+.wd-obj canvas { position: absolute; left: 50%; bottom: -0.42em; width: 2.6em; height: 2.3em; margin-left: -1.3em; opacity: 0; transition: opacity 0.35s; pointer-events: none; }
+.is-ready .wd-obj canvas { opacity: 1; }
+/* The same things as small pictures: there before the 3D is, and all there is without it. */
+.wd-obj::before { content: ""; position: absolute; left: 50%; bottom: -0.42em; width: 2.6em; height: 2.3em; margin-left: -1.3em; background: center / 100% 100% no-repeat; transition: opacity 0.2s, filter 0.3s; pointer-events: none; }
+.wd-obj[data-kind="pages"]::before { background-image: url("./still-pages.webp"); }
+.wd-obj[data-kind="picture"]::before { background-image: url("./still-picture.webp"); }
+.wd-obj[data-kind="bars"]::before { background-image: url("./still-bars.webp"); }
+.wd-obj[data-kind="coin"]::before { background-image: url("./still-coin.webp"); }
+.wd-obj[data-kind="screen"]::before { background-image: url("./still-screen.webp"); }
+.wd-obj[data-read="false"]::before { filter: saturate(0.1); opacity: 0.45; }
+.wd-say.is-ready .wd-obj::before { opacity: 0; }
+.wd-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px clamp(32px, 7vw, 104px); margin-top: clamp(48px, 6.4vw, 92px); }
+.wd-h { font-family: var(--font-host), system-ui, sans-serif; font-weight: 400; font-size: clamp(21px, 1.8vw, 25px); line-height: 1.25; letter-spacing: -0.022em; margin: 0 0 10px; }
+.wd-two p { margin: 0; font-size: 17px; line-height: 1.6; color: #45424a; text-wrap: pretty; max-width: 56ch; }
+.wd-two a { color: var(--ld-ink); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.wd-two a:hover { color: var(--ld-coral-deep); }
+
+@media (max-width: 860px) {
+  .wd-say { line-height: 1.3; }
+  .wd-two { grid-template-columns: 1fr; }
+  .wd-two p { font-size: 16.5px; }
+}
+
+/* ---------- Pricing ---------- */
+.wd-pricing { scroll-margin-top: 0; }
+/* Two classes, so it wins over .ld-panel whichever file loads last. */
+.ld-panel.wd-room { --top: 34px; --base: 92px; margin-top: clamp(26px, 3.4vw, 44px); height: 580px; color: #1f1405; background: radial-gradient(64% 62% at 50% 56%, #fff5e1, #fbe7c6 64%, #f4d9ab 120%); touch-action: pan-y; user-select: none; -webkit-user-select: none; isolation: isolate; }
+.ld .wd-room :focus-visible { outline: 2px solid #1f1405 !important; outline-offset: 3px; box-shadow: none; }
+.wd-canvas, .wd-canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+.wd-canvas { z-index: -1; opacity: 0; transition: opacity 0.35s; }
+.is-ready .wd-canvas { opacity: 1; }
+.wd-left { position: absolute; left: 28px; top: 22px; display: flex; align-items: center; gap: 14px; font-size: 16px; line-height: 1.3; }
+.wd-left strong { font-family: var(--font-host), system-ui, sans-serif; font-weight: 300; font-size: 92px; line-height: 0.95; letter-spacing: -0.06em; font-variant-numeric: tabular-nums; }
+.wd-tells { position: absolute; left: 288px; top: 37px; max-width: 350px; padding-left: 28px; border-left: 1px solid rgb(90 60 10 / 0.18); }
+.wd-tells p { margin: 0; font-family: var(--font-host), system-ui, sans-serif; font-weight: 350; font-size: 24px; line-height: 1.25; letter-spacing: -0.02em; text-wrap: balance; }
+.wd-tells .wd-small { margin-top: 5px; font-family: inherit; font-size: 15px; line-height: 1.45; letter-spacing: 0; color: #5b4218; }
+.wd-ask { position: absolute; left: 22px; right: 22px; bottom: 22px; display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.wd-jobs { display: flex; gap: 6px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.wd-jobs label { position: relative; display: inline-flex; align-items: center; height: 46px; padding: 0 20px; border-radius: 999px; background: rgb(255 255 255 / 0.62); font-size: 15px; font-weight: 500; cursor: pointer; white-space: nowrap; transition: background-color 0.18s, color 0.18s, transform 0.25s cubic-bezier(0.2, 1.4, 0.4, 1); }
+.wd-jobs label:hover { background: #fff; }
+.wd-jobs label:active { transform: scale(0.97); }
+.wd-jobs label.is-on { background: #1f1405; color: #fff5e1; }
+.wd-jobs input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.wd-jobs label:has(:focus-visible) { outline: 2px solid #1f1405; outline-offset: 3px; }
+.wd-short { display: none; }
+.wd-dots { position: absolute; inset: 170px 28px 110px; display: grid; grid-template-columns: repeat(5, 72px); gap: 14px; place-content: center; }
+.wd-dots i { width: 72px; height: 72px; border-radius: 50%; background: #f8b62d; box-shadow: inset 0 0 0 9px #fbc95c; }
+.wd-dots i[data-spent="true"] { background: none; box-shadow: inset 0 0 0 2px #d9b273; }
+.wd-dots i[data-over="true"] { background: #f1d8ac; box-shadow: inset 0 0 0 9px #f6e2bd; }
+.wd-count { display: flex; align-items: center; gap: 4px; height: 46px; padding: 4px; border-radius: 999px; background: rgb(255 255 255 / 0.62); font-size: 15px; font-weight: 500; }
+.wd-count span { min-width: 92px; text-align: center; font-variant-numeric: tabular-nums; }
+.wd-count button { width: 38px; height: 38px; display: grid; place-items: center; border: 0; border-radius: 50%; background: #fff; color: #1f1405; cursor: pointer; transition: transform 0.25s cubic-bezier(0.2, 1.6, 0.4, 1), opacity 0.2s; }
+.wd-count button:active { transform: scale(0.9); }
+.wd-count button:disabled { opacity: 0.45; cursor: default; }
+.wd-count svg { stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; fill: none; }
+
+.wd-prices { display: grid; grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.42fr) minmax(0, 1.16fr); gap: 10px; margin-top: 10px; }
+.wd-card { display: flex; flex-direction: column; align-items: flex-start; padding: 24px 26px 12px; border-radius: 18px; background: var(--ld-soft); }
+.wd-card > p { margin: 3px 0 0; color: #57545a; font-size: 15px; text-wrap: pretty; }
+.wd-card.is-free { padding-bottom: 24px; }
+.wd-card .wd-price { margin: 0; font-family: var(--font-host), system-ui, sans-serif; font-weight: 350; font-size: 27px; line-height: 1.1; letter-spacing: -0.03em; color: var(--ld-ink); font-variant-numeric: tabular-nums; }
+.wd-card.is-free .wd-price { font-weight: 300; font-size: 76px; line-height: 1; letter-spacing: -0.055em; margin: 18px 0 14px; }
+.wd-card.is-free .ld-btn { margin-top: auto; }
+.wd-card ul { list-style: none; width: 100%; margin: 16px 0 0; padding: 0; }
+.wd-card li { display: flex; align-items: center; gap: 16px; padding: 13px 0; border-top: 1px solid #dfdcd7; }
+.wd-name { width: 74px; font-size: 16px; font-weight: 500; }
+.wd-gets { margin-right: auto; font-size: 15.5px; line-height: 1.35; }
+.wd-gets small { display: block; font-size: 14px; color: #6d6a70; }
+
+@media (max-width: 1160px) {
+  .wd-prices { grid-template-columns: 1fr 1fr; }
+  .wd-card.is-free { grid-column: span 2; }
+  .wd-card.is-free .ld-btn { margin-top: 18px; }
+}
+@media (max-width: 860px) {
+  .ld-panel.wd-room { --top: 150px; --base: 106px; height: 640px; }
+  .wd-left { left: 18px; top: 16px; }
+  .wd-left strong { font-size: 68px; }
+  .wd-left span { font-size: 15px; }
+  .wd-tells { left: 18px; top: 92px; max-width: min(66%, 260px); padding: 0; border: 0; }
+  .wd-tells p { font-size: 20px; }
+  .wd-ask { left: 12px; right: 12px; bottom: 12px; flex-direction: column; align-items: stretch; gap: 8px; }
+  .wd-jobs { display: grid; grid-template-columns: repeat(3, 1fr); }
+  .wd-jobs label { justify-content: center; padding: 0 8px; }
+  .wd-long { display: none; }
+  .wd-short { display: inline; }
+  .wd-count { justify-content: space-between; }
+  .wd-dots { grid-template-columns: repeat(5, 48px); gap: 10px; }
+  .wd-dots i { width: 48px; height: 48px; }
+  .wd-gets small { max-width: 14ch; }
+  .wd-prices { grid-template-columns: 1fr; }
+  .wd-card.is-free { grid-column: auto; }
+}
+
+/* ---------- Questions ---------- */
+.wd-faq { scroll-margin-top: 20px; }
+.wd-ask-title { margin: 0 0 clamp(20px, 3vw, 40px); font-family: var(--font-host), system-ui, sans-serif; font-weight: 350; font-size: clamp(38px, 4.5vw, 60px); line-height: 1.04; letter-spacing: -0.035em; }
+.wd-row { position: relative; border-top: 1px solid #d9d5cf; }
+.wd-row:last-child { border-bottom: 1px solid #d9d5cf; }
+.wd-row summary { display: block; list-style: none; cursor: pointer; padding: 26px 84px 26px 0; }
+.wd-row summary::-webkit-details-marker { display: none; }
+.wd-row h3 { margin: 0; font-family: var(--font-host), system-ui, sans-serif; font-weight: 350; font-size: clamp(22px, 2.5vw, 34px); line-height: 1.2; letter-spacing: -0.03em; transition: transform 0.5s cubic-bezier(0.2, 1.3, 0.4, 1); }
+@media (hover: hover) { .wd-row summary:hover h3 { transform: translateX(10px); } }
+.wd-fold { overflow: hidden; pointer-events: none; margin-top: calc(var(--down, 1) * -59px); }
+.wd-fold > div { padding: 0 84px 30px 0; display: grid; grid-template-columns: 41.6% minmax(0, 1fr); }
+.wd-fold p { grid-column: 2; pointer-events: auto; margin: 0; max-width: 58ch; font-size: 17px; line-height: 1.6; color: #45424a; text-wrap: pretty; transform: translateY(calc((1 - var(--down, 1)) * -26px)); opacity: var(--down, 1); }
+/* The knob hangs on a thread from the top of the row. As the row opens it goes down with the floor of it, bounce and all. */
+.wd-pull { position: absolute; right: 6px; bottom: 20px; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 50%; background: var(--ld-soft-2); color: var(--ld-ink); transition: background-color 0.25s, color 0.25s, transform 0.45s cubic-bezier(0.2, 1.7, 0.4, 1); }
+.wd-pull i { position: absolute; left: 50%; bottom: 100%; height: 100vh; width: 1px; background: #d9d5cf; opacity: 0; transition: opacity 0.3s; }
+.wd-row { overflow: clip; }
+.wd-row[data-open="true"] .wd-pull { background: var(--ld-coral-deep); color: #fff; }
+.wd-row[data-open="true"] .wd-pull i { opacity: 1; }
+@media (hover: hover) { .wd-row summary:hover .wd-pull { transform: translateY(4px); } }
+.wd-row summary:active .wd-pull { transform: scale(0.92); }
+.wd-pull svg { stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.wd-pull path { transform-origin: 7px 7px; transition: transform 0.5s cubic-bezier(0.2, 1.4, 0.4, 1); }
+.wd-row[data-open="true"] .wd-pull path:last-child { transform: rotate(90deg); }
+/* The ring sits on the knob: round the whole row it would cut through the answer. */
+.ld .wd-row summary:focus-visible { outline: none !important; box-shadow: none; }
+.wd-row summary:focus-visible h3 { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 7px; }
+.wd-row summary:focus-visible .wd-pull { box-shadow: 0 0 0 2px #fdfcfc, 0 0 0 4px var(--ld-ink); }
+
+@media (max-width: 860px) {
+  .wd-row summary { padding: 20px 62px 20px 0; }
+  .wd-fold { margin-top: 0; }
+  .wd-fold > div { display: block; padding: 0 58px 26px 0; }
+  .wd-fold p { font-size: 16.5px; }
+  .wd-pull { right: 2px; bottom: 14px; width: 38px; height: 38px; }
+}

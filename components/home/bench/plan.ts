@@ -7,14 +7,14 @@ export const BARS = 54;
 
 export function plan(width: number, job: JobName) {
   const phone = width < 700;
-  if (phone) return { phone, cx: width / 2, maxW: width - 84, maxH: 176, shelf: 416, rail: [46, width - 46] as [number, number], tall: 190 };
+  if (phone) return { phone, cx: width / 2, maxW: width - 84, maxH: 176, shelf: 460, rail: [46, width - 46] as [number, number], tall: 190 };
   const edge = job === "compress" ? 46 : 72;
   return {
     phone,
     cx: width * 0.645,
     maxW: Math.min(440, width * 0.39),
     maxH: 264,
-    shelf: 358,
+    shelf: 404,
     rail: (job === "sound" ? [width * 0.4, width - 72] : [edge, width - edge]) as [number, number],
     tall: 262,
   };

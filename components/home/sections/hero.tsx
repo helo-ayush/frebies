@@ -10,7 +10,7 @@ export function Hero() {
     <section className="ld-wrap pb-[clamp(56px,8vw,110px)] pt-[clamp(28px,4.6vw,64px)]" aria-label="Introduction">
       <Opening
         as="h1"
-        title={<>Every tool you need,<br />mostly free.</>}
+        title={<>Every tool you need,{" "}<br />mostly free.</>}
         text={<>{liveCount} tools for images, PDFs, audio and video. The {freeCount} free ones run right in your browser, so your files never leave your device.</>}
       >
         <Link href="/dashboard" className="ld-btn">Open the tools</Link>

@@ -8,7 +8,7 @@ import { Opening } from "../shared";
 export function TryIt() {
   return (
     <section id="try" className="ld-wrap ld-gap">
-      <Opening title={<>Go on, try one<br />right here.</>} text="Nothing to install and nothing to upload. Slide the knob, or put your own picture on the stand." />
+      <Opening title={<>Go on, try one{" "}<br />right here.</>} text="Nothing to install and nothing to upload. Slide the knob, or put your own picture on the stand." />
       <div className="mt-[clamp(26px,3.4vw,44px)]"><Bench /></div>
     </section>
   );

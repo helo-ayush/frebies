@@ -39,7 +39,7 @@ button.lda-side { cursor: pointer; }
 .lda-turn a span { font-size: 12px; }
 
 /* ---------- Images ---------- */
-.lda-images { padding-block: clamp(20px, 3vw, 40px) clamp(64px, 9vw, 130px); }
+.lda-images { padding-block: clamp(64px, 7.4vw, 108px) clamp(64px, 9vw, 130px); }
 .lda-bento { margin-top: clamp(26px, 3.4vw, 44px); display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; }
 .lda-card { touch-action: pan-y; user-select: none; -webkit-user-select: none; min-height: 284px; cursor: grab; }
 .lda-card.is-held { cursor: grabbing; }
@@ -47,7 +47,7 @@ button.lda-side { cursor: pointer; }
 .lda-card.is-side { grid-column: span 2; }
 .lda-card.is-half { grid-column: span 3; min-height: 320px; }
 .lda-view { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 0.4s; pointer-events: none; }
-.is-ready .lda-view { opacity: 1; }
+.lda-view[data-drawn], .is-ready .lda-view { opacity: 1; }
 .lda-foot { position: absolute; left: 20px; right: 16px; bottom: 16px; display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
 .lda-foot p, .lda-name p { text-wrap: balance; margin: 1px 0 0; color: var(--ld-mute); font-size: 14px; line-height: 1.4; }
 .lda-card h3 a { color: inherit; text-decoration: none; }
@@ -71,6 +71,10 @@ button.lda-side { cursor: pointer; }
 .lda-slide input:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px #1f0f0a, 0 0 0 6px #fffaf4; }
 .lda-slide input:hover::-webkit-slider-thumb { transform: scale(1.1); }
 .lda-slide input:active::-webkit-slider-thumb { transform: scale(0.94); }
+
+/* A browser without 3D: the same pictures, flat, in the same places. */
+.im-flat { position: absolute; left: 50%; top: 26px; height: calc(100% - 126px); max-width: calc(100% - 40px); object-fit: cover; border-radius: 10px; transform: translateX(-50%); pointer-events: none; }
+.im-flat.is-block { top: 34px; height: calc(100% - 190px); border-radius: 18px; }
 
 /* ---------- Narrow ---------- */
 @media (max-width: 1160px) {
@@ -100,6 +104,7 @@ button.lda-side { cursor: pointer; }
   .lda-card.is-block { min-height: 440px; }
   .lda-squeeze { left: 18px; right: 18px; }
   .lda-weight { min-width: 0; }
+  .im-flat.is-block { height: calc(100% - 210px); }
   .lda-weight strong { font-size: 38px; }
 }
 @media (max-width: 380px) {

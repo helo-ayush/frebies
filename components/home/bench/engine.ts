@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { FIELD, FULL, KNOB_FRAG, KNOB_VERT, PAINT, RAIL_FRAG, RAIL_VERT, SHEET_FRAG, SHEET_VERT } from "./glsl";
+import { breath, compiled, drawn, letGo, seated } from "../objects/kept";
 import { Sheets, Spring, TAU, clamp, ease, mix, pictureTexture, shiftLens } from "./kit";
 import { BARS, WHOLE, plan, type JobName, type Rect } from "./plan";
 
@@ -94,8 +95,8 @@ export class Engine {
 
   constructor(private panel: HTMLElement, private host: HTMLElement, private overlay: Overlay, private calm: boolean) {
     this.font = getComputedStyle(host).getPropertyValue("--font-host") || "sans-serif";
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, stencil: false });
-    this.renderer.autoClear = false;
+    this.renderer = seated(() => new THREE.WebGLRenderer({ antialias: true, alpha: false, stencil: false }));
+    this.renderer.autoClear = false; this.renderer.debug.checkShaderErrors = false;
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     host.appendChild(this.renderer.domElement);
 
@@ -140,18 +141,37 @@ export class Engine {
     if (calm) { this.lift.set(0); this.falling = false; }
   }
 
-  async ready() { this.prime(); await this.renderer.compileAsync(this.scene, this.camera).catch(() => undefined); await this.renderer.compileAsync(this.back, this.flat).catch(() => undefined); this.wake(); }
+  /** Shaders are made on the graphics card's own time, and nothing is drawn before they are done, so the page never waits for them. */
+  async ready() {
+    await (this.linking = compiled(this.renderer, this.scene, this.camera)); if (this.gone) return; await (this.linking = compiled(this.renderer, this.back, this.flat));
+    await breath(); if (this.gone) return; this.prime(); await drawn(this.renderer.getContext()); if (this.gone) return; this.opened = true; this.wake();
+  }
+  private opened = false;
+  /** The shaders being made right now, if any: nothing is freed before they are done. */
+  private linking: Promise<void> = Promise.resolve();
+
+  /** Everything at once where it was heading: how a stage that has been away comes back. */
+  settle() {
+    if (this.gone) return;
+    this.falling = this.leaving = false; const calm = this.calm; this.calm = true; this.scroll.at = clamp(this.scroll.at, -1, 1);
+    for (let i = 0; i < 260; i++) this.step(0.012);
+    for (const x of this.later.splice(0)) x.run();
+    for (let i = 0; i < 160; i++) this.step(0.012);
+    this.calm = calm; this.loose.forEach((s) => { s.on = false; }); this.draw(); this.wake();
+  }
 
   /* ----- What the page tells it ----- */
 
-  /** A new picture arrives from above and lands. */
-  picture(view: ImageBitmap, w: number, h: number, first: boolean) {
+  /** A new picture arrives from above and lands. One that was here before simply stands there again, cut the way it was. */
+  picture(view: ImageBitmap, w: number, h: number, how: "first" | "next" | Rect) {
+    const first = how !== "next", again = typeof how === "object" ? how : null;
     const swap = () => {
       this.img = { w, h };
       const next = this.texture(view);
       this.drop(this.texBefore); if (this.texAfter !== this.texBefore) this.drop(this.texAfter);
       this.texBefore = next; this.texAfter = next; this.u.uBefore.value = next; this.u.uAfter.value = next;
       this.view.forEach((s, i) => s.set(i < 2 ? 0 : 1)); this.part.forEach((s, i) => s.set(i < 2 ? 0 : 1)); this.kept = WHOLE;
+      if (again) { [again.x0, again.y0, again.x1, again.y1].forEach((x, i) => { this.view[i].set(x); this.part[i].set(x); }); this.kept = again; this.lift.set(0); this.falling = false; this.wake(); return; }
       this.lift.x = this.calm ? 0 : 5.2; this.lift.v = -4; this.falling = !this.calm;
       this.yaw.v += first ? -2.2 : 2.4; this.turns = Math.round(this.turns / 2) * 2; if (!this.spinning) this.yaw.x = this.turns * Math.PI + 0.9;
       this.wake();
@@ -184,6 +204,8 @@ export class Engine {
   setCut(u: number) { this.cut.t = u; this.wake(); }
   setOver(over: boolean) { this.over = over; this.wake(); }
 
+  /** The label is already facing forward, as it was left. */
+  turned(text: Label) { this.write(text); this.turns = 1; this.yaw.set(Math.PI + 0.36); this.wake(); }
   /** Turns the print over to its label. Already showing the label: once right round, so it comes back with new words. */
   label(text: Label, side: "same" | "back") {
     const draw = () => { this.write(text); };
@@ -235,8 +257,11 @@ export class Engine {
   dispose() {
     this.gone = true; cancelAnimationFrame(this.raf); this.size.disconnect(); this.watch.disconnect();
     window.removeEventListener("pointermove", this.onMove); document.documentElement.removeEventListener("pointerleave", this.onOut); window.removeEventListener("scroll", this.onScroll);
-    this.trash.forEach((x) => x.dispose()); this.drop(this.texBefore); this.drop(this.texAfter); this.texBack.dispose(); this.barMap.dispose(); this.field.dispose();
-    this.renderer.dispose(); this.renderer.forceContextLoss(); this.renderer.domElement.remove();
+    this.renderer.domElement.remove();
+    void this.linking.then(() => {
+      this.trash.forEach((x) => x.dispose()); this.drop(this.texBefore); this.drop(this.texAfter); this.texBack.dispose(); this.barMap.dispose(); this.field.dispose();
+      letGo(this.renderer);
+    });
   }
 
   /* ----- Inside ----- */
@@ -270,19 +295,21 @@ export class Engine {
     this.railA.t = X(p.rail[0]); this.railB.t = X(p.rail[1]); this.fillA.t = this.railA.t;
     if (first) { this.railA.set(this.railA.t); this.railB.set(this.railB.t); this.fillA.set(this.fillA.t); this.a.set(this.railB.t); this.b.set(9); }
     const u = this.u;
-    u.uSize.value.set(W / PX, H / PX); u.uSun.value.set((p.cx + (p.phone ? 20 : 60)) / PX, (H - (p.phone ? p.shelf - 96 : 170)) / PX); u.uDpr.value = dpr; u.uFloor.value = (H - p.shelf - 6) / H; if (p.phone) { u.uCalm.value.set(-99, 1, (H - 116) / PX, 1.0); u.uSunR.value.set(W / PX * 0.62, 1.35); } else { const calm = Math.max(3.1, p.cx / PX - 4.0); u.uCalm.value.set(calm, Math.min(2.6, Math.max(1.2, p.cx / PX - 0.9 - calm)), 99, 1); u.uSunR.value.set(3.6, 2.35); }
+    u.uSize.value.set(W / PX, H / PX); u.uSun.value.set((p.cx + (p.phone ? 20 : 60)) / PX, (H - (p.phone ? p.shelf - 96 : p.shelf - 188)) / PX); u.uDpr.value = dpr; u.uFloor.value = (H - p.shelf - 6) / H; if (p.phone) { u.uCalm.value.set(-99, 1, (H - 160) / PX, 1.0); u.uSunR.value.set(W / PX * 0.62, 1.35); } else { const calm = Math.max(3.1, p.cx / PX - 4.0); u.uCalm.value.set(calm, Math.min(2.6, Math.max(1.2, p.cx / PX - 0.9 - calm)), 99, 1); u.uSunR.value.set(3.6, 2.35); }
     u.uTop.value = (H / 2 - p.shelf) / PX; u.uShelf.value = u.uTop.value; u.uEnd.value = W / PX / 2 + 0.7; u.uSunX.value = X(p.cx);
     this.wake();
   }
 
-  private wake() { this.wakeUntil = performance.now() + 900; if (!this.raf && !this.gone && this.seen) { this.last = performance.now(); this.raf = requestAnimationFrame(this.frame); } }
+  private wake() { this.wakeUntil = performance.now() + 900; if (!this.raf && !this.gone && this.seen && this.opened) { this.last = performance.now(); this.raf = requestAnimationFrame(this.frame); } }
 
   private frame = (now: number) => {
     this.raf = 0; if (this.gone) return; if (!this.seen || document.hidden) return;
     const quiet = now > this.wakeUntil && !this.moving();
-    if (!(quiet && this.calm)) this.raf = requestAnimationFrame(this.frame);
-    this.tick++;
-    if ((quiet || this.share < 0.45) && this.tick % 2) return;
+    // Nobody near it for a while: it rests until the next move of the cursor or the page.
+    if (!(quiet && (this.calm || now > this.wakeUntil + 25000))) this.raf = requestAnimationFrame(this.frame);
+    // At rest thirty pictures a second are plenty, whatever the screen can show.
+    if ((quiet || this.share < 0.45) && this.raf && now - this.last < 30) return;
+    this.tick += quiet ? 2 - (this.tick % 2) : 1;
     const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
     if (this.calm) { for (let i = 0; i < 40; i++) this.step(0.012); } else { const n = Math.max(1, Math.ceil(dt / 0.009)); for (let i = 0; i < n; i++) this.step(dt / n); }
     this.draw();
