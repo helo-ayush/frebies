@@ -1,6 +1,6 @@
 /** One hidden renderer that draws every card of the Images section into its own small canvas, and only when that card moves. */
 import * as THREE from "three";
-import { clamp, dropHush, contact, frameIn, freeAll, softFloor, Spring, studio, turn } from "./kit";
+import { clamp, dropHush, contact, frameIn, freeAll, softFloor, Spring, studio, turn } from "@/components/clay/kit";
 import { makeBinder, makeBlock, makeCrop, makeDie, makeSharp, type Feel, type Toy } from "./toys";
 
 export type CardKind = "block" | "die" | "crop" | "binder" | "sharp";

@@ -1,6 +1,6 @@
 /** The room the four objects stand in: camera, light, floor, who is in front, and what the cursor is doing. */
 import * as THREE from "three";
-import { clamp, contact, cushion, clay, dropHush, frameIn, freeAll, mixNum, newTint, roundedRect, softFloor, Spring, studio, turn } from "./kit";
+import { clamp, contact, cushion, clay, dropHush, frameIn, freeAll, mixNum, newTint, roundedRect, softFloor, Spring, studio, turn } from "@/components/clay/kit";
 import { makeFilm, makePages, makePicture, makeSound, type Mood, type Thing } from "./things";
 import { WORLDS } from "./worlds";
 

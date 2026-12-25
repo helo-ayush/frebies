@@ -1,8 +1,8 @@
 /** The four objects on the stage. Each one stands on y = 0, faces +z, and does its own job when pressed or dragged. */
 import * as THREE from "three";
-import { ball, clamp, clay, cushion, faceUV, join, mixNum, newTint, paint, polar, rim, roundedPoly, roundedRect, slab, Spring, type Tint } from "./kit";
+import { INK, ball, clamp, clay, cushion, faceUV, join, mixNum, newTint, paint, polar, rim, roundedPoly, roundedRect, slab, Spring, type Tint } from "@/components/clay/kit";
 
-export const INK = { coral: "#f2552c", cream: "#fff1dc", paper: "#fffaf1", sun: "#f8b62d", pine: "#125544", moss: "#3f8c6a", leaf: "#8fbf7f", blush: "#f7c4b2", deep: "#0b3a2e" };
+export { INK } from "@/components/clay/kit";
 
 export interface Mood {
   /** Cursor in the object's own space, metres from its middle. */

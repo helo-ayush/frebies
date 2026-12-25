@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAuthSession } from "@/components/auth/AuthContext";
+import { BalanceBadge } from "@/components/billing/BalanceBadge";
 import { LogoMark } from "@/components/brand/Wordmark";
 import { categories, creditLabel, tools, toolsForCategory, type Tool } from "@/lib/registry/tools";
-import "./next.css";
+import "./home.css";
 
 const live = tools.filter((tool) => tool.status === "live");
 export const liveCount = live.length;
@@ -39,7 +40,7 @@ const JobContext = createContext<Job | null>(null);
 /** The file the visitor dropped anywhere on the page or picked with a button. */
 export const useJob = () => useContext(JobContext)!;
 
-function JobProvider({ children }: { children: ReactNode }) {
+export function JobProvider({ children }: { children: ReactNode }) {
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [over, setOver] = useState(false);
@@ -97,7 +98,7 @@ export function JobCard({ className = "" }: { className?: string }) {
 
 /* ---------- Menu ---------- */
 
-function Menu() {
+export function Menu({ home = true }: { home?: boolean }) {
   const { isSignedIn } = useAuthSession();
   const [stuck, setStuck] = useState(false);
   const [open, setOpen] = useState(false);
@@ -128,10 +129,10 @@ function Menu() {
             Tools
           </button>
           <Link href="/pricing" className="ld-link">Pricing</Link>
-          <a href="#faq" className="ld-link">Questions</a>
+          <a href={home ? "#faq" : "/#faq"} className="ld-link">Questions</a>
         </nav>
         <div className="ml-auto flex items-center gap-2.5">
-          {!isSignedIn && <Link href="/sign-in" className="ld-btn is-quiet is-small ld-only-wide">Log in</Link>}
+          {isSignedIn ? <BalanceBadge size="lg" className="max-sm:hidden" /> : <Link href="/sign-in" className="ld-btn is-quiet is-small ld-only-wide">Log in</Link>}
           <Link href="/dashboard" className="ld-btn is-small">Open the tools</Link>
           <button type="button" className="ld-btn is-quiet is-small ld-only-phone" aria-expanded={open} aria-controls="ld-tools" onClick={() => setOpen((v) => !v)}>
             {open ? "Close" : "Menu"}
@@ -175,33 +176,3 @@ export function Opening({ title, text, children, as = "h2" }: { title: ReactNode
   );
 }
 
-function Hero({ children }: { children: ReactNode }) {
-  const job = useJob();
-  return (
-    <section className="ld-wrap pb-[clamp(56px,8vw,110px)] pt-[clamp(28px,4.6vw,64px)]" aria-label="Introduction">
-      <Opening
-        as="h1"
-        title={<>Every tool you need,<br />mostly free.</>}
-        text={<>{liveCount} tools for images, PDFs, audio and video. The {freeCount} free ones run right in your browser, so your files never leave your device.</>}
-      >
-        <Link href="/dashboard" className="ld-btn">Open the tools</Link>
-        <button type="button" className="ld-btn is-quiet" onClick={job.choose}>Choose a file</button>
-      </Opening>
-      <div className="mt-[clamp(26px,3.4vw,44px)]">{children}</div>
-    </section>
-  );
-}
-
-export function NextPage({ stage, images }: { stage: ReactNode; images: ReactNode }) {
-  return (
-    <JobProvider>
-      <div className="ld">
-        <Menu />
-        <main>
-          <Hero>{stage}</Hero>
-          {images}
-        </main>
-      </div>
-    </JobProvider>
-  );
-}

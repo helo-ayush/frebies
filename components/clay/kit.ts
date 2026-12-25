@@ -2,6 +2,9 @@
 import * as THREE from "three";
 import { mergeGeometries, mergeVertices, toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
+/** The clay colours, shared by the home page and the app. */
+export const INK = { coral: "#f2552c", cream: "#fff1dc", paper: "#fffaf1", sun: "#f8b62d", pine: "#125544", moss: "#3f8c6a", leaf: "#8fbf7f", blush: "#f7c4b2", deep: "#0b3a2e" };
+
 /* ---------- Movement ---------- */
 
 /** A weight on a spring. `k` is how eager it is, `c` how quickly it settles. */

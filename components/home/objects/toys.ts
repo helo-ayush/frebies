@@ -1,6 +1,6 @@
 /** The five things in the Images section, in the same clay as the stage. */
 import * as THREE from "three";
-import { clamp, clay, cushion, faceUV, join, mixNum, newTint, paint, roundedPoly, roundedRect, Spring, type Tint } from "./kit";
+import { clamp, clay, cushion, faceUV, join, mixNum, newTint, paint, roundedPoly, roundedRect, Spring, type Tint } from "@/components/clay/kit";
 import { INK } from "./things";
 
 export interface Feel { px: number; py: number; near: number; time: number; scroll: number; calm: boolean }

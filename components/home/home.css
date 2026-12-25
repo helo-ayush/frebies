@@ -72,3 +72,8 @@
 @media (prefers-reduced-motion: reduce) {
   .ld * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
+
+/* A section that stays put while the page scrolls through it. --long is how many extra screens it lasts. */
+.ld-pin { position: relative; height: calc(100svh * (1 + var(--long, 1.6))); }
+.ld-pin > .ld-stick { position: sticky; top: 0; height: 100svh; min-height: 560px; overflow: clip; }
+.ld-gap { padding-block: clamp(64px, 8.5vw, 130px); }
